@@ -1,5 +1,3 @@
-const crypto = require('crypto');
-
 function getCloudinaryConfig() {
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
   const apiKey = process.env.CLOUDINARY_API_KEY;
@@ -28,28 +26,20 @@ function getCloudinaryConfig() {
   throw new Error('Cloudinary server credentials are not configured');
 }
 
-function signParams(params, apiSecret) {
-  const canonicalParams = Object.keys(params)
-    .sort()
-    .map((key) => `${key}=${params[key]}`)
-    .join('&');
-  return crypto.createHash('sha1').update(`${canonicalParams}${apiSecret}`).digest('hex');
-}
-
 async function cloudinaryRequest(action, params, file) {
   const { cloudName, apiKey, apiSecret } = getCloudinaryConfig();
-  const signedParams = { ...params, timestamp: Math.floor(Date.now() / 1000) };
   const formData = new FormData();
 
-  for (const [key, value] of Object.entries(signedParams)) formData.set(key, String(value));
-  formData.set('api_key', apiKey);
-  formData.set('signature', signParams(signedParams, apiSecret));
+  for (const [key, value] of Object.entries(params)) formData.set(key, String(value));
   if (file) {
     formData.set('file', new Blob([file.buffer], { type: file.mimetype }), file.originalname);
   }
 
   const response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/${action}`, {
     method: 'POST',
+    headers: {
+      Authorization: `Basic ${Buffer.from(`${apiKey}:${apiSecret}`).toString('base64')}`,
+    },
     body: formData,
   });
   const result = await response.json().catch(() => ({}));

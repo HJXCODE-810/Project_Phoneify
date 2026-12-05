@@ -35,6 +35,7 @@ import { fetchSellQuestions } from '../api/sell';
 import Button from '../components/Button';
 import DelayedLoadingSpinner from '../components/DelayedLoadingSpinner';
 import NotesCard from '../components/NotesCard';
+import AdminPhoneInventory from '../components/AdminPhoneInventory';
 
 const AdminPage = () => {
   const navigate = useNavigate();
@@ -828,6 +829,16 @@ const AdminPage = () => {
           >
             Sell Devices Management
           </button>
+          <button
+            onClick={() => setActiveTab('buy-inventory')}
+            className={`px-6 py-3 rounded-lg font-semibold transition-colors ${
+              activeTab === 'buy-inventory'
+                ? 'bg-emerald-500 text-white'
+                : 'bg-white text-gray-600 hover:bg-gray-100'
+            }`}
+          >
+            Buy Inventory Management
+          </button>
         </div>
 
         {/* Orders Tab */}
@@ -1565,6 +1576,8 @@ const AdminPage = () => {
           )}
         </div>
       )}
+
+      {activeTab === 'buy-inventory' && <AdminPhoneInventory />}
 
       {/* Add Executive Modal */}
       {showAddExecutive && (

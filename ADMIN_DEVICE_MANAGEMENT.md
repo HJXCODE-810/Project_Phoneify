@@ -5,6 +5,22 @@ Admin interface for managing iPhone models in the sell catalog. Device and varia
 
 **Production image storage:** admin sell-device image uploads are sent from the authenticated backend route to Cloudinary. The backend stores Cloudinary's secure URL and public asset ID in MongoDB. Configure `CLOUDINARY_URL` in Render's backend environment; never set it as a `VITE_` variable. Existing `/iphones/...` assets remain supported as fallbacks.
 
+## Buy Inventory Management
+
+The Admin dashboard's **Buy Inventory Management** tab controls the phone records displayed on the customer `/buy` page. Product images are uploaded by the authenticated backend to the `phoneify/buy-catalog` Cloudinary folder; the secure URL is saved in `Phone.images[0]`, which the public `/api/phones` endpoint returns to customers. The backend stores the Cloudinary public ID separately so replacement and deletion can clean up the old image.
+
+Buy inventory endpoints require an admin JWT:
+
+```
+GET    /api/admin/phones
+POST   /api/admin/phones                         - Add listing; accepts multipart image (optional)
+PATCH  /api/admin/phones/:phoneId                - Edit listing fields or availability
+POST   /api/admin/phones/:phoneId/upload-image    - Replace listing image
+DELETE /api/admin/phones/:phoneId                - Remove listing and its Cloudinary image
+```
+
+Images support JPEG, PNG, WebP, and AVIF up to 5 MB. Configure Cloudinary credentials only in the Render backend environment. Existing records without Cloudinary images continue to show the customer page's phone placeholder until an admin uploads an image.
+
 ## Features Implemented
 
 ### 1. Admin Dashboard Tab

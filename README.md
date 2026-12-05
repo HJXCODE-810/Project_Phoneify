@@ -79,7 +79,7 @@ Phoneify is a comprehensive phone marketplace platform that connects buyers, sel
 ### File Storage
 
 - Customer ID documents use private Supabase Storage; metadata is stored through Prisma/Postgres and linked to MongoDB users.
-- Sell-device admin image uploads use Cloudinary through an authenticated backend route. Keep Cloudinary credentials in Render's backend settings; never expose them through Vite variables or commit populated environment files. Customer ID documents remain in private Supabase Storage.
+- Admin images for both the customer Buy inventory and Sell device catalog upload to Cloudinary through authenticated backend routes. The Buy page reads the image URL from the MongoDB phone record. Keep Cloudinary credentials in Render's backend settings; never expose them through Vite variables or commit populated environment files. Customer ID documents remain in private Supabase Storage.
 
 ---
 

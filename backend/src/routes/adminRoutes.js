@@ -41,6 +41,13 @@ const {
   deleteSellVariant,
   uploadDeviceImage,
 } = require('../controllers/sellAdminController');
+const {
+  listPhones,
+  addPhone: addBuyPhone,
+  updatePhone,
+  uploadPhoneImage,
+  deletePhone,
+} = require('../controllers/phoneAdminController');
 
 // Public endpoint for external cron services (uses BACKEND_CRON_SECRET, no auth middleware)
 // This endpoint is rate-limit exempt and does NOT require authentication
@@ -76,6 +83,11 @@ router.get('/debug/id-verifications', getIdVerifications);
 router.patch('/orders/status', updateOrderStatus);
 router.post('/add-phone', addPhone);
 router.delete('/remove-phone', removePhone);
+router.get('/phones', listPhones);
+router.post('/phones', addBuyPhone);
+router.patch('/phones/:phoneId', updatePhone);
+router.post('/phones/:phoneId/upload-image', uploadPhoneImage);
+router.delete('/phones/:phoneId', deletePhone);
 router.post('/add-executive', addExecutive);
 router.patch('/update-executive', updateExecutive);
 router.delete('/delete-executive', deleteExecutive);
