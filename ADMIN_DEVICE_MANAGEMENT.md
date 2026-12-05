@@ -9,6 +9,10 @@ Admin interface for managing iPhone models in the sell catalog. Device and varia
 
 The Admin dashboard's **Buy Inventory Management** tab controls the phone records displayed on the customer `/buy` page. Product images are uploaded by the authenticated backend to the `phoneify/buy-catalog` Cloudinary folder; the secure URL is saved in `Phone.images[0]`, which the public `/api/phones` endpoint returns to customers. The backend stores the Cloudinary public ID separately so replacement and deletion can clean up the old image.
 
+When an existing phone has no saved image, the admin inventory lookup checks Cloudinary image public IDs for an exact model slug match. For example, `iPhone 18 Pro Max` matches `iphone-18-pro-max.jpg` or `iphone-18-pro-max.avif`. Extensions are ignored; names are normalized from the model at runtime, with no per-model mapping or generated suffix. A match is saved to the phone record and then appears in both admin and customer inventory. Cloudinary credentials stay on the backend.
+
+The Buy `Phone` record remains the source of truth across roles: admins manage it, customers see available phones and their purchased phone details, and executives receive the linked phone details only on assigned tasks. Trade-in pricing uses the separate `SellDevice` catalog; admin, customer, and assigned executive order views resolve that same catalog record for its current model and cover image.
+
 Buy inventory endpoints require an admin JWT:
 
 ```
@@ -19,7 +23,7 @@ POST   /api/admin/phones/:phoneId/upload-image    - Replace listing image
 DELETE /api/admin/phones/:phoneId                - Remove listing and its Cloudinary image
 ```
 
-Images support JPEG, PNG, WebP, and AVIF up to 5 MB. Configure Cloudinary credentials only in the Render backend environment. Existing records without Cloudinary images continue to show the customer page's phone placeholder until an admin uploads an image.
+Images support JPEG, PNG, WebP, and AVIF up to 5 MB. Configure Cloudinary credentials only in the Render backend environment. Records without an exact matching Cloudinary model slug continue to show the image placeholder until a matching image is added or uploaded.
 
 ## Features Implemented
 

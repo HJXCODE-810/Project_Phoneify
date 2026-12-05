@@ -4,6 +4,7 @@ const Phone = require('../models/Phone');
 const {
   uploadImage: uploadToCloudinary,
   deleteImage: deleteCloudinaryImage,
+  findImageForModel,
 } = require('../services/cloudinaryService');
 
 const upload = multer({
@@ -48,6 +49,23 @@ async function listPhones(req, res, next) {
     const phones = await Phone.find()
       .select('model storage condition price images imagePublicId isAvailable createdAt updatedAt')
       .sort({ createdAt: -1 });
+
+    const phonesMissingImages = phones.filter((phone) => !phone.images?.some(Boolean));
+    if (phonesMissingImages.length) {
+      await Promise.all(phonesMissingImages.map(async (phone) => {
+        try {
+          const image = await findImageForModel(phone.model);
+          if (!image) return;
+
+          phone.images = [image.secure_url];
+          phone.imagePublicId = image.public_id;
+          await phone.save();
+        } catch {
+          // Keep inventory available if Cloudinary lookup is temporarily unavailable.
+        }
+      }));
+    }
+
     return res.json({ phones });
   } catch (error) {
     return next(error);

@@ -227,6 +227,10 @@ async function getAllOrders(req, res, next) {
       .populate('customerId', 'name email phoneNumber idVerification')
       .populate('executiveId', 'name email phoneNumber')
       .populate('phoneId')
+      .populate({
+        path: 'tradeInDetails.deviceId',
+        select: 'brand model displayName slug coverImage haveImage variants isActive',
+      })
       .sort({ createdAt: -1 });
     return res.json({ orders });
   } catch (err) {

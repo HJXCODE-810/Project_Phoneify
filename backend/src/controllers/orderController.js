@@ -141,7 +141,14 @@ async function createOrder(req, res, next) {
 async function getMyOrders(req, res, next) {
   try {
     const orders = await Order.find({ customerId: req.user.id })
-      .populate('phoneId')
+      .populate({
+        path: 'phoneId',
+        select: 'model storage condition price images isAvailable',
+      })
+      .populate({
+        path: 'tradeInDetails.deviceId',
+        select: 'brand model displayName slug coverImage haveImage variants isActive',
+      })
       .populate('executiveId')
       .sort({ createdAt: -1 });
     return res.json({ orders });

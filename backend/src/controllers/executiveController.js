@@ -15,7 +15,13 @@ const sanitizeRupee = (value, min = 0) => {
 async function getTasks(req, res, next) {
   try {
     const tasks = await Task.find({ executiveId: req.user.id })
-      .populate('orderId')
+      .populate({
+        path: 'orderId',
+        populate: {
+          path: 'phoneId',
+          select: 'model storage condition price images isAvailable',
+        },
+      })
       .sort({ createdAt: -1 });
     return res.json({ tasks });
   } catch (err) {
@@ -70,6 +76,10 @@ async function getVerificationOrders(req, res, next) {
       status: { $in: ['assigned', 'picked-up', 'in-verification', 'awaiting-customer-approval'] },
     })
       .populate('customerId', 'name email phoneNumber')
+      .populate({
+        path: 'tradeInDetails.deviceId',
+        select: 'brand model displayName slug coverImage haveImage variants isActive',
+      })
       .sort({ createdAt: -1 });
     
     return res.json({ orders });
