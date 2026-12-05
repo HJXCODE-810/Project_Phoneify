@@ -1,0 +1,81 @@
+services:
+  - type: web
+    name: phoneify-backend
+    runtime: node
+    # Install at repo root (node_modules are at project root)
+    buildCommand: npm install && npx prisma generate
+    # Start backend from root, pointing to backend source
+    startCommand: node backend/src/server.js
+    envVars:
+      - key: BACKEND_CRON_SECRET
+        sync: false
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 4000
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 1d
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: ADMIN_NOTIFICATION_EMAIL
+        sync: false
+      - key: SUPPORT_EMAIL
+        sync: false
+      - key: SUPPORT_PHONE
+        sync: false
+      - key: EMAIL_SERVICE_URL
+        sync: false
+      - key: EMAIL_SERVICE_SECRET
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: ids
+      - key: DATABASE_URL
+        sync: false
+    healthCheckPath: /health
+  - type: worker
+    name: phoneify-worker
+    runtime: node
+    plan: starter
+    # Install at repo root so worker can find dependencies in root/node_modules
+    buildCommand: npm install && npx prisma generate
+    # Run the job worker continuously
+    startCommand: node backend/scripts/processJobs.js
+    envVars:
+      - key: MONGODB_URI
+        sync: false
+      - key: BACKEND_CRON_SECRET
+        sync: false
+      - key: EMAIL_SERVICE_SECRET
+        sync: false
+      - key: EMAIL_SERVICE_URL
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: ADMIN_NOTIFICATION_EMAIL
+        sync: false
+      - key: DATABASE_URL
+        sync: false

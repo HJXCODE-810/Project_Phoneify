@@ -1,0 +1,108 @@
+{
+  "info": {
+    "name": "Phoneify API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      { "key": "token", "value": "{{token}}", "type": "string" }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const t = pm.environment.get('token') || pm.collectionVariables.get('token');",
+          "if (t) { pm.request.headers.upsert({ key: 'Authorization', value: `Bearer ${t}` }); }"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "url": { "raw": "{{base}}/health", "host": ["{{base}}"], "path": ["health"] }
+      }
+    },
+    {
+      "name": "Auth - Send OTP",
+      "request": {
+        "method": "POST",
+        "header": [ { "key": "Content-Type", "value": "application/json" } ],
+        "url": { "raw": "{{base}}/api/auth/send-otp", "host": ["{{base}}"], "path": ["api","auth","send-otp"] },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"phoneNumber\": \"{{phoneNumber}}\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Auth - Verify OTP (saves token)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "try {",
+              "  const json = pm.response.json();",
+              "  if (json && json.token) {",
+              "    pm.environment.set('token', json.token);",
+              "    pm.collectionVariables.set('token', json.token);",
+              "    console.log('Token saved to env & collection');",
+              "  } else {",
+              "    console.warn('No token in response');",
+              "  }",
+              "} catch (e) { console.warn('Failed to parse response', e); }"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [ { "key": "Content-Type", "value": "application/json" } ],
+        "url": { "raw": "{{base}}/api/auth/verify-otp", "host": ["{{base}}"], "path": ["api","auth","verify-otp"] },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"phoneNumber\": \"{{phoneNumber}}\"\n  ,\n  \"code\": \"{{otp}}\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Phones - List",
+      "request": {
+        "method": "GET",
+        "url": { "raw": "{{base}}/api/phones", "host": ["{{base}}"], "path": ["api","phones"] }
+      }
+    },
+    {
+      "name": "Orders - Trade-in Quote",
+      "request": {
+        "method": "POST",
+        "header": [ { "key": "Content-Type", "value": "application/json" } ],
+        "url": { "raw": "{{base}}/api/orders/trade-in/quote", "host": ["{{base}}"], "path": ["api","orders","trade-in","quote"] },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"model\": \"iPhone 12\",\n  \"storage\": \"128GB\",\n  \"basePrice\": 42000,\n  \"batteryReplaced\": false,\n  \"screenDamage\": true,\n  \"bodyDamage\": false\n}"
+        }
+      }
+    },
+    {
+      "name": "Orders - Trade-in Accept",
+      "request": {
+        "method": "POST",
+        "header": [ { "key": "Content-Type", "value": "application/json" } ],
+        "url": { "raw": "{{base}}/api/orders/trade-in/accept", "host": ["{{base}}"], "path": ["api","orders","trade-in","accept"] },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"model\": \"iPhone 12\",\n  \"storage\": \"128GB\",\n  \"basePrice\": 42000,\n  \"batteryReplaced\": false,\n  \"screenDamage\": true,\n  \"bodyDamage\": false,\n  \"customerName\": \"Test User\",\n  \"pickupAddress\": \"221B Baker Street\",\n  \"contactEmail\": \"customer@example.com\"\n}"
+        }
+      }
+    }
+  ]
+}

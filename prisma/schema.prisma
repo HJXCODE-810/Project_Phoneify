@@ -1,0 +1,27 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model IdDocument {
+  id           String   @id @default(cuid())
+  userId       String
+  idType       String   @default("aadhar")
+  idNumber     String
+  storageBucket String
+  storagePath  String   @unique
+  originalName String?
+  mimeType     String?
+  sizeBytes    Int?
+  uploadedAt   DateTime @default(now())
+  verifiedByAdmin Boolean @default(false)
+  verifiedAt   DateTime?
+
+  @@index([userId])
+  @@index([uploadedAt])
+}
+

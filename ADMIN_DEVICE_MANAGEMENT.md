@@ -1,0 +1,237 @@
+# Admin Device Management System
+
+## Overview
+Admin interface for managing iPhone models in the sell catalog. Device and variant changes are stored in MongoDB and reflected by the Sell page.
+
+**Production image storage limitation:** the current image upload handler writes to the backend's local copy of `frontend/public/iphones`. Render and Vercel do not share that filesystem, and Render's local filesystem is not durable across deploys. Admin image uploads therefore are not a reliable production workflow yet. Cloudinary is not currently wired into the application; do not rely on Cloudinary keys in local environment files until that integration is implemented.
+
+## Features Implemented
+
+### 1. Admin Dashboard Tab
+- New "Sell Devices Management" tab in AdminPage
+- Displays all iPhone models in a table format
+- Shows: Image thumbnail, Model name, Display name, Variant count, Sold count, Sort order
+
+### 2. Add Device Functionality
+- **Add Device** button opens a modal with form fields:
+  - Model (required)
+  - Display Name (required)
+  - Slug (required)
+  - Sort Order
+  - Tagline
+  - Image Upload (JPEG, PNG, WebP, AVIF - max 5MB)
+  - Storage Variants (can add multiple)
+
+- Image preview before upload
+- Image upload currently writes to the backend's local `frontend/public/iphones/` directory
+- Production uploads need a shared durable image host such as Cloudinary
+
+### 3. Edit Device Functionality
+- Click **Edit** button on any device
+- Pre-fills all existing data
+- Can update:
+  - Model information
+  - Display name and tagline
+  - Replace image (optional)
+  - Add/remove storage variants
+- Changes save immediately to MongoDB
+
+### 4. Delete Device Functionality
+- Click **Delete** button on any device
+- Confirmation prompt before deletion
+- Removes device from MongoDB
+- Changes reflect immediately in SellPage
+
+### 5. Image Management
+- Upload images through admin interface
+- Local-development images stored in `frontend/public/iphones/`; production storage migration is pending
+- Automatic filename generation with timestamp
+- File size limit: 5MB
+- Supported formats: JPEG, PNG, WebP, AVIF
+- Images automatically available at `/iphones/[filename]`
+- CDN delivery via Vercel (fast, free)
+
+## Technical Details
+
+### Backend APIs
+All endpoints require admin authentication:
+
+```
+GET    /api/admin/sell/devices              - Get all devices
+POST   /api/admin/sell/devices              - Add new device
+PATCH  /api/admin/sell/devices/:deviceId    - Update device
+DELETE /api/admin/sell/devices/:deviceId    - Delete device
+POST   /api/admin/sell/devices/:deviceId/upload-image  - Upload image
+```
+
+### File Structure
+```
+backend/
+  src/
+    controllers/sellAdminController.js   - CRUD operations, multer config
+    routes/adminRoutes.js                - Admin API routes
+frontend/
+  src/
+    pages/AdminPage.jsx                  - Admin UI with device management
+    api/sellAdmin.js                     - API client functions
+  public/
+    iphones/                             - Uploaded device images
+```
+
+### Data Model (SellDevice)
+```javascript
+{
+  model: String (required),              // e.g., "iphone-16-pro-max"
+  displayName: String,                   // e.g., "iPhone 16 Pro Max"
+  slug: String (unique, required),       // URL-friendly identifier
+  coverImage: String,                    // Path to image: "/iphones/..."
+  soldCount: Number,                     // Display sold count badge
+  tagline: String,                       // Short description
+  sortOrder: Number,                     // Display order (lower = higher)
+  variants: [{
+    storageLabel: String (required),     // e.g., "128GB", "256GB"
+    approxPrice: Number,                 // Price for this variant
+    isActive: Boolean,                   // Show/hide variant
+  }],
+  isActive: Boolean,                     // Show/hide entire device
+}
+```
+
+## Usage Instructions
+
+### Adding a New iPhone Model
+
+1. **Login as Admin**
+   - Navigate to Admin Dashboard
+   - Click on "Sell Devices Management" tab
+
+2. **Click "Add Device"**
+   - Fill in required fields:
+     - Model: `iphone-17-pro`
+     - Display Name: `iPhone 17 Pro`
+     - Slug: `iphone-17-pro`
+   
+3. **Optional Fields:**
+   - Tagline: "Latest flagship"
+   - Sort Order: Lower number = appears first (0 = top)
+
+4. **Upload Image:**
+   - Click "Choose File"
+   - Select image (under 5MB)
+   - Preview will appear
+   - Image auto-uploads on save
+
+5. **Add Storage Variants:**
+   - Click "+ Add Variant"
+   - Enter storage size: "128GB", "256GB", etc.
+   - Repeat for all variants
+
+6. **Save:**
+   - Click "Add Device"
+   - Device appears in list immediately
+   - Visible on SellPage.jsx instantly
+
+### Editing an Existing Model
+
+1. Find the device in the table
+2. Click **Edit** button
+3. Modify any fields needed
+4. Optionally upload new image to replace current
+5. Add/remove variants as needed
+6. Click **Update Device**
+7. Changes reflect immediately
+
+### Deleting a Model
+
+1. Find the device in the table
+2. Click **Delete** button
+3. Confirm deletion in popup
+4. Device removed from database
+5. No longer appears on SellPage
+
+### Managing Variants
+
+- Each device can have multiple storage options
+- Variants shown as "X options" in table
+- Click Edit to see/modify variants
+- Add: Click "+ Add Variant", enter storage size
+- Remove: Click "Remove" next to variant
+- Variants automatically saved with device
+
+## Image Best Practices
+
+1. **File Size**: Keep under 200KB for fast loading
+2. **Dimensions**: Recommended 400x500px (portrait)
+3. **Format**: WebP or AVIF preferred (smaller size)
+4. **Background**: Transparent or white
+5. **Naming**: Use descriptive names (auto-formatted on upload)
+
+## Integration with SellPage
+
+The sell page automatically:
+- Fetches devices from API on load
+- Shows all active devices
+- Displays uploaded images
+- Lists all active variants
+- Falls back to placeholder if image missing
+
+**No code changes needed** - SellPage.jsx already configured to dynamically load all devices!
+
+## Troubleshooting
+
+### Image Not Showing
+- Check file size < 5MB
+- Verify format: JPEG, PNG, WebP, or AVIF
+- Ensure image uploaded successfully (check response)
+- Clear browser cache
+
+### Variants Not Saving
+- Ensure storageLabel is not empty
+- Each variant must have unique storage size
+- At least one variant recommended per device
+
+### Device Not Appearing on SellPage
+- Check `isActive` is true
+- Verify device has at least one active variant
+- Refresh SellPage to fetch latest data
+
+### Upload Fails
+- Check backend server is running
+- Verify `frontend/public/iphones/` directory exists
+- Check file permissions on server
+- Review backend logs for errors
+
+## Security
+
+- All endpoints protected by admin authentication
+- JWT token required in request headers
+- Role-based authorization (admin only)
+- File type validation on upload
+- File size limits enforced
+- Directory traversal protection
+
+## Future Enhancements
+
+Potential additions:
+- Bulk import from CSV/JSON
+- Image compression on upload
+- Multiple images per device (gallery)
+- Drag-and-drop image upload
+- Variant pricing management
+- Stock/inventory tracking
+- Analytics dashboard
+
+## Support
+
+For issues or questions:
+1. Check backend logs: `backend/` terminal
+2. Check frontend console: Browser DevTools
+3. Review error messages in modals
+4. Verify MongoDB connection
+5. Check authentication token validity
+
+---
+
+**Status**: Catalog CRUD is implemented. Production image persistence requires a Cloudinary integration.
+**Last Updated**: 2024
+**Tested**: Local Development Environment

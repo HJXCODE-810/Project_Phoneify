@@ -1,0 +1,12 @@
+{
+  "name": "phoneify-email-service",
+  "version": "1.0.0",
+  "description": "Email microservice for Phoneify on Vercel",
+  "main": "api/send-email.js",
+  "scripts": {
+    "dev": "vercel dev"
+  },
+  "dependencies": {
+    "nodemailer": "^6.9.8"
+  }
+}

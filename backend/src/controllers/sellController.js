@@ -1,0 +1,243 @@
+const Order = require('../models/Order');
+const User = require('../models/User');
+const SellDevice = require('../models/SellDevice');
+const { calculateSellQuote, fetchQuestions } = require('../services/sellPricingService');
+const { ensureSellSeedData } = require('../services/sellSeedService');
+const { sendEmail } = require('../services/emailService');
+const { getTradeInCustomerConfirmationHtml, getTradeInInvoiceHtml, getIdUploadReminderHtml } = require('../services/emailTemplates');
+const { getAvailablePickupDates, formatDateInfo, validateDateSelection } = require('../utils/slotUtils');
+
+async function getSellCatalog(req, res, next) {
+  try {
+    await ensureSellSeedData();
+    const devices = await SellDevice.find({ isActive: true })
+      .sort({ sortOrder: 1, model: 1 })
+      .lean();
+    return res.json({ devices });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function getSellQuestions(req, res, next) {
+  try {
+    const questions = await fetchQuestions();
+    return res.json({ questions });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function getAvailableSlots(req, res, next) {
+  try {
+    const dates = getAvailablePickupDates(2);
+    return res.json({ dates });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function getSellQuote(req, res, next) {
+  try {
+    const { deviceId, variantId, answers = {} } = req.body;
+    if (!deviceId || !variantId) {
+      return res.status(400).json({ message: 'deviceId and variantId are required' });
+    }
+
+    const quote = await calculateSellQuote({ deviceId, variantId, answers });
+    return res.json({
+      quote: {
+        deviceId,
+        variantId,
+        model: quote.device.displayName || quote.device.model,
+        storage: quote.variant.storageLabel,
+        basePrice: quote.basePrice,
+        calculatedPrice: quote.finalPrice,
+        breakdown: quote.breakdown,
+      },
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    return next(error);
+  }
+}
+
+async function submitSellRequest(req, res, next) {
+  try {
+    const {
+      deviceId,
+      variantId,
+      answers = {},
+      customerName,
+      pickupAddress,
+      contactEmail,
+      payoutMethod,
+      preferredSlot,
+      pickupDate,
+      accessories = [],
+      notes,
+    } = req.body;
+
+    if (!deviceId || !variantId) {
+      return res.status(400).json({ message: 'deviceId and variantId are required' });
+    }
+    if (!customerName || !pickupAddress) {
+      return res.status(400).json({ message: 'customerName and pickupAddress are required' });
+    }
+    
+    // Validate pickup date if provided
+    if (pickupDate) {
+      const validation = validateDateSelection(pickupDate);
+      if (!validation.valid) {
+        return res.status(400).json({ message: validation.error });
+      }
+    }
+
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    const quote = await calculateSellQuote({ deviceId, variantId, answers });
+    const sanitizedEmail = (contactEmail || user.email || '').trim().toLowerCase() || undefined;
+    const slotInfo = pickupDate ? formatDateInfo(pickupDate) : null;
+
+    // Build pickup slot object if provided
+    const pickupSlotObj = pickupDate 
+      ? {
+          date: new Date(pickupDate),
+          selectedAt: new Date(),
+        }
+      : undefined;
+
+    const order = await Order.create({
+      customerId: user._id,
+      isTradeIn: true,
+      tradeInDetails: {
+        workflow: 'sell-phone-v2',
+        model: quote.device.displayName || quote.device.model,
+        storage: quote.variant.storageLabel,
+        deviceId,
+        variantId,
+        approxPrice: quote.basePrice,
+        basePrice: quote.basePrice,
+        calculatedPrice: quote.finalPrice,
+        customerName: customerName.trim(),
+        pickupAddress: pickupAddress.trim(),
+        contactEmail: sanitizedEmail,
+        questionAnswers: quote.breakdown,
+        accessories: Array.isArray(accessories)
+          ? accessories.filter(Boolean).map((item) => item.toString().trim())
+          : [],
+        payoutMethod: payoutMethod?.trim(),
+        preferredSlot: preferredSlot?.trim() || slotInfo?.dayName,
+        notes: notes?.trim(),
+        rawAnswers: answers,
+        pickupSlot: pickupSlotObj,
+      },
+      status: 'pending',
+      quoteStatus: 'accepted',
+    });
+
+    const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL;
+    const adminHtmlContent = getTradeInInvoiceHtml(order); // Full details for admin
+    const customerHtmlContent = getTradeInCustomerConfirmationHtml(order); // Simple for customer
+    
+    const lines = [
+      `Customer: ${customerName}`,
+      `Phone: ${quote.device.displayName || quote.device.model} (${quote.variant.storageLabel})`,
+      `Approx price: ₹${quote.basePrice}`,
+      `Final locked price: ₹${quote.finalPrice}`,
+      `Pickup: ${pickupAddress}`,
+      `Payout: ${payoutMethod || 'Not specified'}`,
+    ];
+
+    // Add slot information to notification
+    if (pickupSlotObj) {
+      const dateInfo = slotInfo || formatDateInfo(pickupDate);
+      lines.push(`\nScheduled Pickup:`);
+      lines.push(`Date: ${dateInfo.dayName}`);
+    }
+
+    if (quote.breakdown.length) {
+      lines.push('\nDeductions:');
+      quote.breakdown.forEach((item) => {
+        lines.push(`- ${item.questionTitle}: ${item.label} (-₹${item.deduction})`);
+      });
+    }
+
+    const notificationPromises = [];
+    if (sanitizedEmail) {
+      const dateMessage = pickupSlotObj 
+        ? `\nPickup scheduled: ${slotInfo?.dayName || pickupDate}\n`
+        : `\nNo pickup date selected yet. You can update the date from your dashboard.\n`;
+
+      const emailText =
+        `Hi ${customerName},\n\n` +
+        `Thanks for trusting Phoneify!\n` +
+        `We have received your sell request for ${quote.device.displayName || quote.device.model} (${quote.variant.storageLabel}).\n` +
+        `Quoted price: ₹${quote.finalPrice}\n` +
+        dateMessage +
+        `Our executive will reach out shortly to confirm the pickup.\n` +
+        `The final price will be confirmed after physical verification.\n\n` +
+        `- Team Phoneify`;
+      notificationPromises.push(
+        sendEmail(sanitizedEmail, 'Sell Request Received - Phoneify', emailText, customerHtmlContent)
+      );
+
+      // Send ID upload reminder email
+      const orderId = order._id.toString().slice(-8).toUpperCase();
+      const idReminderHtml = getIdUploadReminderHtml(customerName, orderId);
+      const supportContact = [process.env.SUPPORT_EMAIL, process.env.SUPPORT_PHONE].filter(Boolean).join(' or ');
+      const idReminderText = 
+        `Hi ${customerName},\n\n` +
+        `Thank you for choosing Phoneify!\n\n` +
+        `To process your sell order #${orderId}, please upload your Aadhar Card (or any government-issued ID) for verification.\n\n` +
+        `Upload here: https://g-s-delhi.vercel.app/dashboard\n\n` +
+        `This is a one-time verification for security purposes. Your data is 100% secure.\n\n` +
+        `Need help? Contact ${supportContact || 'Phoneify support'}\n\n` +
+        `- Team Phoneify`;
+      
+      notificationPromises.push(
+        sendEmail(sanitizedEmail, '📄 ID Verification Required - Phoneify', idReminderText, idReminderHtml)
+      );
+    }
+
+    if (adminEmail) {
+      notificationPromises.push(
+        sendEmail(
+          adminEmail,
+          `New sell request #${order._id.toString().slice(-8).toUpperCase()}`,
+          lines.join('\n'),
+          adminHtmlContent
+        )
+      );
+    }
+
+    await Promise.allSettled(notificationPromises);
+
+    return res.status(201).json({
+      order,
+      quote: {
+        basePrice: quote.basePrice,
+        calculatedPrice: quote.finalPrice,
+        breakdown: quote.breakdown,
+      },
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    return next(error);
+  }
+}
+
+module.exports = {
+  getSellCatalog,
+  getSellQuestions,
+  getAvailableSlots,
+  getSellQuote,
+  submitSellRequest,
+};

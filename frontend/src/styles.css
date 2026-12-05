@@ -1,0 +1,391 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 0 0% 0%;
+    --card: 0 0% 100%;
+    --card-foreground: 0 0% 0%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 0 0% 0%;
+    --primary: 160 60% 52%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 14% 96%;
+    --secondary-foreground: 0 0% 0%;
+    --muted: 220 14% 96%;
+    --muted-foreground: 0 0% 35%;
+    --accent: 160 60% 52%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 214 32% 91%;
+    --input: 214 32% 91%;
+    --ring: 160 60% 52%;
+    --radius: 0.75rem;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: 'Inter', sans-serif;
+    min-height: 100vh;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: 'Plus Jakarta Sans', sans-serif;
+  }
+
+  a {
+    color: inherit;
+  }
+}
+
+@layer utilities {
+  .gradient-hero {
+    background: linear-gradient(135deg, hsl(210 40% 98%) 0%, hsl(220 14% 96%) 50%, hsl(214 32% 91%) 100%);
+  }
+
+  .gradient-emerald {
+    background: linear-gradient(135deg, hsl(160 60% 52%) 0%, hsl(160 60% 42%) 100%);
+  }
+
+  .gradient-glow {
+    background: radial-gradient(ellipse at center, hsl(160 60% 52% / 0.15) 0%, transparent 70%);
+  }
+
+  .shadow-glow {
+    box-shadow: 0 0 60px hsla(159, 70%, 50%, 0.15);
+  }
+
+  .glass {
+    @apply backdrop-blur-xl bg-card/80 border border-border/50;
+  }
+
+  .text-gradient {
+    @apply bg-clip-text text-transparent;
+    background-image: linear-gradient(135deg, hsl(160 60% 52%) 0%, hsl(160 80% 70%) 100%);
+  }
+
+  .animate-float {
+    animation: float 6s ease-in-out infinite;
+  }
+
+  .animate-fade-in {
+    animation: fade-in 0.8s ease-out forwards;
+  }
+
+  .animate-slide-up {
+    animation: slide-up 0.8s ease-out forwards;
+  }
+
+  .animate-slide-in {
+    animation: slide-in 0.3s ease-out;
+  }
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-20px); }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes slide-up {
+  from { opacity: 0; transform: translateY(40px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.input {
+  width: 100%;
+  border-radius: 0.5rem;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--input));
+  color: hsl(var(--foreground));
+  padding: 0.6rem 0.75rem;
+}
+
+/* Loading Spinner Styles */
+.loading-container {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, hsl(210 40% 98%) 0%, hsl(220 14% 96%) 100%);
+  z-index: 9999;
+  animation: fadeIn 0.3s ease-out;
+}
+
+.loading-content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2rem;
+}
+
+/* Phone Loader */
+.phone-loader {
+  position: relative;
+  animation: phoneFloat 3s ease-in-out infinite;
+}
+
+.phone-body {
+  width: 120px;
+  height: 240px;
+  background: linear-gradient(135deg, hsl(160 60% 52%) 0%, hsl(160 60% 42%) 100%);
+  border-radius: 24px;
+  padding: 8px;
+  box-shadow: 
+    0 10px 60px hsla(160, 60%, 52%, 0.3),
+    0 0 0 2px hsl(160 60% 62%),
+    inset 0 0 0 2px hsla(0, 0%, 100%, 0.2);
+  position: relative;
+  animation: phonePulse 2s ease-in-out infinite;
+}
+
+.phone-screen {
+  width: 100%;
+  height: 100%;
+  background: white;
+  border-radius: 18px;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.phone-notch {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 40%;
+  height: 20px;
+  background: hsl(220 14% 96%);
+  border-radius: 0 0 12px 12px;
+}
+
+.phone-button {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 30px;
+  height: 4px;
+  background: hsla(0, 0%, 100%, 0.4);
+  border-radius: 2px;
+}
+
+/* Loading Bars inside phone */
+.loading-bars {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+  height: 60px;
+  margin-top: 20px;
+}
+
+.bar {
+  width: 8px;
+  background: linear-gradient(to top, hsl(160 60% 52%), hsl(160 80% 70%));
+  border-radius: 4px;
+  animation: barGrow 1.2s ease-in-out infinite;
+}
+
+.bar-1 { animation-delay: 0s; }
+.bar-2 { animation-delay: 0.15s; }
+.bar-3 { animation-delay: 0.3s; }
+.bar-4 { animation-delay: 0.45s; }
+
+/* Loading Text */
+.loading-text {
+  display: flex;
+  gap: 4px;
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-size: 2rem;
+  font-weight: 800;
+  color: hsl(160 60% 52%);
+}
+
+.letter {
+  display: inline-block;
+  animation: letterBounce 1.4s ease-in-out infinite;
+}
+
+.letter:nth-child(1) { animation-delay: 0s; }
+.letter:nth-child(2) { animation-delay: 0.1s; }
+.letter:nth-child(3) { animation-delay: 0.2s; }
+.letter:nth-child(4) { animation-delay: 0.3s; }
+.letter:nth-child(5) { animation-delay: 0.4s; }
+.letter:nth-child(6) { animation-delay: 0.5s; }
+.letter:nth-child(7) { animation-delay: 0.6s; }
+.letter:nth-child(8) { animation-delay: 0.7s; }
+
+/* Orbiting Dots */
+.orbit-container {
+  position: absolute;
+  width: 200px;
+  height: 200px;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.orbit-dot {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, hsl(160 60% 52%), hsl(160 80% 70%));
+  animation: orbit 3s linear infinite;
+  box-shadow: 0 0 20px hsla(160, 60%, 52%, 0.6);
+}
+
+.orbit-dot-1 {
+  animation-delay: 0s;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.orbit-dot-2 {
+  animation-delay: 1s;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.orbit-dot-3 {
+  animation-delay: 2s;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* Keyframe Animations */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes phoneFloat {
+  0%, 100% { 
+    transform: translateY(0) rotate(0deg);
+  }
+  25% { 
+    transform: translateY(-15px) rotate(-2deg);
+  }
+  50% { 
+    transform: translateY(0) rotate(0deg);
+  }
+  75% { 
+    transform: translateY(-10px) rotate(2deg);
+  }
+}
+
+@keyframes phonePulse {
+  0%, 100% {
+    box-shadow: 
+      0 10px 60px hsla(160, 60%, 52%, 0.3),
+      0 0 0 2px hsl(160 60% 62%),
+      inset 0 0 0 2px hsla(0, 0%, 100%, 0.2);
+  }
+  50% {
+    box-shadow: 
+      0 10px 80px hsla(160, 60%, 52%, 0.5),
+      0 0 0 4px hsl(160 60% 62%),
+      inset 0 0 0 2px hsla(0, 0%, 100%, 0.3);
+  }
+}
+
+@keyframes barGrow {
+  0%, 100% {
+    height: 20%;
+  }
+  50% {
+    height: 100%;
+  }
+}
+
+@keyframes letterBounce {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+@keyframes orbit {
+  0% {
+    transform: rotate(0deg) translateX(100px) rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg) translateX(100px) rotate(-360deg);
+  }
+}
+
+/* Marquee / showcase strip */
+.marquee {
+  overflow: hidden;
+}
+.marquee-track {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  animation: marquee 22s linear infinite;
+}
+
+.marquee-item {
+  flex: 0 0 auto;
+  padding: 0.35rem;
+  background: linear-gradient(180deg, rgba(255,255,255,0.9), rgba(250,250,250,0.95));
+  border-radius: 0.75rem;
+}
+
+.marquee-item img {
+  width: auto;
+  height: 220px; /* fixed height to keep phones fully visible */
+  object-fit: contain; /* avoid cropping */
+  border-radius: 0.75rem;
+  display: block;
+  box-shadow: 0 10px 30px rgba(2,6,23,0.06);
+  transition: transform 0.35s ease, box-shadow 0.35s ease;
+}
+
+.marquee-item img:hover {
+  transform: translateY(-6px) scale(1.02);
+  box-shadow: 0 18px 36px rgba(2,6,23,0.10);
+}
+
+@keyframes marquee {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}

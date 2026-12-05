@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Phoneify Email Service</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      margin: 0;
+      color: white;
+    }
+    .container {
+      text-align: center;
+      background: rgba(255,255,255,0.1);
+      padding: 40px;
+      border-radius: 20px;
+      backdrop-filter: blur(10px);
+      max-width: 600px;
+    }
+    h1 { font-size: 48px; margin: 0 0 20px 0; }
+    .status { 
+      background: rgba(255,255,255,0.2); 
+      padding: 15px 30px; 
+      border-radius: 25px; 
+      display: inline-block;
+      margin: 20px 0;
+      font-weight: bold;
+    }
+    .endpoint {
+      background: rgba(0,0,0,0.2);
+      padding: 15px;
+      border-radius: 10px;
+      font-family: 'Courier New', monospace;
+      margin: 20px 0;
+      word-break: break-all;
+    }
+    code { color: #fbbf24; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>📧 Phoneify Email Service</h1>
+    <div class="status">✅ Service is Running</div>
+    <p>This is a serverless email microservice.</p>
+    <div class="endpoint">
+      <strong>API Endpoint:</strong><br>
+      <code>POST /api/send-email</code>
+    </div>
+    <p style="font-size: 14px; opacity: 0.9;">
+      Requires <code>X-Api-Secret</code> header for authentication.
+    </p>
+  </div>
+</body>
+</html>

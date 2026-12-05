@@ -1,0 +1,29 @@
+name: Bug report
+description: Report a reproducible problem in Phoneify.
+title: '[Bug]: '
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Do not include passwords, tokens, customer information, identity documents, or private URLs in an issue.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the observed behavior and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include safe, non-sensitive steps.
+    validations:
+      required: true
+  - type: input
+    id: area
+    attributes:
+      label: Area
+      description: For example, customer flow, admin, executive, backend, or email service.
+    validations:
+      required: false

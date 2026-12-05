@@ -1,0 +1,79 @@
+# Node artifacts
+node_modules/
+npm-debug.log
+
+# Environment files
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Ignore backend development scripts that are not part of runtime workflow
+# (these are dev/migration/test helpers; keep only runtime code tracked)
+backend/scripts/applyIdDocumentMigration.js
+backend/scripts/migrateToAtlas.js
+backend/scripts/removePlusModels.js
+backend/scripts/reseedQuestions.js
+backend/scripts/resetUploadedIds.js
+backend/scripts/testBothConnections.js
+backend/scripts/testDailySummaryCron.js
+backend/scripts/testEmailServices.js
+backend/scripts/testIMEIField.js
+backend/scripts/testPrismaConnection.js
+backend/scripts/testSupabaseAndPrisma.js
+backend/scripts/testTransactionPooler.js
+backend/scripts/updateAdminPhone.js
+backend/scripts/fixDatabaseUrl.js
+backend/scripts/addPhones.js
+
+# Keep the following scripts tracked (used by runtime or intentionally created):
+# backend/scripts/seed.js
+# backend/scripts/syncImagesWithDB.js
+# backend/scripts/removeUserAddressAndDefault.js
+# Dependencies
+node_modules/
+frontend/node_modules/
+backend/node_modules/
+
+
+# Local uploads (IDs now stored in Supabase Storage)
+backend/uploads/
+
+# Local screenshots / artifacts
+Screenshot *.png
+email-service/node_modules/
+
+# Environment variables
+.env
+.env.local
+.env.production
+backend/.env
+frontend/.env
+
+# Build outputs
+frontend/dist/
+frontend/build/
+
+# Logs
+*.log
+npm-debug.log*
+logs/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Vercel
+.vercel
+
+# Testing
+coverage/
+
+# Temporary files
+Screenshot 202*.png

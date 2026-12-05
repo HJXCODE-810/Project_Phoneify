@@ -1,0 +1,199 @@
+# Vercel Frontend Deployment Guide
+
+Your backend is live at: **https://g-s-delhi.onrender.com**
+
+Now let's deploy your frontend to Vercel!
+
+---
+
+## Quick Deployment Steps
+
+### Option 1: Deploy via Vercel Dashboard (Recommended)
+
+1. **Go to Vercel Dashboard**
+   - Visit: https://vercel.com/
+   - Sign in with GitHub account
+
+2. **Import Project**
+   - Click **"Add New"** → **"Project"**
+   - Select **"Import Git Repository"**
+   - Choose your repository: `HJXCoding/G_S_Delhi`
+   - Click **"Import"**
+
+3. **Configure Project Settings**
+   
+   **Framework Preset:** Vite (should auto-detect)
+   
+   **Root Directory:** `frontend` (Click "Edit" next to Root Directory)
+   
+   **Build & Development Settings:**
+   - Build Command: `npm run build` (auto-filled)
+   - Output Directory: `dist` (auto-filled)
+   - Install Command: `npm install` (auto-filled)
+
+4. **Add Environment Variable**
+   
+   Click **"Environment Variables"** section:
+   - **Name:** `VITE_API_BASE`
+   - **Value:** `https://g-s-delhi.onrender.com`
+   - Click **"Add"**
+
+5. **Deploy**
+   - Click **"Deploy"**
+   - Wait 2-3 minutes for build to complete
+   - Your app will be live at: `https://your-project-name.vercel.app`
+
+---
+
+## Option 2: Deploy via Vercel CLI
+
+```powershell
+# Install Vercel CLI globally
+npm install -g vercel
+
+# Navigate to frontend folder
+cd frontend
+
+# Login to Vercel
+vercel login
+
+# Deploy (will prompt for configuration)
+vercel
+
+# Follow prompts:
+# - Set up and deploy? Yes
+# - Which scope? Select your account
+# - Link to existing project? No
+# - What's your project's name? phoneify-frontend (or any name)
+# - In which directory is your code located? ./
+# - Want to override settings? Yes
+# - Build Command? npm run build
+# - Output Directory? dist
+# - Development Command? npm run dev
+
+# Deploy to production
+vercel --prod
+```
+
+---
+
+## Post-Deployment: Update Backend CORS
+
+Once you get your Vercel URL (e.g., `https://phoneify-frontend.vercel.app`), update the backend CORS settings:
+
+### Update backend/src/server.js:
+
+```javascript
+app.use(cors({
+  origin: [
+    'https://phoneify-frontend.vercel.app',  // Your actual Vercel URL
+    'http://localhost:5173',
+    'http://localhost:5174'
+  ],
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization']
+}));
+```
+
+Then commit and push to trigger Render redeployment:
+
+```powershell
+git add backend/src/server.js
+git commit -m "Update CORS with Vercel frontend URL"
+git push
+```
+
+---
+
+## Verify Deployment
+
+1. **Test Health Check:**
+   - Open: https://g-s-delhi.onrender.com/health
+   - Should return: `{"status":"ok"}`
+
+2. **Test Frontend:**
+   - Visit your Vercel URL
+   - Open browser console (F12)
+   - Check for any API connection errors
+
+3. **Test Login:**
+   - Try logging in with your credentials
+   - Check if OTP emails are being sent
+   - Verify all features work
+
+---
+
+## Files Already Configured
+
+✅ `frontend/.env.production` - Created with backend URL
+✅ `frontend/vercel.json` - Configured with routing rules
+✅ `.gitignore` - Set to exclude .env files
+
+---
+
+## Troubleshooting
+
+### Build Fails
+- Check Node version in Vercel settings (should be 18.x or higher)
+- Verify all dependencies in `frontend/package.json`
+
+### API Connection Errors
+- Verify `VITE_API_BASE` environment variable in Vercel dashboard
+- Check browser console for CORS errors
+- Update backend CORS with your Vercel URL
+
+### 404 on Page Refresh
+- Already fixed with `vercel.json` configuration
+- Vercel will redirect all routes to index.html
+
+### Environment Variable Not Working
+- Make sure variable name is exactly: `VITE_API_BASE`
+- Redeploy after adding/changing environment variables
+- Check build logs for environment variable values
+
+---
+
+## Automatic Deployments
+
+After initial setup, Vercel will automatically:
+- ✅ Deploy on every push to `main` branch
+- ✅ Create preview deployments for pull requests
+- ✅ Provide unique URLs for each deployment
+- ✅ Enable instant rollbacks
+
+---
+
+## Custom Domain (Optional)
+
+1. Go to your project in Vercel
+2. Click **"Settings"** → **"Domains"**
+3. Add your custom domain
+4. Follow DNS configuration instructions
+5. Vercel automatically provisions SSL certificate
+
+---
+
+## URLs Summary
+
+- **Backend:** https://g-s-delhi.onrender.com
+- **Frontend:** https://[your-project].vercel.app (you'll get this after deployment)
+- **MongoDB:** MongoDB Atlas (already configured)
+
+---
+
+## Next Steps
+
+1. ✅ Deploy frontend to Vercel (follow steps above)
+2. 🔄 Update backend CORS with your Vercel URL
+3. ✅ Test all features on production
+4. 📱 Share your app with users!
+
+---
+
+Need help? Check:
+- Vercel deployment logs
+- Browser console for errors
+- Render backend logs for API issues
+
+Good luck! 🚀

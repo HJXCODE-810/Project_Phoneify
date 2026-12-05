@@ -1,0 +1,24 @@
+# Phoneify repository guidance
+
+## Project shape
+
+- The repository contains a Vite/React frontend (`frontend/`), an Express API and worker (`backend/`), a Vercel email/cron service (`email-service/`), and a Prisma schema (`prisma/`).
+- The API and worker run from the repository root and use the root `package.json` and lockfile. The frontend and email service deploy as separate Vercel projects; the API and worker are described in `render.yaml`.
+- Read the relevant deployment and feature docs before changing a workflow: `README.md`, `VERCEL_DEPLOYMENT.md`, `ADMIN_DEVICE_MANAGEMENT.md`, `backend/EMAIL_SETUP.md`, and `email-service/README.md`.
+- Current image upload code uses local backend storage. Cloudinary is not integrated. Keep this limitation clear in changes and documentation.
+
+## Change boundaries
+
+- Preserve the existing customer, executive, and admin workflows unless the request specifically changes them.
+- Prefer small, scoped changes. Do not delete files, alter ignore rules, rewrite history, or make broad formatting changes without an explicit request.
+- Do not add secrets, customer data, production URLs containing credentials, or populated environment files. Treat every `VITE_` variable as public browser data; privileged keys belong only in hosting environment settings.
+- Never print or copy values from `.env` files. Do not log OTPs, JWTs, identity document numbers, SMTP credentials, or authorization headers.
+- Keep ID document files private in Supabase Storage and preserve the separation between file storage and Prisma/Postgres metadata.
+- Keep the email service and backend secrets distinct and verify their intended matching relationships in the deployment docs before changing auth headers or cron wiring.
+
+## Verification
+
+- The frontend build is `npm run build` from `frontend/`.
+- There is no configured test suite or real lint command in the current package scripts. Do not report the placeholder `lint` script as lint coverage.
+- For changes to JavaScript, use syntax checks and the narrowest relevant manual checks. For changes to deployment wiring, verify the corresponding Render/Vercel configuration and environment variable names without accessing hosted secrets.
+- Do not deploy or change hosted environment settings unless explicitly requested.
