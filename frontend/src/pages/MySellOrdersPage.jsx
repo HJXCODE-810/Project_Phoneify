@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Button from '../components/Button';
 import { getMyOrders, updatePickupSlot, requestCancellation, cancelByCustomer, uploadIdDocument, getIdVerificationStatus } from '../api/orders';
 import { fetchAvailableSlots } from '../api/sell';
+import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
 
 const MySellOrdersPage = () => {
   const [orders, setOrders] = useState([]);
@@ -384,11 +385,20 @@ const MySellOrdersPage = () => {
                 {/* Order Header */}
                 <div className={`bg-gradient-to-r ${showExceededWarning ? 'from-red-50 to-orange-50' : 'from-emerald-50 to-teal-50'} border-b border-gray-200 px-8 py-6`}>
                   <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                    <div>
-                      <p className="text-sm text-gray-600 mb-1">Order #{order._id.toString().slice(-8).toUpperCase()}</p>
-                      <h3 className="text-2xl font-bold text-gray-900">
-                        {order.tradeInDetails.model} ({order.tradeInDetails.storage})
-                      </h3>
+                    <div className="flex items-center gap-4">
+                      {order.tradeInDetails.deviceId?.coverImage && (
+                        <img
+                          src={getOptimizedCloudinaryUrl(order.tradeInDetails.deviceId.coverImage, 240)}
+                          alt={order.tradeInDetails.deviceId.displayName || order.tradeInDetails.model}
+                          className="h-20 w-20 shrink-0 rounded-lg bg-white object-cover"
+                        />
+                      )}
+                      <div>
+                        <p className="text-sm text-gray-600 mb-1">Order #{order._id.toString().slice(-8).toUpperCase()}</p>
+                        <h3 className="text-2xl font-bold text-gray-900">
+                          {order.tradeInDetails.model} ({order.tradeInDetails.storage})
+                        </h3>
+                      </div>
                     </div>
                     <div className="text-right">
                       <p className="text-sm text-gray-600 mb-1">Quoted Price</p>

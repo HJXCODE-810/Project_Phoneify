@@ -126,9 +126,6 @@ const AdminPage = () => {
   const [deviceAgeDrafts, setDeviceAgeDrafts] = useState({});
   const [savingDeviceAgeKey, setSavingDeviceAgeKey] = useState('');
   
-  // Uploaded IDs state
-  const [uploadedIds, setUploadedIds] = useState([]);
-
   // Storage options for variants
   const storageOptions = ['32 GB', '64 GB', '128 GB', '256 GB', '512 GB', '1 TB'];
 
@@ -230,21 +227,6 @@ const AdminPage = () => {
       setDeviceAgeDrafts({});
     }
   };
-
-  // Fetch uploaded IDs
-  const fetchUploadedIds = async () => {
-    try {
-      const { data } = await api.get('/api/phones/get-ids');
-      setUploadedIds(data);
-    } catch (error) {
-      console.error('Error fetching IDs:', error);
-      alert('Failed to fetch IDs');
-    }
-  };
-
-  useEffect(() => {
-    fetchUploadedIds();
-  }, []);
 
   // Calculate statistics
   const stats = {

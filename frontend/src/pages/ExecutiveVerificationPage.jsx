@@ -4,6 +4,7 @@ import Button from '../components/Button';
 import DelayedLoadingSpinner from '../components/DelayedLoadingSpinner';
 import NotesCard from '../components/NotesCard';
 import { getVerificationOrders, submitVerification, updateAfterVisitPrice } from '../api/executive';
+import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
 
 const buildPickupSlotCopy = (slot) => {
   if (!slot?.date) return null;
@@ -339,11 +340,20 @@ const ExecutiveVerificationPage = () => {
                   <span className="text-gray-600">Email:</span>
                   <p className="font-medium text-gray-900 text-xs">{selectedOrder.tradeInDetails?.contactEmail || selectedOrder.customerId?.email || 'N/A'}</p>
                 </div>
-                <div>
-                  <span className="text-gray-600">Device:</span>
-                  <p className="font-medium text-gray-900">
-                    {selectedOrder.tradeInDetails?.model} ({selectedOrder.tradeInDetails?.storage})
-                  </p>
+                <div className="col-span-2 flex items-center gap-3">
+                  {selectedOrder.tradeInDetails?.deviceId?.coverImage && (
+                    <img
+                      src={getOptimizedCloudinaryUrl(selectedOrder.tradeInDetails.deviceId.coverImage, 240)}
+                      alt={selectedOrder.tradeInDetails.deviceId.displayName || selectedOrder.tradeInDetails.model || 'Trade-in iPhone'}
+                      className="h-16 w-16 shrink-0 rounded-lg bg-white object-cover"
+                    />
+                  )}
+                  <div>
+                    <span className="text-gray-600">Device:</span>
+                    <p className="font-medium text-gray-900">
+                      {selectedOrder.tradeInDetails?.model} ({selectedOrder.tradeInDetails?.storage})
+                    </p>
+                  </div>
                 </div>
                 <div>
                   <span className="text-gray-600">Original Quote:</span>
