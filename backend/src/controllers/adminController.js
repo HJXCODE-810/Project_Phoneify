@@ -100,7 +100,7 @@ async function sendTestSummary(req, res, next) {
 
     return res.json({ message: 'Test summary email sent successfully' });
   } catch (err) {
-    console.error('Error sending test summary:', err);
+    console.error('Error sending test summary');
     return res.status(500).json({ message: 'Failed to send test summary email' });
   }
 }
@@ -119,11 +119,7 @@ async function triggerDailySummaries(req, res, next) {
     const validBackendSecrets = [process.env.BACKEND_CRON_SECRET].filter(Boolean);
 
     if (!backendCronSecret || !validBackendSecrets.includes(backendCronSecret)) {
-      console.error('Unauthorized request. Invalid cron secret. Headers:', {
-        'backend_cron_secret': req.headers['backend_cron_secret'],
-        'x-cron-secret': req.headers['x-cron-secret'],
-        'authorization': req.headers['authorization']?.substring(0, 20) + '...'
-      });
+      console.warn('Unauthorized daily-summary trigger request');
       return res.status(401).json({ message: 'Unauthorized - Invalid BACKEND_CRON_SECRET' });
     }
 
@@ -178,12 +174,8 @@ async function triggerDailySummaries(req, res, next) {
       payloads,
     });
   } catch (err) {
-    console.error('❌ Error triggering daily summaries:', err);
-    return res.status(500).json({ 
-      success: false,
-      message: 'Failed to trigger daily summaries',
-      error: err.message 
-    });
+    console.error('❌ Error triggering daily summaries');
+    return res.status(500).json({ success: false, message: 'Failed to trigger daily summaries' });
   }
 }
 
@@ -311,8 +303,9 @@ async function removePhone(req, res, next) {
 async function addExecutive(req, res, next) {
   try {
     const { phoneNumber, email, name } = req.body;
-    if (!phoneNumber) {
-      return res.status(400).json({ message: 'phoneNumber is required' });
+    const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (!phoneNumber || !cleanEmail) {
+      return res.status(400).json({ message: 'phoneNumber and email are required' });
     }
 
     let user = await User.findOne({ phoneNumber });
@@ -324,19 +317,19 @@ async function addExecutive(req, res, next) {
     if (!user) {
       user = await User.create({ 
         phoneNumber, 
-        email: email?.trim() || undefined, 
+        email: cleanEmail,
         name: name?.trim() || undefined,
         role: 'executive',
         isActive: true
       });
       isNewExecutive = true;
-      console.log(`✅ New executive created: ${phoneNumber}${name ? ` (${name})` : ''}`);
+      console.log('New executive created');
     } else {
-      console.log(`⚠️ Executive already exists: ${phoneNumber}`);
+      console.log('Executive already exists');
     }
 
-    // Send onboarding email if email is provided and it's a new executive
-    if (isNewExecutive && email) {
+    // Send onboarding email for new executives (email OTP is the configured login method).
+    if (isNewExecutive) {
       try {
         const emailHtml = getExecutiveOnboardingHtml(user);
         const emailText = 
@@ -345,15 +338,15 @@ async function addExecutive(req, res, next) {
           `You've been added as an Executive at Phoneify!\n\n` +
           `Your account has been successfully created by the admin. You can now sign in to start managing orders and tasks.\n\n` +
           `Login Credentials:\n` +
-          `Phone Number: ${phoneNumber}\n` +
-          (email ? `Email: ${email}\n` : '') +
+          `Email: ${cleanEmail}\n` +
+          `Phone Number (contact): ${phoneNumber}\n` +
           `\n` +
           `Getting Started:\n` +
           `1. Visit the Phoneify website\n` +
-          `2. Click on "Sign In" and enter your phone number (${phoneNumber})\n` +
-          `3. You'll receive an OTP on your phone - enter it to log in\n` +
+          `2. Click on "Sign In" and enter your email address\n` +
+          `3. You'll receive a sign-in code by email - enter it to log in\n` +
           `4. Start managing orders and tasks assigned to you!\n\n` +
-          `Important: No separate signup needed! Your account is already created. Just sign in using your phone number.\n\n` +
+          `Important: No separate signup needed! Your account is already created. Sign in using the email address above.\n\n` +
           `Welcome aboard!\n` +
           `- Team Phoneify`;
 
@@ -363,7 +356,7 @@ async function addExecutive(req, res, next) {
           emailText,
           emailHtml
         );
-        console.log(`📧 Onboarding email sent to ${email}`);
+        console.log('Executive onboarding email sent');
       } catch (emailError) {
         console.error('Failed to send onboarding email:', emailError);
         // Don't fail the request if email fails
@@ -466,7 +459,7 @@ async function assignTask(req, res, next) {
         `New ${taskType} task assigned - Order ${order._id.toString().slice(-8)}`,
         execEmailText,
         execHtmlContent
-      ).catch(err => console.error('Failed to send email to executive:', err));
+      ).catch(() => console.error('Failed to send email to executive'));
     }
 
     // Send email to customer with executive details
@@ -509,7 +502,7 @@ async function assignTask(req, res, next) {
         `Executive Assigned - Order #${order._id.toString().slice(-8).toUpperCase()}`,
         customerEmailText,
         htmlContent
-      ).catch(err => console.error('Failed to send email to customer:', err));
+      ).catch(() => console.error('Failed to send email to customer'));
     }
 
     return res.status(201).json({ task });
@@ -617,7 +610,7 @@ async function syncSellDeviceSoldCounts(req, res, next) {
       updatedCount: updatePromises.length,
     });
   } catch (err) {
-    console.error('Error syncing sold counts:', err);
+    console.error('Error syncing sold counts');
     return next(err);
   }
 }
@@ -717,7 +710,7 @@ async function respondToNegotiation(req, res, next) {
           `- Team Phoneify`;
 
         await sendEmail(customerEmail, '🎉 Final Bill - Phoneify', emailText, finalBillHtml)
-          .catch(err => console.error('Failed to send final bill email:', err));
+          .catch(() => console.error('Failed to send final bill email'));
       }
 
     } else if (action === 'counter') {
@@ -784,7 +777,7 @@ async function respondToNegotiation(req, res, next) {
       }
 
       await sendEmail(customerEmail, emailSubject, emailText)
-        .catch(err => console.error('Failed to send notification email:', err));
+        .catch(() => console.error('Failed to send notification email'));
     }
 
     return res.json({
@@ -864,7 +857,7 @@ async function acceptCounterOffer(req, res, next) {
         adminEmail,
         `✅ Counter Offer Accepted - Order #${order._id.toString().slice(-8).toUpperCase()}`,
         emailText
-      ).catch(err => console.error('Failed to send admin notification:', err));
+      ).catch(() => console.error('Failed to send admin notification'));
     }
 
     return res.json({
@@ -997,7 +990,7 @@ async function approveFinalPrice(req, res, next) {
           `📄 Final Bill - Deal Confirmed | Phoneify #${order._id.toString().slice(-8).toUpperCase()}`,
           emailText,
           finalBillHtml
-        ).catch(err => console.error('Customer email failed:', err));
+        ).catch(() => console.error('Customer email failed'));
       }
 
       // Notify executive
@@ -1029,7 +1022,7 @@ async function approveFinalPrice(req, res, next) {
           `Order Price Approved - ${order.tradeInDetails.model}`,
           execEmailText,
           execEmailHtml
-        ).catch(err => console.error('Executive email failed:', err));
+        ).catch(() => console.error('Executive email failed'));
       }
     } else {
       const declineHtml = getPriceApprovalDeclinedHtml(order, rejectionNotes);
@@ -1060,7 +1053,7 @@ async function approveFinalPrice(req, res, next) {
           'Trade-in Price Update - Further Review Needed',
           emailText,
           declineHtml
-        ).catch(err => console.error('Customer email failed:', err));
+        ).catch(() => console.error('Customer email failed'));
       }
     }
 
@@ -1203,7 +1196,7 @@ async function sendDailySalesSummary(req, res, next) {
 
     return res.json({ message: 'Daily sales summary emails sent successfully' });
   } catch (err) {
-    console.error('Error sending daily sales summary:', err);
+    console.error('Error sending daily sales summary');
     return res.status(500).json({ message: 'Failed to send daily sales summary emails' });
   }
 }
@@ -1245,7 +1238,7 @@ async function getIdVerifications(req, res, next) {
       count: documentsWithUsers.length 
     });
   } catch (err) {
-    console.error('Get ID verifications error:', err);
+    console.error('Get ID verifications error');
     return next(err);
   }
 }
@@ -1292,7 +1285,7 @@ async function getIdDocumentByUserId(req, res, next) {
       }
     });
   } catch (err) {
-    console.error('Get ID document by userId error:', err);
+    console.error('Get ID document error');
     return next(err);
   }
 }

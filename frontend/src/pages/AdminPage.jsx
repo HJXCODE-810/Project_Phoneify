@@ -18,6 +18,7 @@ import {
   updateSellQuestionOption,
   getIdDocumentDownloadUrl,
   getIdDocumentByUserId,
+  markIdDocumentVerified,
 } from '../api/admin';
 import { 
   getAllSellDevices,
@@ -34,6 +35,7 @@ import { fetchSellQuestions } from '../api/sell';
 import Button from '../components/Button';
 import DelayedLoadingSpinner from '../components/DelayedLoadingSpinner';
 import NotesCard from '../components/NotesCard';
+import AdminPhoneInventory from '../components/AdminPhoneInventory';
 
 const AdminPage = () => {
   const navigate = useNavigate();
@@ -827,6 +829,16 @@ const AdminPage = () => {
           >
             Sell Devices Management
           </button>
+          <button
+            onClick={() => setActiveTab('buy-inventory')}
+            className={`px-6 py-3 rounded-lg font-semibold transition-colors ${
+              activeTab === 'buy-inventory'
+                ? 'bg-emerald-500 text-white'
+                : 'bg-white text-gray-600 hover:bg-gray-100'
+            }`}
+          >
+            Buy Inventory Management
+          </button>
         </div>
 
         {/* Orders Tab */}
@@ -1124,6 +1136,11 @@ const AdminPage = () => {
                                 try {
                                   const result = await getIdDocumentByUserId(order.customerId._id);
                                   setIdDownloadUrl(result.downloadUrl);
+                                  setIdModalData((current) => ({
+                                    ...current,
+                                    documentId: result.document?.id,
+                                    verifiedByAdmin: result.document?.verifiedByAdmin || current.verifiedByAdmin,
+                                  }));
                                 } catch (error) {
                                   console.error('Failed to load ID document:', error);
                                   alert('Failed to load ID document');
@@ -1560,6 +1577,8 @@ const AdminPage = () => {
         </div>
       )}
 
+      {activeTab === 'buy-inventory' && <AdminPhoneInventory />}
+
       {/* Add Executive Modal */}
       {showAddExecutive && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
@@ -1592,6 +1611,7 @@ const AdminPage = () => {
                   type="email"
                   value={newExecEmail}
                   onChange={(e) => setNewExecEmail(e.target.value)}
+                  required
                   placeholder="executive@phoneify.com"
                 />
               </div>
@@ -2055,6 +2075,23 @@ const AdminPage = () => {
 
             {/* Actions */}
             <div className="flex gap-3">
+              {!idModalData.verifiedByAdmin && idModalData.documentId && (
+                <button
+                  onClick={async () => {
+                    try {
+                      await markIdDocumentVerified(idModalData.documentId);
+                      setIdModalData((current) => ({ ...current, verifiedByAdmin: true }));
+                      await loadData();
+                    } catch (error) {
+                      console.error('Failed to mark ID document verified');
+                      alert('Failed to update ID verification status');
+                    }
+                  }}
+                  className="flex-1 px-4 py-3 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 font-medium"
+                >
+                  Mark as verified
+                </button>
+              )}
               {idDownloadUrl && (
                 <a
                   href={idDownloadUrl}

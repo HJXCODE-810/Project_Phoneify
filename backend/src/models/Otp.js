@@ -5,6 +5,7 @@ const otpSchema = new mongoose.Schema(
     phoneNumber: { type: String, index: true, trim: true },
     email: { type: String, index: true, trim: true, lowercase: true },
     code: { type: String, required: true },
+    attempts: { type: Number, default: 0 },
     expiresAt: { type: Date, required: true },
   },
   { timestamps: true }

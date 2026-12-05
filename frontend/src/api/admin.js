@@ -102,3 +102,8 @@ export async function getIdDocumentByUserId(userId) {
   const { data } = await api.get(`/api/admin/id-documents/user/${userId}`);
   return data;
 }
+
+export async function markIdDocumentVerified(documentId) {
+  const { data } = await api.patch(`/api/admin/id-documents/${documentId}/verify`);
+  return data;
+}

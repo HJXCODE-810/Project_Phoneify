@@ -18,7 +18,7 @@ async function connectDB() {
     });
     console.log('MongoDB connected with optimized settings');
   } catch (err) {
-    console.error('MongoDB connection error', err);
+    console.error('MongoDB connection failed');
     throw err;
   }
 }

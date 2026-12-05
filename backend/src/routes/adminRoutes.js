@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { authenticate, authorize } = require('../middlewares/authMiddleware');
-const { serveIdDocument } = require('../controllers/orderController');
+const { serveIdDocument, markIdDocumentVerified } = require('../controllers/orderController');
 const { 
   getAllOrders,
   getAllExecutives,
@@ -41,6 +41,13 @@ const {
   deleteSellVariant,
   uploadDeviceImage,
 } = require('../controllers/sellAdminController');
+const {
+  listPhones,
+  addPhone: addBuyPhone,
+  updatePhone,
+  uploadPhoneImage,
+  deletePhone,
+} = require('../controllers/phoneAdminController');
 
 // Public endpoint for external cron services (uses BACKEND_CRON_SECRET, no auth middleware)
 // This endpoint is rate-limit exempt and does NOT require authentication
@@ -59,8 +66,8 @@ router.get('/job-status/:jobId', async (req, res) => {
     if (!job) return res.status(404).json({ message: 'Job not found' });
     return res.status(200).json({ success: true, job });
   } catch (err) {
-    console.error('Error fetching job status:', err);
-    return res.status(500).json({ success: false, error: err.message });
+    console.error('Error fetching job status');
+    return res.status(500).json({ success: false, message: 'Failed to fetch job status' });
   }
 });
 
@@ -76,6 +83,11 @@ router.get('/debug/id-verifications', getIdVerifications);
 router.patch('/orders/status', updateOrderStatus);
 router.post('/add-phone', addPhone);
 router.delete('/remove-phone', removePhone);
+router.get('/phones', listPhones);
+router.post('/phones', addBuyPhone);
+router.patch('/phones/:phoneId', updatePhone);
+router.post('/phones/:phoneId/upload-image', uploadPhoneImage);
+router.delete('/phones/:phoneId', deletePhone);
 router.post('/add-executive', addExecutive);
 router.patch('/update-executive', updateExecutive);
 router.delete('/delete-executive', deleteExecutive);
@@ -121,5 +133,6 @@ router.post('/cancellation/:orderId/reject', rejectCancellationRequest);
 router.get('/id-documents', getIdVerifications); // List all ID documents
 router.get('/id-documents/user/:userId', getIdDocumentByUserId); // Get signed download URL by userId
 router.get('/id-documents/:documentId', serveIdDocument); // Get signed download URL for specific document
+router.patch('/id-documents/:documentId/verify', markIdDocumentVerified);
 
 module.exports = router;

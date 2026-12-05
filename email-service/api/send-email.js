@@ -69,7 +69,7 @@ module.exports = async (req, res) => {
 
     const from = process.env.EMAIL_FROM;
 
-    console.log(`📧 Sending email to: ${to}`);
+    console.log('📧 Sending email');
 
     // Create transporter and send
     const transporter = createTransporter();
@@ -90,10 +90,10 @@ module.exports = async (req, res) => {
     });
 
   } catch (error) {
-    console.error('❌ Email send failed:', error);
+    console.error('❌ Email send failed');
     return res.status(500).json({
       success: false,
-      error: error.message
+      error: 'Email delivery failed'
     });
   }
 };

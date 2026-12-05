@@ -1,5 +1,5 @@
 function errorHandler(err, req, res, next) {
-  console.error('Unhandled error', err);
+  console.error('Unhandled request error', { name: err.name, code: err.code, status: err.status });
   if (res.headersSent) {
     return next(err);
   }

@@ -1,4 +1,9 @@
-require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
+const path = require('path');
+const fs = require('fs');
+const rootEnvPath = path.resolve(__dirname, '../../.env');
+const backendEnvPath = path.resolve(__dirname, '../.env');
+const localEnvPath = fs.existsSync(rootEnvPath) ? rootEnvPath : backendEnvPath;
+require('dotenv').config({ path: localEnvPath });
 
 // CRITICAL: Validate required environment variables
 const requiredEnvVars = ['MONGODB_URI'];
@@ -12,7 +17,6 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
-const cron = require('node-cron');
 const { connectDB } = require('./config/db');
 const { prisma, disconnectPrisma, isTransactionPooler } = require('./services/prisma');
 const authRoutes = require('./routes/authRoutes');
@@ -22,7 +26,6 @@ const adminRoutes = require('./routes/adminRoutes');
 const executiveRoutes = require('./routes/executiveRoutes');
 const sellRoutes = require('./routes/sellRoutes');
 const errorHandler = require('./middlewares/errorHandler');
-const { sendDailySummariesToAllAdmins } = require('./services/dailySummaryService');
 
 const app = express();
 
@@ -66,8 +69,19 @@ const apiLimiter = rateLimit({
   }
 });
 
+const configuredCorsOrigins = [
+  process.env.FRONTEND_URL,
+  ...(process.env.CORS_ALLOWED_ORIGINS || '').split(','),
+  'http://localhost:5173',
+  'http://localhost:5174',
+].map((origin) => origin.trim().replace(/\/$/, '')).filter(Boolean);
+const allowedCorsOrigins = new Set(configuredCorsOrigins);
+
 app.use(cors({
-  origin: '*',
+  origin: (origin, callback) => {
+    if (!origin || allowedCorsOrigins.has(origin.replace(/\/$/, ''))) return callback(null, true);
+    return callback(null, false);
+  },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization']
@@ -174,7 +188,7 @@ async function validatePrismaConnections() {
         }
         results.transactionPooler = true;
       } catch (error) {
-        console.error('❌ Prisma/PostgreSQL (DATABASE_URL) connection failed:', error.message);
+        console.error('❌ Prisma/PostgreSQL (DATABASE_URL) connection failed');
         console.error('⚠️  ID document features may not work properly');
       }
       */
@@ -219,15 +233,6 @@ Promise.all([
         console.log(`Public URL: https://${process.env.RENDER_EXTERNAL_HOSTNAME}`);
       }
       
-      // Legacy backend scheduler. The Vercel Cron project also triggers summaries.
-      cron.schedule('0 9 * * *', async () => {
-        try {
-          await sendDailySummariesToAllAdmins();
-        } catch (error) {
-          console.error('[CRON JOB] Daily summary failed:', error.message);
-        }
-      }, { timezone: 'Asia/Kolkata' });
-
       // Optionally start the background job worker as an in-process service.
       // This is disabled by default; enable by setting `START_JOB_SERVICE=true` in environment.
       if (process.env.START_JOB_SERVICE === 'true') {
@@ -235,13 +240,13 @@ Promise.all([
           // Path: backend/src/server.js -> backend/scripts/processJobs.js
           const jobService = require('../../scripts/processJobs');
           if (jobService && typeof jobService.start === 'function') {
-            jobService.start().catch(err => console.error('Job service failed to start:', err));
+            jobService.start().catch(() => console.error('Job service failed to start'));
             console.log('✅ Job service started in-process');
           } else {
             console.warn('⚠️ Job service module does not export start(), skipping');
           }
         } catch (err) {
-          console.error('⚠️ Failed to require/start job service:', err);
+          console.error('⚠️ Failed to require/start job service');
         }
       } else {
         console.log('ℹ️ Job service not started (set START_JOB_SERVICE=true to enable)');
@@ -260,7 +265,7 @@ Promise.all([
         
         process.exit(0);
       } catch (error) {
-        console.error('❌ Error during shutdown:', error);
+        console.error('❌ Error during shutdown');
         process.exit(1);
       }
     };
@@ -269,7 +274,7 @@ Promise.all([
     process.on('SIGINT', () => gracefulShutdown('SIGINT'));
   })
   .catch((err) => {
-    console.error('Fatal: unable to start server', err);
+    console.error('Fatal: unable to start server');
     process.exit(1);
   });
 

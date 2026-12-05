@@ -508,7 +508,7 @@ async function ensureSellSeedData() {
 
       seeded = true;
     } catch (error) {
-      console.error('Failed to seed sell data:', error);
+      console.error('Failed to seed sell data');
       throw error;
     } finally {
       seedPromise = null;

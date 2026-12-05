@@ -1,47 +1,38 @@
 const SellDevice = require('../models/SellDevice');
 const SellQuestion = require('../models/SellQuestion');
 const { ensureSellSeedData } = require('../services/sellSeedService');
+const { uploadImage: uploadToCloudinary, deleteImage: deleteCloudinaryImage } = require('../services/cloudinaryService');
 const multer = require('multer');
 const path = require('path');
-const fs = require('fs');
-
-// Configure multer for image uploads
-const storage = multer.diskStorage({
-  destination: function (req, file, cb) {
-    const uploadDir = path.join(__dirname, '../../../frontend/public/iphones');
-    // Create directory if it doesn't exist
-    if (!fs.existsSync(uploadDir)) {
-      fs.mkdirSync(uploadDir, { recursive: true });
-    }
-    cb(null, uploadDir);
-  },
-  filename: function (req, file, cb) {
-    // Generate unique filename with timestamp
-    const timestamp = Date.now();
-    const ext = path.extname(file.originalname);
-    const basename = path.basename(file.originalname, ext)
-      .toLowerCase()
-      .replace(/\s+/g, '-')
-      .replace(/[^a-z0-9-]/g, '');
-    cb(null, `${basename}-${timestamp}${ext}`);
-  }
-});
 
 const upload = multer({
-  storage: storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
   fileFilter: function (req, file, cb) {
-    const allowedTypes = /jpeg|jpg|png|webp|avif/;
-    const extname = allowedTypes.test(path.extname(file.originalname).toLowerCase());
-    const mimetype = allowedTypes.test(file.mimetype);
-    
-    if (mimetype && extname) {
+    const allowedTypes = new Map([
+      ['.jpg', 'image/jpeg'],
+      ['.jpeg', 'image/jpeg'],
+      ['.png', 'image/png'],
+      ['.webp', 'image/webp'],
+      ['.avif', 'image/avif'],
+    ]);
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (allowedTypes.get(ext) === file.mimetype) {
       return cb(null, true);
     } else {
       cb(new Error('Only image files (JPEG, PNG, WebP, AVIF) are allowed'));
     }
   }
 }).single('image');
+
+function hasExpectedImageSignature(file) {
+  const { buffer, mimetype } = file;
+  if (mimetype === 'image/jpeg') return buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  if (mimetype === 'image/png') return buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  if (mimetype === 'image/webp') return buffer.length >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP';
+  if (mimetype === 'image/avif') return buffer.length >= 16 && buffer.toString('ascii', 4, 8) === 'ftyp' && /avif|avis/.test(buffer.toString('ascii', 8, Math.min(buffer.length, 64)));
+  return false;
+}
 
 async function getSellPricingSnapshot(req, res, next) {
   try {
@@ -213,9 +204,15 @@ async function updateSellDevice(req, res, next) {
     if (highlightStats !== undefined) device.highlightStats = highlightStats;
     if (sortOrder !== undefined) device.sortOrder = Number(sortOrder);
     if (typeof isActive === 'boolean') device.isActive = isActive;
+    let replacedPublicId;
     if (coverImage !== undefined) {
-      device.coverImage = coverImage?.trim();
-      device.haveImage = coverImage ? true : false;
+      const nextCoverImage = coverImage?.trim();
+      if (nextCoverImage !== device.coverImage) {
+        replacedPublicId = device.coverImagePublicId;
+        device.coverImagePublicId = undefined;
+      }
+      device.coverImage = nextCoverImage;
+      device.haveImage = Boolean(nextCoverImage);
     }
     
     // Update variants if provided
@@ -225,6 +222,11 @@ async function updateSellDevice(req, res, next) {
     }
 
     await device.save();
+    if (replacedPublicId) {
+      await deleteCloudinaryImage(replacedPublicId).catch((error) => {
+        console.error('Failed to remove replaced sell-device image from Cloudinary:', error.message);
+      });
+    }
     return res.json({ device, message: 'Device updated successfully' });
   } catch (error) {
     return next(error);
@@ -236,9 +238,16 @@ async function deleteSellDevice(req, res, next) {
   try {
     const { deviceId } = req.params;
 
-    const device = await SellDevice.findByIdAndDelete(deviceId);
+    const device = await SellDevice.findById(deviceId);
     if (!device) {
       return res.status(404).json({ message: 'Device not found' });
+    }
+
+    await SellDevice.findByIdAndDelete(deviceId);
+    if (device.coverImagePublicId) {
+      await deleteCloudinaryImage(device.coverImagePublicId).catch((error) => {
+        console.error('Failed to remove deleted sell-device image from Cloudinary:', error.message);
+      });
     }
 
     return res.json({ message: 'Device deleted successfully', device });
@@ -319,31 +328,48 @@ async function uploadDeviceImage(req, res, next) {
     if (!req.file) {
       return res.status(400).json({ message: 'No file uploaded' });
     }
+    if (!hasExpectedImageSignature(req.file)) {
+      return res.status(400).json({ message: 'The uploaded file content does not match a supported image type' });
+    }
 
+    let uploadedPublicId;
     try {
       const { deviceId } = req.params;
-      const imageUrl = `/iphones/${req.file.filename}`;
+      const { url: imageUrl, publicId } = await uploadToCloudinary(req.file, 'phoneify/sell-catalog');
+      uploadedPublicId = publicId;
 
       // Update device coverImage if deviceId provided
       if (deviceId) {
         const device = await SellDevice.findById(deviceId);
-        if (device) {
-          device.coverImage = imageUrl;
-          device.haveImage = true;
-          await device.save();
-          return res.json({ 
-            message: 'Image uploaded and device updated successfully', 
-            imageUrl,
-            device 
+        if (!device) {
+          await deleteCloudinaryImage(publicId).catch(() => {});
+          return res.status(404).json({ message: 'Device not found' });
+        }
+
+        const previousPublicId = device.coverImagePublicId;
+        device.coverImage = imageUrl;
+        device.coverImagePublicId = publicId;
+        device.haveImage = true;
+        await device.save();
+        if (previousPublicId && previousPublicId !== publicId) {
+          await deleteCloudinaryImage(previousPublicId).catch((error) => {
+            console.error('Failed to remove replaced sell-device image from Cloudinary:', error.message);
           });
         }
+        return res.json({
+          message: 'Image uploaded and device updated successfully',
+          imageUrl,
+          device,
+        });
       }
 
       return res.json({ 
         message: 'Image uploaded successfully', 
-        imageUrl 
+        imageUrl,
+        publicId,
       });
     } catch (error) {
+      if (uploadedPublicId) await deleteCloudinaryImage(uploadedPublicId).catch(() => {});
       return next(error);
     }
   });

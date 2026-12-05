@@ -19,6 +19,7 @@ const sellDeviceSchema = new mongoose.Schema(
     displayName: { type: String, trim: true },
     slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
     coverImage: { type: String, trim: true },
+    coverImagePublicId: { type: String, trim: true },
     haveImage: { type: Boolean, default: false },
     soldCount: { type: Number, default: 0 },
     tagline: { type: String, trim: true },
