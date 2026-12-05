@@ -129,7 +129,7 @@ async function createOrder(req, res, next) {
         `Order Confirmed - #${order._id.toString().slice(-8).toUpperCase()}`,
         emailText,
         htmlContent
-      ).catch(err => console.error('Failed to send order confirmation email:', err));
+      ).catch(() => console.error('Failed to send order confirmation email'));
     }
 
     return res.status(201).json({ order });
@@ -327,7 +327,7 @@ async function cancelOrder(req, res, next) {
         `Order Cancelled - #${order._id.toString().slice(-8).toUpperCase()}`,
         emailText,
         htmlContent
-      ).catch(err => console.error('Failed to send cancellation email:', err));
+      ).catch(() => console.error('Failed to send cancellation email'));
     }
 
     return res.json({ message: 'Order cancelled successfully', order });
@@ -402,7 +402,7 @@ async function proposeNegotiation(req, res, next) {
         adminEmail,
         `💰 Negotiation Request - Order #${order._id.toString().slice(-8).toUpperCase()}`,
         emailText
-      ).catch(err => console.error('Failed to send admin notification:', err));
+      ).catch(() => console.error('Failed to send admin notification'));
     }
 
     return res.json({ 
@@ -513,7 +513,7 @@ async function acceptCounterOffer(req, res, next) {
         `Thank you for choosing Phoneify!`;
 
       await sendEmail(customerEmail, '🎉 Final Bill - Phoneify', emailText, finalBillHtml)
-        .catch(err => console.error('Failed to send final bill email:', err));
+        .catch(() => console.error('Failed to send final bill email'));
     }
 
     // Notify admin
@@ -533,7 +533,7 @@ async function acceptCounterOffer(req, res, next) {
         adminEmail,
         `✅ Counter Offer Accepted - Order #${order._id.toString().slice(-8).toUpperCase()}`,
         emailText
-      ).catch(err => console.error('Failed to send admin notification:', err));
+      ).catch(() => console.error('Failed to send admin notification'));
     }
 
     return res.json({
@@ -554,17 +554,28 @@ const uploadId = multer({
   storage: idStorage,
   limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
   fileFilter: function (req, file, cb) {
-    const allowedTypes = /jpeg|jpg|png|pdf/;
-    const extname = allowedTypes.test(path.extname(file.originalname).toLowerCase());
-    const mimetype = allowedTypes.test(file.mimetype);
-    
-    if (mimetype && extname) {
+    const allowedTypes = new Map([
+      ['.jpg', 'image/jpeg'],
+      ['.jpeg', 'image/jpeg'],
+      ['.png', 'image/png'],
+      ['.pdf', 'application/pdf'],
+    ]);
+    const extension = path.extname(file.originalname).toLowerCase();
+    if (allowedTypes.get(extension) === file.mimetype) {
       return cb(null, true);
     } else {
       cb(new Error('Only JPEG, PNG, and PDF files are allowed for ID upload'));
     }
   }
 }).single('idDocument');
+
+function hasExpectedIdFileSignature(file) {
+  const { buffer, mimetype } = file;
+  if (mimetype === 'image/jpeg') return buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  if (mimetype === 'image/png') return buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  if (mimetype === 'application/pdf') return buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+  return false;
+}
 
 // Upload ID document to Supabase Storage
 async function uploadIdDocument(req, res, next) {
@@ -581,9 +592,12 @@ async function uploadIdDocument(req, res, next) {
 
     try {
       const { idNumber } = req.body;
-      
-      if (!idNumber || idNumber.trim().length < 12) {
+      const cleanIdNumber = typeof idNumber === 'string' ? idNumber.trim() : '';
+      if (!/^\d{12}$/.test(cleanIdNumber)) {
         return res.status(400).json({ message: 'Valid Aadhar number is required (12 digits)' });
+      }
+      if (!hasExpectedIdFileSignature(req.file)) {
+        return res.status(400).json({ message: 'The uploaded file content does not match a supported ID document type' });
       }
 
       const user = await User.findById(req.user.id);
@@ -635,8 +649,8 @@ async function uploadIdDocument(req, res, next) {
         });
 
       if (uploadError) {
-        console.error('Supabase upload error:', uploadError);
-        return res.status(500).json({ message: 'Failed to upload file to storage', error: uploadError.message });
+        console.error('Supabase ID document upload failed');
+        return res.status(500).json({ message: 'Failed to upload file to storage' });
       }
 
       // Save metadata to Prisma Postgres
@@ -644,7 +658,7 @@ async function uploadIdDocument(req, res, next) {
         data: {
           userId: req.user.id,
           idType: 'aadhar',
-          idNumber: idNumber.trim(),
+          idNumber: cleanIdNumber,
           storageBucket: bucketName,
           storagePath: storagePath,
           originalName: req.file.originalname,
@@ -658,7 +672,7 @@ async function uploadIdDocument(req, res, next) {
       user.idVerification = {
         isUploaded: true,
         idType: 'aadhar',
-        idNumber: idNumber.trim(),
+        idNumber: cleanIdNumber,
         uploadedAt: new Date(),
         documentUrl: storagePath, // Store Supabase path
         verifiedByAdmin: false,
@@ -674,7 +688,6 @@ async function uploadIdDocument(req, res, next) {
           `Customer: ${user.name || 'N/A'}\n` +
           `Phone: ${user.phoneNumber}\n` +
           `Email: ${user.email || 'N/A'}\n` +
-          `Aadhar Number: ${idNumber}\n` +
           `Uploaded: ${new Date().toLocaleString()}\n\n` +
           `Please verify the document in admin panel.`;
 
@@ -682,7 +695,7 @@ async function uploadIdDocument(req, res, next) {
           adminEmail,
           '📄 New ID Document Uploaded',
           emailText
-        ).catch(err => console.error('Failed to send admin notification:', err));
+        ).catch(() => console.error('Failed to send admin notification'));
       }
 
       return res.json({
@@ -701,7 +714,7 @@ async function uploadIdDocument(req, res, next) {
         replaced: !!existingDocument
       });
     } catch (error) {
-      console.error('Upload ID document error:', error);
+      console.error('Upload ID document failed');
       return next(error);
     }
   });
@@ -721,6 +734,34 @@ async function getIdVerificationStatus(req, res, next) {
         isUploaded: false,
         idType: 'aadhar',
       }
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function markIdDocumentVerified(req, res, next) {
+  try {
+    const { documentId } = req.params;
+    const { prisma } = require('../services/prisma');
+    const idDocument = await prisma.idDocument.findUnique({ where: { id: documentId } });
+    if (!idDocument) return res.status(404).json({ message: 'ID document not found' });
+
+    const verifiedAt = new Date();
+    const updatedDocument = await prisma.idDocument.update({
+      where: { id: documentId },
+      data: { verifiedByAdmin: true, verifiedAt },
+    });
+    const user = await User.findById(idDocument.userId);
+    if (user && user.idVerification?.documentUrl === idDocument.storagePath) {
+      user.idVerification.verifiedByAdmin = true;
+      user.idVerification.verifiedAt = verifiedAt;
+      await user.save();
+    }
+
+    return res.json({
+      message: 'ID document marked as verified',
+      document: { id: updatedDocument.id, verifiedByAdmin: updatedDocument.verifiedByAdmin, verifiedAt: updatedDocument.verifiedAt },
     });
   } catch (err) {
     return next(err);
@@ -758,10 +799,9 @@ async function deleteIdDocument(req, res, next) {
       .remove([idDocument.storagePath]);
 
     if (deleteError) {
-      console.error('Failed to delete ID document from storage:', deleteError);
+      console.error('Failed to delete ID document from storage');
       return res.status(500).json({ 
-        message: 'Failed to delete file from storage', 
-        error: deleteError.message 
+        message: 'Failed to delete file from storage'
       });
     }
 
@@ -794,7 +834,7 @@ async function deleteIdDocument(req, res, next) {
       }
     });
   } catch (error) {
-    console.error('Delete ID document error:', error);
+    console.error('Delete ID document failed');
     return next(error);
   }
 }
@@ -827,8 +867,8 @@ async function serveIdDocument(req, res, next) {
       .createSignedUrl(idDocument.storagePath, 3600); // 1 hour expiry
 
     if (error) {
-      console.error('Supabase download URL error:', error);
-      return res.status(500).json({ message: 'Failed to generate download URL', error: error.message });
+      console.error('Supabase ID document URL generation failed');
+      return res.status(500).json({ message: 'Failed to generate download URL' });
     }
 
     return res.json({
@@ -1099,6 +1139,7 @@ module.exports = {
   acceptCounterOffer,
   uploadIdDocument,
   getIdVerificationStatus,
+  markIdDocumentVerified,
   deleteIdDocument,
   serveIdDocument,
   updatePickupSlot,

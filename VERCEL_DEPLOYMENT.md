@@ -1,6 +1,6 @@
 # Vercel Frontend Deployment Guide
 
-Your backend is live at: **https://g-s-delhi.onrender.com**
+After renaming the Render backend, copy its exact URL from the Render dashboard. The examples below use `https://your-phoneify-service.onrender.com` as a placeholder.
 
 Now let's deploy your frontend to Vercel!
 
@@ -35,7 +35,7 @@ Now let's deploy your frontend to Vercel!
    
    Click **"Environment Variables"** section:
    - **Name:** `VITE_API_BASE`
-   - **Value:** `https://g-s-delhi.onrender.com`
+   - **Value:** `https://your-phoneify-service.onrender.com` (replace with the exact Render URL)
    - Click **"Add"**
 
 5. **Deploy**
@@ -109,7 +109,7 @@ git push
 ## Verify Deployment
 
 1. **Test Health Check:**
-   - Open: https://g-s-delhi.onrender.com/health
+   - Open: `https://your-phoneify-service.onrender.com/health` (replace with the exact Render URL)
    - Should return: `{"status":"ok"}`
 
 2. **Test Frontend:**
@@ -176,7 +176,7 @@ After initial setup, Vercel will automatically:
 
 ## URLs Summary
 
-- **Backend:** https://g-s-delhi.onrender.com
+- **Backend:** `https://your-phoneify-service.onrender.com` (replace with the exact Render URL)
 - **Frontend:** https://[your-project].vercel.app (you'll get this after deployment)
 - **MongoDB:** MongoDB Atlas (already configured)
 

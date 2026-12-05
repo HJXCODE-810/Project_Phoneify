@@ -3,7 +3,7 @@
 ## Overview
 Admin interface for managing iPhone models in the sell catalog. Device and variant changes are stored in MongoDB and reflected by the Sell page.
 
-**Production image storage limitation:** the current image upload handler writes to the backend's local copy of `frontend/public/iphones`. Render and Vercel do not share that filesystem, and Render's local filesystem is not durable across deploys. Admin image uploads therefore are not a reliable production workflow yet. Cloudinary is not currently wired into the application; do not rely on Cloudinary keys in local environment files until that integration is implemented.
+**Production image storage:** admin sell-device image uploads are sent from the authenticated backend route to Cloudinary. The backend stores Cloudinary's secure URL and public asset ID in MongoDB. Configure `CLOUDINARY_URL` in Render's backend environment; never set it as a `VITE_` variable. Existing `/iphones/...` assets remain supported as fallbacks.
 
 ## Features Implemented
 
@@ -23,8 +23,7 @@ Admin interface for managing iPhone models in the sell catalog. Device and varia
   - Storage Variants (can add multiple)
 
 - Image preview before upload
-- Image upload currently writes to the backend's local `frontend/public/iphones/` directory
-- Production uploads need a shared durable image host such as Cloudinary
+- Image uploads are stored in Cloudinary and the secure URL is saved as the device's cover image
 
 ### 3. Edit Device Functionality
 - Click **Edit** button on any device
@@ -44,12 +43,12 @@ Admin interface for managing iPhone models in the sell catalog. Device and varia
 
 ### 5. Image Management
 - Upload images through admin interface
-- Local-development images stored in `frontend/public/iphones/`; production storage migration is pending
-- Automatic filename generation with timestamp
+- Existing checked-in images remain in `frontend/public/iphones/`; new admin uploads are stored in Cloudinary
+- Cloudinary generates and returns a stable public asset ID
 - File size limit: 5MB
 - Supported formats: JPEG, PNG, WebP, AVIF
-- Images automatically available at `/iphones/[filename]`
-- CDN delivery via Vercel (fast, free)
+- Cloudinary asset IDs are stored for cleanup when an uploaded image is replaced or its device is deleted
+- Customer Sell and Buy pages apply Cloudinary format, quality, and width delivery transformations to Cloudinary URLs
 
 ## Technical Details
 
@@ -84,7 +83,8 @@ frontend/
   model: String (required),              // e.g., "iphone-16-pro-max"
   displayName: String,                   // e.g., "iPhone 16 Pro Max"
   slug: String (unique, required),       // URL-friendly identifier
-  coverImage: String,                    // Path to image: "/iphones/..."
+  coverImage: String,                    // Cloudinary secure URL or checked-in fallback path
+  coverImagePublicId: String,             // Cloudinary asset ID for replacement/deletion cleanup
   soldCount: Number,                     // Display sold count badge
   tagline: String,                       // Short description
   sortOrder: Number,                     // Display order (lower = higher)
@@ -232,6 +232,6 @@ For issues or questions:
 
 ---
 
-**Status**: Catalog CRUD is implemented. Production image persistence requires a Cloudinary integration.
+**Status**: Catalog CRUD and persistent Cloudinary image uploads are implemented. Configure Cloudinary credentials in Render before using admin image uploads.
 **Last Updated**: 2024
 **Tested**: Local Development Environment

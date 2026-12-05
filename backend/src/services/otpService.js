@@ -4,6 +4,11 @@ const { sendEmail } = require('./emailService');
 const { getOtpEmailHtml } = require('./emailTemplates');
 
 const OTP_EXPIRY_MINUTES = 5;
+const OTP_MAX_ATTEMPTS = 5;
+
+function hashOtp(code) {
+  return crypto.createHash('sha256').update(code).digest('hex');
+}
 
 function generateOtp() {
   return crypto.randomInt(100000, 1000000).toString();
@@ -20,7 +25,7 @@ async function createAndSendOtp(phoneNumber, email = null) {
   // Delete existing OTPs for this identifier
   await Otp.deleteMany({ email });
   
-  await Otp.create({ email, code, expiresAt });
+  await Otp.create({ email, code: hashOtp(code), expiresAt });
 
   try {
     const htmlContent = getOtpEmailHtml(code, OTP_EXPIRY_MINUTES);
@@ -40,9 +45,12 @@ async function createAndSendOtp(phoneNumber, email = null) {
 }
 
 async function verifyOtp(phoneNumber, email, code) {
-  // Find OTP record by either phone or email
-  const query = email ? { email, code } : { phoneNumber, code };
-  const record = await Otp.findOne(query);
+  if (typeof code !== 'string' || !/^\d{6}$/.test(code)) {
+    return { valid: false, reason: 'Invalid OTP' };
+  }
+
+  const query = email ? { email } : { phoneNumber };
+  const record = await Otp.findOne(query).sort({ createdAt: -1 });
   
   if (!record) {
     return { valid: false, reason: 'Invalid OTP' };
@@ -57,7 +65,27 @@ async function verifyOtp(phoneNumber, email, code) {
     return { valid: false, reason: 'OTP expired' };
   }
 
-  // Delete OTP after successful verification
+  const suppliedHash = Buffer.from(hashOtp(code), 'hex');
+  const storedHash = Buffer.from(record.code, 'hex');
+  const matches = storedHash.length === suppliedHash.length && crypto.timingSafeEqual(storedHash, suppliedHash);
+  const attemptRecord = await Otp.findOneAndUpdate(
+    { _id: record._id, attempts: { $lt: OTP_MAX_ATTEMPTS }, expiresAt: { $gt: new Date() } },
+    { $inc: { attempts: 1 } },
+    { new: true }
+  );
+  if (!attemptRecord) {
+    await Otp.deleteMany(query);
+    return { valid: false, reason: 'Too many invalid attempts. Request a new OTP.' };
+  }
+
+  if (!matches) {
+    if (attemptRecord.attempts >= OTP_MAX_ATTEMPTS) {
+      await Otp.deleteMany(query);
+      return { valid: false, reason: 'Too many invalid attempts. Request a new OTP.' };
+    }
+    return { valid: false, reason: 'Invalid OTP' };
+  }
+
   if (email) {
     await Otp.deleteMany({ email });
   } else {

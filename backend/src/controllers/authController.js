@@ -47,7 +47,7 @@ async function signup(req, res) {
       },
     });
   } catch (err) {
-    console.error('signup error', err);
+    console.error('Signup failed');
     if (err.code === 11000) {
       return res.status(409).json({ message: 'User with this phone number or email already exists' });
     }

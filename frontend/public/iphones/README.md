@@ -34,4 +34,4 @@ This folder contains iPhone model images for the sell flow.
 
 ## Production image hosting
 
-Cloudinary is not integrated into the application yet. The admin upload handler currently writes to the backend's local filesystem, which is not shared with the Vercel frontend. Use the checked-in images for the current catalog; add a Cloudinary integration before relying on admin uploads in production. Keep Cloudinary credentials in the backend hosting environment, never in source or frontend `VITE_` variables.
+Checked-in images in this folder remain available as fallback assets. New Sell Device admin uploads are sent by the authenticated backend to Cloudinary. Keep Cloudinary credentials in the backend hosting environment, never in source or frontend `VITE_` variables.

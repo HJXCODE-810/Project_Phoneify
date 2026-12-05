@@ -13,11 +13,7 @@ function getTransporter() {
     return null;
   }
 
-  console.log('📧 Initializing SMTP transporter:', {
-    host: SMTP_HOST,
-    port: SMTP_PORT,
-    user: SMTP_USER
-  });
+  console.log('📧 Initializing SMTP transporter');
   
   cachedTransporter = nodemailer.createTransport({
     host: SMTP_HOST,
@@ -75,7 +71,7 @@ async function sendEmail(to, subject, text, html) {
   // PRIMARY: Try Vercel Email Service (with timeout and retries)
   if (emailServiceUrl) {
     try {
-      console.log(`📧 [PRIMARY] Sending via Vercel email service to: ${to}`);
+      console.log('📧 [PRIMARY] Sending via Vercel email service');
       const response = await fetchWithTimeout(emailServiceUrl, {
         method: 'POST',
         headers: {
@@ -91,10 +87,10 @@ async function sendEmail(to, subject, text, html) {
         console.log(`✅ Email sent successfully via Vercel: ${result.messageId}`);
         return result;
       } else {
-        console.error('❌ Vercel service failed:', response.status, result);
+        console.error('❌ Vercel email service failed:', response.status);
       }
     } catch (error) {
-      console.error('❌ Vercel service error (timeout/retries):', error && error.message ? error.message : error);
+      console.error('❌ Vercel email service request failed');
     }
   }
 
@@ -106,16 +102,16 @@ async function sendEmail(to, subject, text, html) {
       try {
         await transporter.verify();
       } catch (vErr) {
-        console.warn('⚠️  SMTP transporter verify failed:', vErr && vErr.message ? vErr.message : vErr);
+        console.warn('⚠️  SMTP transporter verification failed');
       }
 
-      console.log(`📧 [FALLBACK] Sending via SMTP to: ${to}`);
+      console.log('📧 [FALLBACK] Sending via SMTP');
       const from = process.env.EMAIL_FROM;
       const info = await transporter.sendMail({ from, to, subject, text, html });
       console.log(`✅ Email sent successfully via SMTP: ${info.messageId}`);
       return { messageId: info.messageId, service: 'smtp' };
     } catch (error) {
-      console.error('❌ SMTP failed:', error && error.message ? error.message : error);
+      console.error('❌ SMTP email delivery failed');
     }
   }
 

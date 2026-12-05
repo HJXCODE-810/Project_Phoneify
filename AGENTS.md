@@ -5,7 +5,7 @@
 - The repository contains a Vite/React frontend (`frontend/`), an Express API and worker (`backend/`), a Vercel email/cron service (`email-service/`), and a Prisma schema (`prisma/`).
 - The API and worker run from the repository root and use the root `package.json` and lockfile. The frontend and email service deploy as separate Vercel projects; the API and worker are described in `render.yaml`.
 - Read the relevant deployment and feature docs before changing a workflow: `README.md`, `VERCEL_DEPLOYMENT.md`, `ADMIN_DEVICE_MANAGEMENT.md`, `backend/EMAIL_SETUP.md`, and `email-service/README.md`.
-- Current image upload code uses local backend storage. Cloudinary is not integrated. Keep this limitation clear in changes and documentation.
+- Sell-device admin image uploads use Cloudinary from the backend; keep Cloudinary credentials server-side. Existing checked-in `/iphones` assets remain valid fallbacks.
 
 ## Change boundaries
 

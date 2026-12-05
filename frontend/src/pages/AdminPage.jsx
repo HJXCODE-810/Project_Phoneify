@@ -18,6 +18,7 @@ import {
   updateSellQuestionOption,
   getIdDocumentDownloadUrl,
   getIdDocumentByUserId,
+  markIdDocumentVerified,
 } from '../api/admin';
 import { 
   getAllSellDevices,
@@ -1124,6 +1125,11 @@ const AdminPage = () => {
                                 try {
                                   const result = await getIdDocumentByUserId(order.customerId._id);
                                   setIdDownloadUrl(result.downloadUrl);
+                                  setIdModalData((current) => ({
+                                    ...current,
+                                    documentId: result.document?.id,
+                                    verifiedByAdmin: result.document?.verifiedByAdmin || current.verifiedByAdmin,
+                                  }));
                                 } catch (error) {
                                   console.error('Failed to load ID document:', error);
                                   alert('Failed to load ID document');
@@ -1592,6 +1598,7 @@ const AdminPage = () => {
                   type="email"
                   value={newExecEmail}
                   onChange={(e) => setNewExecEmail(e.target.value)}
+                  required
                   placeholder="executive@phoneify.com"
                 />
               </div>
@@ -2055,6 +2062,23 @@ const AdminPage = () => {
 
             {/* Actions */}
             <div className="flex gap-3">
+              {!idModalData.verifiedByAdmin && idModalData.documentId && (
+                <button
+                  onClick={async () => {
+                    try {
+                      await markIdDocumentVerified(idModalData.documentId);
+                      setIdModalData((current) => ({ ...current, verifiedByAdmin: true }));
+                      await loadData();
+                    } catch (error) {
+                      console.error('Failed to mark ID document verified');
+                      alert('Failed to update ID verification status');
+                    }
+                  }}
+                  className="flex-1 px-4 py-3 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 font-medium"
+                >
+                  Mark as verified
+                </button>
+              )}
               {idDownloadUrl && (
                 <a
                   href={idDownloadUrl}

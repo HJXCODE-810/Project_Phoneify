@@ -2,7 +2,7 @@
 
 const getEmailHeader = () => `
   <div style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); padding: 30px 20px; text-align: center;">
-    <h1 style="color: white; margin: 0; font-size: 32px; font-weight: bold;">ðŸ“± Phoneify</h1>
+    <h1 style="color: white; margin: 0; font-size: 32px; font-weight: bold;">📱 Phoneify</h1>
     <p style="color: rgba(255,255,255,0.9); margin: 10px 0 0 0; font-size: 14px;">Your Trusted Phone Marketplace</p>
   </div>
 `;
@@ -30,10 +30,10 @@ const getEmailFooter = () => `
     </div>
     <div style="border-top: 1px solid #e5e7eb; padding-top: 20px;">
       <p style="color: #9ca3af; margin: 0; font-size: 12px;">
-        Â© ${new Date().getFullYear()} Phoneify. All rights reserved.
+        © ${new Date().getFullYear()} Phoneify. All rights reserved.
       </p>
       <p style="color: #9ca3af; margin: 10px 0 0 0; font-size: 12px;">
-        Making tech sustainable â™»ï¸
+        Making tech sustainable ♻️
       </p>
     </div>
   </div>
@@ -73,7 +73,7 @@ function getOtpEmailHtml(code, expiryMinutes = 5) {
         </p>
       </div>
       <p style="color: #9ca3af; font-size: 14px; margin: 0 0 10px 0;">
-        â±ï¸ This code expires in <strong>${expiryMinutes} minutes</strong>
+        ⏱️ This code expires in <strong>${expiryMinutes} minutes</strong>
       </p>
       <p style="color: #9ca3af; font-size: 14px; margin: 0;">
         If you didn't request this code, please ignore this email.
@@ -90,13 +90,13 @@ function getOrderConfirmationHtml(order) {
   
   const content = `
     <div>
-      <h2 style="color: #1f2937; font-size: 24px; margin: 0 0 10px 0;">ðŸŽ‰ Order Confirmed!</h2>
+      <h2 style="color: #1f2937; font-size: 24px; margin: 0 0 10px 0;">🎉 Order Confirmed!</h2>
       <p style="color: #6b7280; font-size: 16px; margin: 0 0 30px 0;">
         Thank you for your purchase. Your order has been successfully placed.
       </p>
       
       <div style="background-color: #f9fafb; border-radius: 12px; padding: 25px; margin: 0 0 30px 0; border-left: 4px solid #10b981;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ“¦ Order Details</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📦 Order Details</h3>
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
             <td style="padding: 8px 0; color: #6b7280; font-size: 14px; width: 40%;">Order ID:</td>
@@ -114,7 +114,7 @@ function getOrderConfirmationHtml(order) {
       </div>
 
       <div style="background-color: #ecfdf5; border-radius: 12px; padding: 25px; margin: 0 0 30px 0;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ“± Phone Details</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📱 Phone Details</h3>
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
             <td style="padding: 8px 0; color: #6b7280; font-size: 14px; width: 40%;">Model:</td>
@@ -130,13 +130,13 @@ function getOrderConfirmationHtml(order) {
           </tr>
           <tr>
             <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">Price:</td>
-            <td style="padding: 8px 0; color: #10b981; font-size: 18px; font-weight: bold;">â‚¹${phoneId.price.toLocaleString()}</td>
+            <td style="padding: 8px 0; color: #10b981; font-size: 18px; font-weight: bold;">₹${phoneId.price.toLocaleString()}</td>
           </tr>
         </table>
       </div>
 
       <div style="background-color: #f9fafb; border-radius: 12px; padding: 25px; margin: 0 0 30px 0;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ  Delivery Address</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">🏠 Delivery Address</h3>
         <p style="color: #6b7280; font-size: 14px; margin: 0; line-height: 1.6;">
           ${deliveryAddress}
         </p>
@@ -153,7 +153,7 @@ function getOrderConfirmationHtml(order) {
         You can track your order status anytime in your dashboard.
       </p>
       <p style="color: #1f2937; font-size: 14px; margin: 0;">
-        Thank you for choosing Phoneify! ðŸ™
+        Thank you for choosing Phoneify! 🙏
       </p>
     </div>
   `;
@@ -176,7 +176,7 @@ function getOrderCancellationHtml(order) {
         <strong>Device:</strong> ${order.tradeInDetails.model} (${order.tradeInDetails.storage})
       </p>
       <p style="color: #6b7280; font-size: 14px; margin: 0;">
-        <strong>Offer Price:</strong> â‚¹${order.tradeInDetails.calculatedPrice?.toLocaleString() || 'N/A'}
+        <strong>Offer Price:</strong> ₹${order.tradeInDetails.calculatedPrice?.toLocaleString() || 'N/A'}
       </p>
     `;
   } else if (order.phoneId) {
@@ -191,7 +191,7 @@ function getOrderCancellationHtml(order) {
         <strong>Condition:</strong> ${order.phoneId.condition}
       </p>
       <p style="color: #6b7280; font-size: 14px; margin: 0;">
-        <strong>Price:</strong> â‚¹${order.phoneId.price.toLocaleString()}
+        <strong>Price:</strong> ₹${order.phoneId.price.toLocaleString()}
       </p>
     `;
   } else {
@@ -207,7 +207,7 @@ function getOrderCancellationHtml(order) {
       <table style="margin: 0 auto 20px; width: 80px; height: 80px;">
         <tr>
           <td style="background-color: #fee2e2; width: 80px; height: 80px; border-radius: 50%; text-align: center; vertical-align: middle;">
-            <span style="font-size: 40px; line-height: 80px;">âŒ</span>
+            <span style="font-size: 40px; line-height: 80px;">❌</span>
           </td>
         </tr>
       </table>
@@ -225,7 +225,7 @@ function getOrderCancellationHtml(order) {
         If you cancelled by mistake or have any questions, please contact us.
       </p>
       <p style="color: #1f2937; font-size: 14px; margin: 0;">
-        We hope to serve you again soon! ðŸ™
+        We hope to serve you again soon! 🙏
       </p>
     </div>
   `;
@@ -243,13 +243,13 @@ function getTradeInCustomerConfirmationHtml(order) {
   
   const content = `
     <div>
-      <h2 style="color: #1f2937; font-size: 24px; margin: 0 0 10px 0;">âœ… Sell Request Received</h2>
+      <h2 style="color: #1f2937; font-size: 24px; margin: 0 0 10px 0;">✅ Sell Request Received</h2>
       <p style="color: #6b7280; font-size: 16px; margin: 0 0 30px 0;">
         Thank you for choosing Phoneify! We've received your sell request.
       </p>
       
       <div style="background-color: #f9fafb; border-radius: 12px; padding: 25px; margin: 0 0 30px 0; border-left: 4px solid #10b981;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ“‹ Request Details</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📋 Request Details</h3>
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
             <td style="padding: 8px 0; color: #6b7280; font-size: 14px; width: 40%;">Request ID:</td>
@@ -267,7 +267,7 @@ function getTradeInCustomerConfirmationHtml(order) {
       </div>
 
       <div style="background-color: #ecfdf5; border-radius: 12px; padding: 25px; margin: 0 0 30px 0;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ“± Your Device</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📱 Your Device</h3>
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
             <td style="padding: 8px 0; color: #6b7280; font-size: 14px; width: 40%;">Brand:</td>
@@ -283,13 +283,13 @@ function getTradeInCustomerConfirmationHtml(order) {
           </tr>
           <tr>
             <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">Quoted Price:</td>
-            <td style="padding: 8px 0; color: #10b981; font-size: 20px; font-weight: bold;">â‚¹${finalPrice.toLocaleString()}</td>
+            <td style="padding: 8px 0; color: #10b981; font-size: 20px; font-weight: bold;">₹${finalPrice.toLocaleString()}</td>
           </tr>
         </table>
       </div>
 
       <div style="background-color: #f9fafb; border-radius: 12px; padding: 25px; margin: 0 0 30px 0;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ“ Pickup Address</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📍 Pickup Address</h3>
         <p style="color: #6b7280; font-size: 14px; margin: 0; line-height: 1.6;">
           ${tradeInDetails.pickupAddress || 'Not provided'}
         </p>
@@ -297,7 +297,7 @@ function getTradeInCustomerConfirmationHtml(order) {
 
       <div style="background: linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%); border-radius: 12px; padding: 20px; margin: 0 0 20px 0;">
         <p style="color: #1e40af; font-size: 14px; margin: 0; text-align: center; line-height: 1.6;">
-          <strong>ðŸš€ What's Next?</strong><br>
+          <strong>🚀 What's Next?</strong><br>
           Our executive will reach out shortly to schedule a pickup.<br>
           The final price will be confirmed after physical verification of your device.<br>
           <span style="font-size: 12px; opacity: 0.8;">A detailed bill will be sent after confirmation.</span>
@@ -305,7 +305,7 @@ function getTradeInCustomerConfirmationHtml(order) {
       </div>
 
       <p style="color: #1f2937; font-size: 14px; margin: 0;">
-        Thank you for making tech sustainable with Phoneify! â™»ï¸
+        Thank you for making tech sustainable with Phoneify! ♻️
       </p>
     </div>
   `;
@@ -345,7 +345,7 @@ function getTradeInInvoiceHtml(order) {
               (item) => `
                 <li style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f3f4f6; font-size: 13px; color: #4b5563;">
                   <span>${item.questionTitle}: ${item.label}</span>
-                  <strong style="color: #dc2626;">-â‚¹${item.deduction}</strong>
+                  <strong style="color: #dc2626;">-₹${item.deduction}</strong>
                 </li>
               `
             )
@@ -367,29 +367,29 @@ function getTradeInInvoiceHtml(order) {
     ? `
         <tr>
           <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">Approx. showroom resale:</td>
-          <td style="padding: 8px 0; color: #1f2937; font-size: 14px; font-weight: 600;">â‚¹${approxPrice.toLocaleString()}</td>
+          <td style="padding: 8px 0; color: #1f2937; font-size: 14px; font-weight: 600;">₹${approxPrice.toLocaleString()}</td>
         </tr>
         <tr>
           <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">Locked quote:</td>
-          <td style="padding: 8px 0; color: #10b981; font-size: 20px; font-weight: bold;">â‚¹${finalPrice.toLocaleString()}</td>
+          <td style="padding: 8px 0; color: #10b981; font-size: 20px; font-weight: bold;">₹${finalPrice.toLocaleString()}</td>
         </tr>
     `
     : `
         <tr>
           <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">Estimated Value:</td>
-          <td style="padding: 8px 0; color: #10b981; font-size: 18px; font-weight: bold;">â‚¹${finalPrice.toLocaleString()}</td>
+          <td style="padding: 8px 0; color: #10b981; font-size: 18px; font-weight: bold;">₹${finalPrice.toLocaleString()}</td>
         </tr>
     `;
   
   const content = `
     <div>
-      <h2 style="color: #1f2937; font-size: 24px; margin: 0 0 10px 0;">ðŸ”„ Trade-in Request Received</h2>
+      <h2 style="color: #1f2937; font-size: 24px; margin: 0 0 10px 0;">🔄 Trade-in Request Received</h2>
       <p style="color: #6b7280; font-size: 16px; margin: 0 0 30px 0;">
         Thank you for choosing to trade-in your device with Phoneify!
       </p>
       
       <div style="background-color: #f9fafb; border-radius: 12px; padding: 25px; margin: 0 0 30px 0; border-left: 4px solid #10b981;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ“‹ Trade-in Details</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📋 Trade-in Details</h3>
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
             <td style="padding: 8px 0; color: #6b7280; font-size: 14px; width: 40%;">Request ID:</td>
@@ -407,7 +407,7 @@ function getTradeInInvoiceHtml(order) {
       </div>
 
       <div style="background-color: #ecfdf5; border-radius: 12px; padding: 25px; margin: 0 0 30px 0;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ“± Your Device</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📱 Your Device</h3>
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
             <td style="padding: 8px 0; color: #6b7280; font-size: 14px; width: 40%;">Brand:</td>
@@ -436,7 +436,7 @@ function getTradeInInvoiceHtml(order) {
       </div>
 
       <div style="background-color: #f9fafb; border-radius: 12px; padding: 25px; margin: 0 0 30px 0;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ“ Pickup Address</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📍 Pickup Address</h3>
         <p style="color: #6b7280; font-size: 14px; margin: 0; line-height: 1.6;">
           ${tradeInDetails.pickupAddress}
         </p>
@@ -451,7 +451,7 @@ function getTradeInInvoiceHtml(order) {
       </div>
 
       <p style="color: #1f2937; font-size: 14px; margin: 0;">
-        Thank you for making tech sustainable with Phoneify! â™»ï¸
+        Thank you for making tech sustainable with Phoneify! ♻️
       </p>
     </div>
   `;
@@ -471,7 +471,7 @@ function getExecutiveTaskHtml(order, taskType, customerName, customerPhone, cust
   
   const content = `
     <div>
-      <h2 style="color: #1f2937; font-size: 24px; margin: 0 0 10px 0;">ðŸŽ¯ New Task Assigned</h2>
+      <h2 style="color: #1f2937; font-size: 24px; margin: 0 0 10px 0;">🎯 New Task Assigned</h2>
       <p style="color: #6b7280; font-size: 16px; margin: 0 0 30px 0;">
         You have been assigned a new ${taskType} task.
       </p>
@@ -480,7 +480,7 @@ function getExecutiveTaskHtml(order, taskType, customerName, customerPhone, cust
         <table style="margin: 0 auto 15px; width: 60px; height: 60px;">
           <tr>
             <td style="background-color: white; width: 60px; height: 60px; border-radius: 50%; text-align: center; vertical-align: middle;">
-              <span style="font-size: 30px; line-height: 60px;">${taskType === 'pickup' ? 'ðŸ“¦' : 'ðŸšš'}</span>
+              <span style="font-size: 30px; line-height: 60px;">${taskType === 'pickup' ? '📦' : '🚚'}</span>
             </td>
           </tr>
         </table>
@@ -489,7 +489,7 @@ function getExecutiveTaskHtml(order, taskType, customerName, customerPhone, cust
       </div>
 
       <div style="background-color: #fef3c7; border-radius: 12px; padding: 25px; margin: 0 0 30px 0; border-left: 4px solid #f59e0b;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ‘¤ Customer Details</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">👤 Customer Details</h3>
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
             <td style="padding: 8px 0; color: #6b7280; font-size: 14px; width: 30%;">Name:</td>
@@ -515,7 +515,7 @@ function getExecutiveTaskHtml(order, taskType, customerName, customerPhone, cust
       </div>
 
       <div style="background-color: #f9fafb; border-radius: 12px; padding: 25px; margin: 0 0 30px 0;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ“¦ Order Details</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📦 Order Details</h3>
         <p style="color: #6b7280; font-size: 14px; margin: 0 0 8px 0;">
           <strong>Type:</strong> ${isTradeIn ? 'Trade-in' : 'Purchase'}
         </p>
@@ -526,13 +526,13 @@ function getExecutiveTaskHtml(order, taskType, customerName, customerPhone, cust
       
       ${slotDateLabel ? `
       <div style="background-color: #ecfdf5; border-radius: 12px; padding: 25px; margin: 0 0 30px 0; border-left: 4px solid #10b981;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ“… Scheduled Date Slot</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📅 Scheduled Date Slot</h3>
         <div style="background-color: #d1fae5; border-radius: 8px; padding: 15px;">
           <p style="color: #10b981; font-size: 16px; margin: 0 0 8px 0; font-weight: 600;">
-            ðŸ“† ${slotDateLabel}
+            📆 ${slotDateLabel}
           </p>
           <p style="color: #065f46; font-size: 13px; margin: 0;">
-            <strong>â° Arrival Window:</strong> The executive should reach the customerâ€™s doorstep within <strong>3 hours</strong> on the assigned day.
+            <strong>⏰ Arrival Window:</strong> The executive should reach the customer’s doorstep within <strong>3 hours</strong> on the assigned day.
           </p>
         </div>
       </div>
@@ -540,7 +540,7 @@ function getExecutiveTaskHtml(order, taskType, customerName, customerPhone, cust
 
       <div style="background: linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%); border-radius: 12px; padding: 20px; margin: 0 0 20px 0;">
         <p style="color: #1e40af; font-size: 14px; margin: 0; text-align: center;">
-          <strong>ðŸ“ž Please contact the customer to schedule the ${taskType}</strong><br>
+          <strong>📞 Please contact the customer to schedule the ${taskType}</strong><br>
           Coordinate the best time and confirm all details.
         </p>
       </div>
@@ -549,7 +549,7 @@ function getExecutiveTaskHtml(order, taskType, customerName, customerPhone, cust
         Make sure to confirm the address and contact the customer before proceeding.
       </p>
       <p style="color: #1f2937; font-size: 14px; margin: 0;">
-        Thank you for your service! ðŸ™
+        Thank you for your service! 🙏
       </p>
     </div>
   `;
@@ -571,7 +571,7 @@ function getExecutiveAssignmentHtml(order, executiveName, executivePhone) {
   
   const content = `
     <div>
-      <h2 style="color: #1f2937; font-size: 24px; margin: 0 0 10px 0;">ðŸ‘¤ Executive Assigned</h2>
+      <h2 style="color: #1f2937; font-size: 24px; margin: 0 0 10px 0;">👤 Executive Assigned</h2>
       <p style="color: #6b7280; font-size: 16px; margin: 0 0 30px 0;">
         Great news! An executive has been assigned to your ${isTradeIn ? 'trade-in request' : 'order'}.
       </p>
@@ -580,18 +580,18 @@ function getExecutiveAssignmentHtml(order, executiveName, executivePhone) {
         <table style="margin: 0 auto 20px; width: 80px; height: 80px;">
           <tr>
             <td style="background-color: white; width: 80px; height: 80px; border-radius: 50%; text-align: center; vertical-align: middle;">
-              <span style="font-size: 40px; line-height: 80px;">ðŸ‘¤</span>
+              <span style="font-size: 40px; line-height: 80px;">👤</span>
             </td>
           </tr>
         </table>
         <h3 style="color: white; font-size: 20px; margin: 0 0 10px 0;">${executiveName}</h3>
         <p style="color: rgba(255,255,255,0.9); font-size: 16px; margin: 0;">
-          ðŸ“ž <a href="tel:${executivePhone}" style="color: white; text-decoration: none; font-weight: 600;">${executivePhone}</a>
+          📞 <a href="tel:${executivePhone}" style="color: white; text-decoration: none; font-weight: 600;">${executivePhone}</a>
         </p>
       </div>
 
       <div style="background-color: #f9fafb; border-radius: 12px; padding: 25px; margin: 0 0 30px 0;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ“¦ Order Information</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📦 Order Information</h3>
         <p style="color: #6b7280; font-size: 14px; margin: 0 0 8px 0;">
           <strong>Order ID:</strong> #${orderId}
         </p>
@@ -601,14 +601,14 @@ function getExecutiveAssignmentHtml(order, executiveName, executivePhone) {
       </div>
 
       <div style="background-color: #ecfdf5; border-radius: 12px; padding: 20px; margin: 0 0 20px 0; border-left: 4px solid #10b981;">
-        <h4 style="color: #065f46; font-size: 15px; margin: 0 0 10px 0;">ðŸ“… Pickup Date Slot</h4>
+        <h4 style="color: #065f46; font-size: 15px; margin: 0 0 10px 0;">📅 Pickup Date Slot</h4>
         <p style="color: #065f46; font-size: 16px; margin: 0 0 15px 0; font-weight: 700;">
           ${slotDateLabel || 'Flexible window'}
         </p>
         ${slotDate ? `
         <div style="background-color: #d1fae5; border-radius: 8px; padding: 15px; margin-top: 10px; border-left: 3px solid #10b981;">
           <p style="color: #047857; font-size: 13px; margin: 0 0 8px 0; font-weight: 600;">
-            â° 2-Day Window Validity
+            ⏰ 2-Day Window Validity
           </p>
           <p style="color: #065f46; font-size: 13px; margin: 0 0 8px 0;">
             The executive will reach your doorstep within <strong>3 hours</strong> on the assigned day.
@@ -622,14 +622,14 @@ function getExecutiveAssignmentHtml(order, executiveName, executivePhone) {
 
       <div style="background: linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%); border-radius: 12px; padding: 20px; margin: 0 0 20px 0;">
         <p style="color: #1e40af; font-size: 14px; margin: 0; text-align: center;">
-          <strong>ðŸ“ž ${executiveName} will contact you shortly</strong><br>
+          <strong>📞 ${executiveName} will contact you shortly</strong><br>
           They will coordinate the ${isTradeIn ? 'pickup' : 'delivery'} details with you.
         </p>
       </div>
 
       <div style="background-color: #fef3c7; border-radius: 12px; padding: 15px; margin: 0 0 20px 0; border-left: 4px solid #f59e0b;">
         <p style="color: #92400e; font-size: 13px; margin: 0;">
-          <strong>âš¡ Quick Actions:</strong> Need to reschedule or cancel? Visit your <a href="https://g-s-delhi.vercel.app/dashboard" style="color: #d97706; font-weight: 600;">dashboard</a> to manage your order.
+          <strong>⚡ Quick Actions:</strong> Need to reschedule or cancel? Visit your <a href="https://g-s-delhi.vercel.app/dashboard" style="color: #d97706; font-weight: 600;">dashboard</a> to manage your order.
         </p>
       </div>
 
@@ -637,7 +637,7 @@ function getExecutiveAssignmentHtml(order, executiveName, executivePhone) {
           If you have any questions or concerns, feel free to reach out to your assigned executive.
         </p>
       <p style="color: #1f2937; font-size: 14px; margin: 0;">
-        Thank you for your patience! ðŸ™
+        Thank you for your patience! 🙏
       </p>
     </div>
   `;
@@ -661,7 +661,7 @@ function getDailySummaryHtml({
 }) {
   const content = `
     <div>
-      <h2 style="color: #1f2937; font-size: 20px; margin: 0 0 5px 0;">ðŸ“Š Daily Sales Summary</h2>
+      <h2 style="color: #1f2937; font-size: 20px; margin: 0 0 5px 0;">📊 Daily Sales Summary</h2>
       <p style="color: #6b7280; font-size: 13px; margin: 0 0 20px 0;">${date}</p>
       
       <div style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); border-radius: 8px; padding: 15px; margin: 0 0 20px 0; text-align: center;">
@@ -670,7 +670,7 @@ function getDailySummaryHtml({
       </div>
 
       <div style="background-color: #f9fafb; border-radius: 8px; padding: 15px; margin: 0 0 20px 0; border-left: 3px solid #10b981;">
-        <h3 style="color: #1f2937; font-size: 14px; margin: 0 0 10px 0;">ðŸ“ˆ Overview</h3>
+        <h3 style="color: #1f2937; font-size: 14px; margin: 0 0 10px 0;">📈 Overview</h3>
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
             <td style="padding: 4px 0; color: #6b7280; font-size: 12px; width: 60%;">Total Orders:</td>
@@ -692,14 +692,14 @@ function getDailySummaryHtml({
       </div>
 
       <div style="background-color: #ecfdf5; border-radius: 8px; padding: 15px; margin: 0 0 20px 0;">
-        <h3 style="color: #1f2937; font-size: 14px; margin: 0 0 10px 0;">ðŸ“¦ Types</h3>
+        <h3 style="color: #1f2937; font-size: 14px; margin: 0 0 10px 0;">📦 Types</h3>
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
-            <td style="padding: 4px 0; color: #6b7280; font-size: 12px;">ðŸ”„ Trade-ins:</td>
+            <td style="padding: 4px 0; color: #6b7280; font-size: 12px;">🔄 Trade-ins:</td>
             <td style="padding: 4px 0; color: #10b981; font-size: 15px; font-weight: bold; text-align: right;">${tradeInOrders}</td>
           </tr>
           <tr>
-            <td style="padding: 4px 0; color: #6b7280; font-size: 12px;">ðŸ›’ Purchases:</td>
+            <td style="padding: 4px 0; color: #6b7280; font-size: 12px;">🛒 Purchases:</td>
             <td style="padding: 4px 0; color: #10b981; font-size: 15px; font-weight: bold; text-align: right;">${purchaseOrders}</td>
           </tr>
         </table>
@@ -707,7 +707,7 @@ function getDailySummaryHtml({
 
       ${recentOrders.length > 0 ? `
       <div style="background-color: #fef3c7; border-radius: 8px; padding: 15px; margin: 0 0 20px 0;">
-        <h3 style="color: #1f2937; font-size: 14px; margin: 0 0 10px 0;">ðŸ•’ Today's Recent Orders (${recentOrders.length})</h3>
+        <h3 style="color: #1f2937; font-size: 14px; margin: 0 0 10px 0;">🕒 Today's Recent Orders (${recentOrders.length})</h3>
         ${recentOrders.slice(0, 5).map((order, index) => `
           <div style="padding: 8px 0; ${index < Math.min(recentOrders.length, 5) - 1 ? 'border-bottom: 1px solid #fde68a;' : ''}">
             <table style="width: 100%; border-collapse: collapse;">
@@ -728,12 +728,12 @@ function getDailySummaryHtml({
                 </td>
               </tr>
             </table>
-            <p style="color: #6b7280; font-size: 11px; margin: 3px 0 0 0;">${order.customer} â€¢ ${order.type}</p>
+            <p style="color: #6b7280; font-size: 11px; margin: 3px 0 0 0;">${order.customer} • ${order.type}</p>
             ${(order.pickupSlotDate || order.executiveName) ? `
               <p style="color: #6b7280; font-size: 10px; margin: 2px 0 0 0;">
-                ${order.pickupSlotDate ? `ðŸ“… Slot: ${new Date(order.pickupSlotDate).toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' })}` : ''}
-                ${order.pickupSlotDate && order.executiveName ? ' â€¢ ' : ''}
-                ${order.executiveName ? `ðŸ‘¤ Exec: ${order.executiveName}` : ''}
+                ${order.pickupSlotDate ? `📅 Slot: ${new Date(order.pickupSlotDate).toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' })}` : ''}
+                ${order.pickupSlotDate && order.executiveName ? ' • ' : ''}
+                ${order.executiveName ? `👤 Exec: ${order.executiveName}` : ''}
               </p>
             ` : ''}
           </div>
@@ -743,16 +743,16 @@ function getDailySummaryHtml({
 
       ${last5Orders.length > 0 ? `
       <div style="background-color: #eef2ff; border-radius: 8px; padding: 15px; margin: 0 0 20px 0;">
-        <h3 style="color: #1f2937; font-size: 14px; margin: 0 0 10px 0;">ðŸ§¾ Last 5 Orders (Overall)</h3>
+        <h3 style="color: #1f2937; font-size: 14px; margin: 0 0 10px 0;">🧾 Last 5 Orders (Overall)</h3>
         ${last5Orders.slice(0, 5).map((order, index) => `
           <div style="padding: 8px 0; ${index < Math.min(last5Orders.length, 5) - 1 ? 'border-bottom: 1px solid #c7d2fe;' : ''}">
             <p style="color: #1f2937; font-size: 12px; margin: 0; font-weight: 600;">
-              #${order.id.slice(-6)} â€¢ ${order.customer} â€¢ ${order.type}
+              #${order.id.slice(-6)} • ${order.customer} • ${order.type}
             </p>
             <p style="color: #6b7280; font-size: 10px; margin: 2px 0 0 0;">
               Status: ${order.status}
-              ${order.pickupSlotDate ? ` â€¢ ðŸ“… Slot: ${new Date(order.pickupSlotDate).toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' })}` : ''}
-              ${order.executiveName ? ` â€¢ ðŸ‘¤ Exec: ${order.executiveName}` : ''}
+              ${order.pickupSlotDate ? ` • 📅 Slot: ${new Date(order.pickupSlotDate).toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' })}` : ''}
+              ${order.executiveName ? ` • 👤 Exec: ${order.executiveName}` : ''}
             </p>
           </div>
         `).join('')}
@@ -760,7 +760,7 @@ function getDailySummaryHtml({
       ` : ''}
 
       <p style="color: #6b7280; font-size: 12px; margin: 0; text-align: center;">
-        Keep up the great work! ðŸŽ‰
+        Keep up the great work! 🎉
       </p>
     </div>
   `;
@@ -786,7 +786,7 @@ function getFinalBillHtml(order) {
   const content = `
     <div>
       <div style="text-align: center; margin-bottom: 30px;">
-        <h2 style="color: #1f2937; font-size: 28px; margin: 0 0 10px 0;">ðŸ“„ Final Bill</h2>
+        <h2 style="color: #1f2937; font-size: 28px; margin: 0 0 10px 0;">📄 Final Bill</h2>
         <p style="color: #10b981; font-size: 18px; font-weight: bold; margin: 0;">
           Deal Confirmed!
         </p>
@@ -794,10 +794,10 @@ function getFinalBillHtml(order) {
       
       <div style="background: linear-gradient(135deg, #d1fae5 0%, #a7f3d0 100%); border-radius: 12px; padding: 20px; margin: 0 0 30px 0; text-align: center;">
         <p style="color: #065f46; font-size: 14px; margin: 0 0 5px 0; font-weight: 600;">
-          âœ“ Payment Approved
+          ✓ Payment Approved
         </p>
         <p style="color: #047857; font-size: 32px; font-weight: bold; margin: 0;">
-          â‚¹${revisedPrice.toLocaleString()}
+          ₹${revisedPrice.toLocaleString()}
         </p>
         <p style="color: #065f46; font-size: 12px; margin: 5px 0 0 0;">
           Your payment will be processed within 24-48 hours
@@ -805,7 +805,7 @@ function getFinalBillHtml(order) {
       </div>
 
       <div style="background-color: #f9fafb; border-radius: 12px; padding: 25px; margin: 0 0 20px 0; border-left: 4px solid #10b981;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ“‹ Bill Details</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📋 Bill Details</h3>
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
             <td style="padding: 8px 0; color: #6b7280; font-size: 14px; width: 45%;">Bill ID:</td>
@@ -827,7 +827,7 @@ function getFinalBillHtml(order) {
       </div>
 
       <div style="background-color: #ecfdf5; border-radius: 12px; padding: 25px; margin: 0 0 20px 0;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ“± Device Information</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📱 Device Information</h3>
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
             <td style="padding: 8px 0; color: #6b7280; font-size: 14px; width: 45%;">Device:</td>
@@ -857,12 +857,12 @@ function getFinalBillHtml(order) {
       </div>
 
       <div style="background-color: #fff7ed; border-radius: 12px; padding: 25px; margin: 0 0 20px 0; border: 2px solid #fed7aa;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ’° Price Breakdown</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">💰 Price Breakdown</h3>
         
         <table style="width: 100%; border-collapse: collapse;">
           <tr style="border-bottom: 1px solid #fed7aa;">
             <td style="padding: 12px 0; color: #6b7280; font-size: 14px;">Price Before Visit</td>
-            <td style="padding: 12px 0; text-align: right; color: #1f2937; font-size: 16px; font-weight: 600;">â‚¹${originalPrice.toLocaleString()}</td>
+            <td style="padding: 12px 0; text-align: right; color: #1f2937; font-size: 16px; font-weight: 600;">₹${originalPrice.toLocaleString()}</td>
           </tr>
           ${deduction > 0 ? `
           <tr style="border-bottom: 1px solid #fed7aa;">
@@ -870,38 +870,38 @@ function getFinalBillHtml(order) {
               <strong>Total Deductions</strong>
               ${verification.actualConditionNotes ? `<br><span style="font-size: 12px; color: #9ca3af; font-style: italic;">Executive's Findings: ${verification.actualConditionNotes}</span>` : ''}
               ${verification.additionalDamages && verification.additionalDamages.length > 0 ? `
-                <br><span style="font-size: 12px; color: #9ca3af; font-style: italic;">â€¢ ${verification.additionalDamages.join('<br>â€¢ ')}</span>
+                <br><span style="font-size: 12px; color: #9ca3af; font-style: italic;">• ${verification.additionalDamages.join('<br>• ')}</span>
               ` : ''}
             </td>
             <td style="padding: 12px 0; text-align: right; color: #dc2626; font-size: 16px; font-weight: 600;">
-              -â‚¹${deduction.toLocaleString()}
+              -₹${deduction.toLocaleString()}
               <br><span style="font-size: 12px; color: #9ca3af;">(-${deductionPercent}%)</span>
             </td>
           </tr>
           ` : `
           <tr style="border-bottom: 1px solid #fed7aa;">
             <td colspan="2" style="padding: 12px 0; color: #059669; font-size: 13px; text-align: center;">
-              <strong>âœ“ No Adjustments</strong> - Device condition matched your declaration
+              <strong>✓ No Adjustments</strong> - Device condition matched your declaration
             </td>
           </tr>
           `}
           <tr>
             <td style="padding: 15px 0 5px 0; color: #1f2937; font-size: 16px; font-weight: 700;">Final Price</td>
-            <td style="padding: 15px 0 5px 0; text-align: right; color: #10b981; font-size: 24px; font-weight: bold;">â‚¹${revisedPrice.toLocaleString()}</td>
+            <td style="padding: 15px 0 5px 0; text-align: right; color: #10b981; font-size: 24px; font-weight: bold;">₹${revisedPrice.toLocaleString()}</td>
           </tr>
         </table>
       </div>
 
       ${tradeInDetails.payoutMethod ? `
       <div style="background-color: #eff6ff; border-radius: 12px; padding: 20px; margin: 0 0 20px 0;">
-        <h4 style="color: #1f2937; font-size: 14px; margin: 0 0 10px 0;">ðŸ’³ Payout Method</h4>
+        <h4 style="color: #1f2937; font-size: 14px; margin: 0 0 10px 0;">💳 Payout Method</h4>
         <p style="color: #1f2937; font-size: 14px; margin: 0; font-weight: 600;">${tradeInDetails.payoutMethod}</p>
       </div>
       ` : ''}
 
       <div style="background: linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%); border-radius: 12px; padding: 20px; margin: 20px 0;">
         <h4 style="color: #1e40af; font-size: 15px; margin: 0 0 10px 0; text-align: center;">
-          ðŸŽ‰ What's Next?
+          🎉 What's Next?
         </h4>
         <ul style="color: #1e3a8a; font-size: 14px; margin: 0; padding-left: 20px; line-height: 1.8;">
           <li>Your payment will be processed within 24-48 business hours</li>
@@ -915,7 +915,7 @@ function getFinalBillHtml(order) {
           Thank you for choosing Phoneify!
         </p>
         <p style="color: #10b981; font-size: 16px; font-weight: bold; margin: 0;">
-          Making tech sustainable together â™»ï¸
+          Making tech sustainable together ♻️
         </p>
       </div>
     </div>
@@ -952,7 +952,7 @@ function getPriceApprovalApprovedHtml(order, finalPrice) {
   const content = `
     <div>
       <div style="text-align: center; margin-bottom: 30px;">
-        <h2 style="color: #1f2937; font-size: 28px; margin: 0 0 10px 0;">ðŸ“„ Final Bill</h2>
+        <h2 style="color: #1f2937; font-size: 28px; margin: 0 0 10px 0;">📄 Final Bill</h2>
         <p style="color: #10b981; font-size: 18px; font-weight: bold; margin: 0;">
           Deal Confirmed!
         </p>
@@ -960,10 +960,10 @@ function getPriceApprovalApprovedHtml(order, finalPrice) {
       
       <div style="background: linear-gradient(135deg, #d1fae5 0%, #a7f3d0 100%); border-radius: 12px; padding: 20px; margin: 0 0 30px 0; text-align: center;">
         <p style="color: #065f46; font-size: 14px; margin: 0 0 5px 0; font-weight: 600;">
-          âœ“ Payment Approved
+          ✓ Payment Approved
         </p>
         <p style="color: #047857; font-size: 32px; font-weight: bold; margin: 0;">
-          â‚¹${finalApprovedPrice.toLocaleString()}
+          ₹${finalApprovedPrice.toLocaleString()}
         </p>
         <p style="color: #065f46; font-size: 12px; margin: 5px 0 0 0;">
           Your payment will be processed within 24-48 hours
@@ -971,7 +971,7 @@ function getPriceApprovalApprovedHtml(order, finalPrice) {
       </div>
 
       <div style="background-color: #f9fafb; border-radius: 12px; padding: 25px; margin: 0 0 20px 0; border-left: 4px solid #10b981;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ“‹ Bill Details</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📋 Bill Details</h3>
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
             <td style="padding: 8px 0; color: #6b7280; font-size: 14px; width: 45%;">Bill ID:</td>
@@ -993,7 +993,7 @@ function getPriceApprovalApprovedHtml(order, finalPrice) {
       </div>
 
       <div style="background-color: #ecfdf5; border-radius: 12px; padding: 25px; margin: 0 0 20px 0;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ“± Device Information</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📱 Device Information</h3>
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
             <td style="padding: 8px 0; color: #6b7280; font-size: 14px; width: 45%;">Device:</td>
@@ -1023,12 +1023,12 @@ function getPriceApprovalApprovedHtml(order, finalPrice) {
       </div>
 
       <div style="background-color: #fff7ed; border-radius: 12px; padding: 25px; margin: 0 0 20px 0; border: 2px solid #fed7aa;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ’° Price Breakdown</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">💰 Price Breakdown</h3>
         
         <table style="width: 100%; border-collapse: collapse;">
           <tr style="border-bottom: 1px solid #fed7aa;">
             <td style="padding: 12px 0; color: #6b7280; font-size: 14px;">Original Quoted Price</td>
-            <td style="padding: 12px 0; text-align: right; color: #1f2937; font-size: 16px; font-weight: 600;">â‚¹${originalPrice.toLocaleString()}</td>
+            <td style="padding: 12px 0; text-align: right; color: #1f2937; font-size: 16px; font-weight: 600;">₹${originalPrice.toLocaleString()}</td>
           </tr>
           
           ${deductionAfterVisit > 0 ? `
@@ -1037,17 +1037,17 @@ function getPriceApprovalApprovedHtml(order, finalPrice) {
               <strong>Deductions After Visit</strong>
               ${verification.actualConditionNotes ? `<br><span style="font-size: 12px; color: #9ca3af; font-style: italic;">Executive's Findings: ${verification.actualConditionNotes}</span>` : ''}
               ${verification.additionalDamages && verification.additionalDamages.length > 0 ? `
-                <br><span style="font-size: 12px; color: #9ca3af; font-style: italic;">â€¢ ${verification.additionalDamages.join('<br>â€¢ ')}</span>
+                <br><span style="font-size: 12px; color: #9ca3af; font-style: italic;">• ${verification.additionalDamages.join('<br>• ')}</span>
               ` : ''}
             </td>
             <td style="padding: 12px 0; text-align: right; color: #dc2626; font-size: 16px; font-weight: 600;">
-              -â‚¹${deductionAfterVisit.toLocaleString()}
+              -₹${deductionAfterVisit.toLocaleString()}
             </td>
           </tr>
           ` : `
           <tr style="border-bottom: 1px solid #fed7aa;">
             <td colspan="2" style="padding: 12px 0; color: #059669; font-size: 13px; text-align: center;">
-              <strong>âœ“ No Deductions</strong> - Device condition matched your declaration
+              <strong>✓ No Deductions</strong> - Device condition matched your declaration
             </td>
           </tr>
           `}
@@ -1059,7 +1059,7 @@ function getPriceApprovalApprovedHtml(order, finalPrice) {
               ${priceApproval.executiveNotes ? `<br><span style="font-size: 12px; color: #9ca3af; font-style: italic;">${priceApproval.executiveNotes}</span>` : ''}
             </td>
             <td style="padding: 12px 0; text-align: right; color: ${negotiationAdjustment > 0 ? '#dc2626' : '#10b981'}; font-size: 16px; font-weight: 600;">
-              ${negotiationAdjustment > 0 ? '-' : '+'}â‚¹${Math.abs(negotiationAdjustment).toLocaleString()}
+              ${negotiationAdjustment > 0 ? '-' : '+'}₹${Math.abs(negotiationAdjustment).toLocaleString()}
             </td>
           </tr>
           ` : ''}
@@ -1071,28 +1071,28 @@ function getPriceApprovalApprovedHtml(order, finalPrice) {
               <br><span style="font-size: 12px; color: #9ca3af; font-style: italic;">Admin approved adjustment</span>
             </td>
             <td style="padding: 12px 0; text-align: right; color: ${finalAdjustment > 0 ? '#dc2626' : '#10b981'}; font-size: 16px; font-weight: 600;">
-              ${finalAdjustment > 0 ? '-' : '+'}â‚¹${Math.abs(finalAdjustment).toLocaleString()}
+              ${finalAdjustment > 0 ? '-' : '+'}₹${Math.abs(finalAdjustment).toLocaleString()}
             </td>
           </tr>
           ` : ''}
           
           <tr>
             <td style="padding: 15px 0 5px 0; color: #1f2937; font-size: 16px; font-weight: 700;">Final Approved Amount</td>
-            <td style="padding: 15px 0 5px 0; text-align: right; color: #10b981; font-size: 24px; font-weight: bold;">â‚¹${finalApprovedPrice.toLocaleString()}</td>
+            <td style="padding: 15px 0 5px 0; text-align: right; color: #10b981; font-size: 24px; font-weight: bold;">₹${finalApprovedPrice.toLocaleString()}</td>
           </tr>
         </table>
       </div>
 
       ${tradeInDetails.payoutMethod ? `
       <div style="background-color: #eff6ff; border-radius: 12px; padding: 20px; margin: 0 0 20px 0;">
-        <h4 style="color: #1f2937; font-size: 14px; margin: 0 0 10px 0;">ðŸ’³ Payout Method</h4>
+        <h4 style="color: #1f2937; font-size: 14px; margin: 0 0 10px 0;">💳 Payout Method</h4>
         <p style="color: #1f2937; font-size: 14px; margin: 0; font-weight: 600;">${tradeInDetails.payoutMethod}</p>
       </div>
       ` : ''}
 
       <div style="background: linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%); border-radius: 12px; padding: 20px; margin: 20px 0;">
         <h4 style="color: #1e40af; font-size: 15px; margin: 0 0 10px 0; text-align: center;">
-          ðŸŽ‰ What's Next?
+          🎉 What's Next?
         </h4>
         <ul style="color: #1e3a8a; font-size: 14px; margin: 0; padding-left: 20px; line-height: 1.8;">
           <li>Your payment will be processed within 24-48 business hours</li>
@@ -1106,7 +1106,7 @@ function getPriceApprovalApprovedHtml(order, finalPrice) {
           Thank you for choosing Phoneify!
         </p>
         <p style="color: #10b981; font-size: 16px; font-weight: bold; margin: 0;">
-          Making tech sustainable together â™»ï¸
+          Making tech sustainable together ♻️
         </p>
       </div>
     </div>
@@ -1144,7 +1144,7 @@ function getPriceApprovalDeclinedHtml(order, rejectionNotes) {
       </p>
 
       <p style="color: #111827; font-size: 15px; line-height: 1.8;">
-        Thank you for being a valuable Phoneify customer. We truly appreciate your patience and trust. ðŸ™
+        Thank you for being a valuable Phoneify customer. We truly appreciate your patience and trust. 🙏
       </p>
     </div>
   `;
@@ -1159,21 +1159,21 @@ function getExecutiveOnboardingHtml(executive) {
   
   const content = `
     <div>
-      <h2 style="color: #1f2937; font-size: 28px; margin: 0 0 10px 0;">ðŸŽ‰ Welcome to Phoneify Team!</h2>
+      <h2 style="color: #1f2937; font-size: 28px; margin: 0 0 10px 0;">🎉 Welcome to Phoneify Team!</h2>
       <p style="color: #6b7280; font-size: 16px; margin: 0 0 30px 0;">
         ${name ? `Hi ${name},` : 'Hello,'}<br/>
         You've been added as an Executive at Phoneify!
       </p>
       
       <div style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); border-radius: 12px; padding: 30px; margin: 0 0 30px 0;">
-        <h3 style="color: white; font-size: 20px; margin: 0 0 20px 0;">âœ… Account Created</h3>
+        <h3 style="color: white; font-size: 20px; margin: 0 0 20px 0;">✅ Account Created</h3>
         <p style="color: rgba(255,255,255,0.95); font-size: 15px; margin: 0 0 15px 0;">
           Your executive account has been successfully created by the admin. You can now sign in to start managing orders and tasks.
         </p>
       </div>
 
       <div style="background-color: #f9fafb; border-radius: 12px; padding: 25px; margin: 0 0 30px 0; border-left: 4px solid #10b981;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ“± Your Login Credentials</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📱 Your Login Credentials</h3>
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
             <td style="padding: 8px 0; color: #6b7280; font-size: 14px; width: 40%;">Phone Number:</td>
@@ -1189,24 +1189,24 @@ function getExecutiveOnboardingHtml(executive) {
       </div>
 
       <div style="background-color: #eff6ff; border-radius: 12px; padding: 25px; margin: 0 0 30px 0;">
-        <h3 style="color: #1e40af; font-size: 16px; margin: 0 0 15px 0;">ðŸš€ Getting Started</h3>
+        <h3 style="color: #1e40af; font-size: 16px; margin: 0 0 15px 0;">🚀 Getting Started</h3>
         <ol style="color: #1f2937; font-size: 14px; line-height: 1.8; margin: 0; padding-left: 20px;">
           <li>Visit <a href="${loginUrl}" style="color: #10b981; text-decoration: none; font-weight: 600;">${loginUrl}</a></li>
-          <li>Click on "Sign In" and enter your phone number (${phoneNumber})</li>
-          <li>You'll receive an OTP on your phone - enter it to log in</li>
+          <li>Click on "Sign In" and enter your email address (${email})</li>
+          <li>You'll receive a sign-in code by email - enter it to log in</li>
           <li>Start managing orders and tasks assigned to you!</li>
         </ol>
       </div>
 
       <div style="background-color: #fef3c7; border-radius: 12px; padding: 20px; margin: 0 0 30px 0; border-left: 4px solid #f59e0b;">
         <p style="color: #92400e; font-size: 14px; margin: 0;">
-          <strong>âš ï¸ Important:</strong> No separate signup needed! Your account is already created. Just sign in using your phone number.
+          <strong>⚠️ Important:</strong> No separate signup needed! Your account is already created. Just sign in using your phone number.
         </p>
       </div>
 
       <div style="text-align: center; margin-top: 40px;">
         <a href="${loginUrl}" style="display: inline-block; background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: white; padding: 15px 40px; text-decoration: none; border-radius: 8px; font-weight: 600; font-size: 16px;">
-          Sign In Now â†’
+          Sign In Now →
         </a>
       </div>
 
@@ -1215,7 +1215,7 @@ function getExecutiveOnboardingHtml(executive) {
           Need help? Contact admin or reach out to our support team.
         </p>
         <p style="color: #10b981; font-size: 16px; font-weight: bold; margin: 0;">
-          Welcome aboard! ðŸŽŠ
+          Welcome aboard! 🎊
         </p>
       </div>
     </div>
@@ -1234,7 +1234,7 @@ function getFinalBillWithIdUploadHtml(order, finalAmount, needsIdUpload = true) 
   
   const content = `
     <div>
-      <h2 style="color: #1f2937; font-size: 28px; margin: 0 0 10px 0;">ðŸŽ‰ Deal Finalized!</h2>
+      <h2 style="color: #1f2937; font-size: 28px; margin: 0 0 10px 0;">🎉 Deal Finalized!</h2>
       <p style="color: #6b7280; font-size: 16px; margin: 0 0 30px 0;">
         Hi ${customerName},<br/>
         Congratulations! Your sell request has been approved and finalized.
@@ -1243,12 +1243,12 @@ function getFinalBillWithIdUploadHtml(order, finalAmount, needsIdUpload = true) 
       <div style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); border-radius: 12px; padding: 30px; margin: 0 0 30px 0; text-align: center;">
         <h3 style="color: white; font-size: 18px; margin: 0 0 10px 0;">Final Agreed Amount</h3>
         <p style="color: white; font-size: 48px; font-weight: bold; margin: 0; letter-spacing: 1px;">
-          â‚¹${finalAmount.toLocaleString()}
+          ₹${finalAmount.toLocaleString()}
         </p>
       </div>
 
       <div style="background-color: #f9fafb; border-radius: 12px; padding: 25px; margin: 0 0 30px 0; border-left: 4px solid #10b981;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">ðŸ“¦ Order Summary</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📦 Order Summary</h3>
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
             <td style="padding: 8px 0; color: #6b7280; font-size: 14px; width: 40%;">Order ID:</td>
@@ -1264,14 +1264,14 @@ function getFinalBillWithIdUploadHtml(order, finalAmount, needsIdUpload = true) 
           </tr>
           <tr>
             <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">Final Amount:</td>
-            <td style="padding: 8px 0; color: #10b981; font-size: 18px; font-weight: bold;">â‚¹${finalAmount.toLocaleString()}</td>
+            <td style="padding: 8px 0; color: #10b981; font-size: 18px; font-weight: bold;">₹${finalAmount.toLocaleString()}</td>
           </tr>
         </table>
       </div>
 
       ${needsIdUpload ? `
       <div style="background-color: #fef3c7; border-radius: 12px; padding: 25px; margin: 0 0 30px 0; border-left: 4px solid #f59e0b;">
-        <h3 style="color: #92400e; font-size: 16px; margin: 0 0 15px 0;">âš ï¸ Important: ID Verification Required</h3>
+        <h3 style="color: #92400e; font-size: 16px; margin: 0 0 15px 0;">⚠️ Important: ID Verification Required</h3>
         <p style="color: #92400e; font-size: 14px; margin: 0 0 15px 0; line-height: 1.6;">
           To complete your payment, please upload a copy of your <strong>Aadhar Card</strong>. This is a one-time requirement for identity verification.
         </p>
@@ -1280,13 +1280,13 @@ function getFinalBillWithIdUploadHtml(order, finalAmount, needsIdUpload = true) 
         </p>
         <div style="text-align: center;">
           <a href="${uploadUrl}" style="display: inline-block; background: #f59e0b; color: white; padding: 15px 40px; text-decoration: none; border-radius: 8px; font-weight: 600; font-size: 16px;">
-            ðŸ“„ Upload Aadhar Now â†’
+            📄 Upload Aadhar Now →
           </a>
         </div>
       </div>
       ` : `
       <div style="background-color: #d1fae5; border-radius: 12px; padding: 25px; margin: 0 0 30px 0; border-left: 4px solid #10b981;">
-        <h3 style="color: #065f46; font-size: 16px; margin: 0 0 10px 0;">âœ… ID Already Verified</h3>
+        <h3 style="color: #065f46; font-size: 16px; margin: 0 0 10px 0;">✅ ID Already Verified</h3>
         <p style="color: #065f46; font-size: 14px; margin: 0;">
           Your Aadhar card is already on file. Payment processing will begin shortly.
         </p>
@@ -1294,7 +1294,7 @@ function getFinalBillWithIdUploadHtml(order, finalAmount, needsIdUpload = true) 
       `}
 
       <div style="background-color: #eff6ff; border-radius: 12px; padding: 25px; margin: 0 0 30px 0;">
-        <h3 style="color: #1e40af; font-size: 16px; margin: 0 0 15px 0;">ðŸ’° Payment Process</h3>
+        <h3 style="color: #1e40af; font-size: 16px; margin: 0 0 15px 0;">💰 Payment Process</h3>
         <ol style="color: #1f2937; font-size: 14px; line-height: 1.8; margin: 0; padding-left: 20px;">
           ${needsIdUpload ? '<li>Upload your Aadhar card for verification</li>' : ''}
           <li>Our team will verify your documents (if applicable)</li>
@@ -1308,7 +1308,7 @@ function getFinalBillWithIdUploadHtml(order, finalAmount, needsIdUpload = true) 
           Questions? Contact us at ${getSupportEmailHtmlLink()}
         </p>
         <p style="color: #10b981; font-size: 16px; font-weight: bold; margin: 0;">
-          Thank you for choosing Phoneify! ðŸŽŠ
+          Thank you for choosing Phoneify! 🎊
         </p>
       </div>
     </div>
@@ -1321,21 +1321,21 @@ function getIdUploadReminderHtml(customerName, orderId) {
   const uploadUrl = 'https://g-s-delhi.vercel.app/dashboard';
   const content = `
     <div style="text-align: center;">
-      <h2 style="color: #1f2937; font-size: 28px; margin: 0 0 20px 0;">ðŸ™ Thank You for Choosing Phoneify!</h2>
+      <h2 style="color: #1f2937; font-size: 28px; margin: 0 0 20px 0;">🙏 Thank You for Choosing Phoneify!</h2>
       <p style="color: #6b7280; font-size: 16px; margin: 0 0 30px 0;">
         Dear <strong>${customerName}</strong>, we appreciate your trust in us.
       </p>
     </div>
 
     <div style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); border-radius: 12px; padding: 30px; margin: 0 0 30px 0; text-align: center;">
-      <h3 style="color: white; font-size: 20px; margin: 0 0 15px 0;">ðŸ“± Your Sell Order Details</h3>
+      <h3 style="color: white; font-size: 20px; margin: 0 0 15px 0;">📱 Your Sell Order Details</h3>
       <p style="color: rgba(255,255,255,0.9); font-size: 16px; margin: 0;">
         Order ID: <strong>#${orderId}</strong>
       </p>
     </div>
 
     <div style="background-color: #fef3c7; border-radius: 12px; padding: 25px; margin: 0 0 30px 0; border-left: 4px solid #f59e0b;">
-      <h3 style="color: #92400e; font-size: 18px; margin: 0 0 15px 0;">ðŸ“„ Important: ID Verification Required</h3>
+      <h3 style="color: #92400e; font-size: 18px; margin: 0 0 15px 0;">📄 Important: ID Verification Required</h3>
       <p style="color: #92400e; font-size: 14px; margin: 0 0 15px 0;">
         To process your order smoothly, we need you to upload a copy of your <strong>Aadhar Card</strong> (or any government-issued ID).
       </p>
@@ -1344,7 +1344,7 @@ function getIdUploadReminderHtml(customerName, orderId) {
       </p>
       <div style="text-align: center; margin-top: 20px;">
         <a href="${uploadUrl}" style="display: inline-block; background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); color: white; padding: 16px 40px; text-decoration: none; border-radius: 10px; font-weight: 600; font-size: 17px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);">
-          ðŸ“„ Upload ID Now â†’
+          📄 Upload ID Now →
         </a>
       </div>
       <p style="color: #92400e; font-size: 13px; margin: 20px 0 0 0; text-align: center;">
@@ -1353,7 +1353,7 @@ function getIdUploadReminderHtml(customerName, orderId) {
     </div>
 
     <div style="background-color: #eff6ff; border-radius: 12px; padding: 25px; margin: 0 0 30px 0;">
-      <h3 style="color: #1e40af; font-size: 16px; margin: 0 0 15px 0;">ðŸ“‹ Next Steps</h3>
+      <h3 style="color: #1e40af; font-size: 16px; margin: 0 0 15px 0;">📋 Next Steps</h3>
       <ol style="color: #1f2937; font-size: 14px; line-height: 1.8; margin: 0; padding-left: 20px;">
         <li><strong>Upload your ID</strong> using the button above</li>
         <li>Our executive will visit at your scheduled time</li>
@@ -1364,7 +1364,7 @@ function getIdUploadReminderHtml(customerName, orderId) {
 
     <div style="background-color: #f0fdf4; border-radius: 12px; padding: 20px; margin: 0 0 30px 0; text-align: center;">
       <p style="color: #065f46; font-size: 14px; margin: 0 0 10px 0;">
-        ðŸ”’ <strong>Your data is 100% secure</strong>
+        🔒 <strong>Your data is 100% secure</strong>
       </p>
       <p style="color: #059669; font-size: 13px; margin: 0;">
         We follow strict privacy guidelines and your information is protected.
@@ -1382,7 +1382,7 @@ function getIdUploadReminderHtml(customerName, orderId) {
         ${process.env.SUPPORT_PHONE ? `<a href="tel:${process.env.SUPPORT_PHONE}" style="color: #10b981; text-decoration: none;">${process.env.SUPPORT_PHONE}</a>` : ""}
       </p>
       <p style="color: #10b981; font-size: 18px; font-weight: bold; margin: 0;">
-        Thank you for being with Phoneify! ðŸŽ‰
+        Thank you for being with Phoneify! 🎉
       </p>
     </div>
   `;

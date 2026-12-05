@@ -166,7 +166,7 @@ async function submitVerification(req, res, next) {
             admin.email,
             `� Device Picked Up - IMEI: ${imeiNumber.slice(-4)}`,
             adminEmailText
-          ).catch(err => console.error('Admin email failed:', err));
+          ).catch(() => console.error('Admin email failed'));
         }
       }
     }
@@ -232,7 +232,7 @@ async function updateCustomerResponse(req, res, next) {
           `📄 Final Bill - Deal Confirmed | Phoneify #${order._id.toString().slice(-8).toUpperCase()}`,
           `Hi ${customerName},\n\nThank you for accepting our offer!\n\nFinal confirmed price: ₹${order.tradeInDetails.verification.revisedPrice.toLocaleString()}\nIMEI: ${order.tradeInDetails.verification.imeiNumber}\n\nYour payment will be processed within 24-48 hours.\n\nThank you for choosing Phoneify!\n\n- Team Phoneify`,
           finalBillHtml
-        ).catch(err => console.error('Email send failed:', err));
+        ).catch(() => console.error('Email send failed'));
       }
     } else {
       order.status = 'cancelled';
@@ -253,7 +253,7 @@ async function updateCustomerResponse(req, res, next) {
           customerEmail,
           'Order Cancelled - Phoneify',
           emailText
-        ).catch(err => console.error('Email send failed:', err));
+        ).catch(() => console.error('Email send failed'));
       }
     }
 
@@ -334,7 +334,7 @@ async function submitFinalNegotiatedPrice(req, res, next) {
         customerEmail,
         `Negotiated Price Update - Phoneify Order #${order._id.toString().slice(-8).toUpperCase()}`,
         emailText
-      ).catch(err => console.error('Email send failed:', err));
+      ).catch(() => console.error('Email send failed'));
     }
 
     return res.json({ 
@@ -420,7 +420,7 @@ async function updateAfterVisitPrice(req, res, next) {
           admin.email,
           `📋 Device Inspection Complete - Price Approval Needed | ${order.tradeInDetails.model}`,
           emailText
-        ).catch(err => console.error('Admin email failed:', err));
+        ).catch(() => console.error('Admin email failed'));
       }
     }
 

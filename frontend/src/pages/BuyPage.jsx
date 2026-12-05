@@ -4,6 +4,7 @@ import { getUser } from '../api/client';
 import { getAvailablePhones } from '../api/phones';
 import { createOrder } from '../api/orders';
 import LoadingSpinner from '../components/LoadingSpinner';
+import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
 
 const BuyPage = () => {
   const navigate = useNavigate();
@@ -190,7 +191,7 @@ const BuyPage = () => {
               <div key={phone._id} className="bg-white border border-gray-200 rounded-2xl overflow-hidden hover:shadow-xl transition-shadow">
                 <div className="bg-gray-100 h-64 flex items-center justify-center">
                   {phone.images && phone.images[0] ? (
-                    <img src={phone.images[0]} alt={phone.model} className="w-full h-full object-cover" />
+                    <img src={getOptimizedCloudinaryUrl(phone.images[0])} alt={phone.model} className="w-full h-full object-cover" />
                   ) : (
                     <svg className="w-32 h-32 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />

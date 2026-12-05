@@ -130,9 +130,9 @@ async function sendDailySummaryEmail(adminId) {
 
     await sendEmail(payload.to, payload.subject, payload.text, payload.html);
 
-    console.log(`Daily summary email sent successfully to ${admin.email}`);
+    console.log('Daily summary email sent successfully');
   } catch (error) {
-    console.error('Error sending daily summary email:', error);
+    console.error('Error sending daily summary email');
     throw error;
   }
 }
@@ -206,7 +206,7 @@ async function sendDailySummariesToAllAdmins({ jobId = null } = {}) {
             await admin.save();
             console.log(`Sent daily summary to admin ${admin._id}`, jobId ? `jobId=${jobId}` : '');
           } catch (error) {
-            console.error(`Failed to send summary to admin ${admin._id}:`, error);
+            console.error('Failed to send a daily summary email');
           }
         })
       );
@@ -214,7 +214,7 @@ async function sendDailySummariesToAllAdmins({ jobId = null } = {}) {
 
     console.log('Daily summary email job completed', jobId ? `jobId=${jobId}` : '');
   } catch (error) {
-    console.error('Error in daily summary job:', error);
+    console.error('Error in daily summary job');
   }
 }
 

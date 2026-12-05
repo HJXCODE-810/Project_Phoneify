@@ -6,6 +6,7 @@ import { computeLocalSellQuote } from '../utils/sellPricing';
 import androidIcon from '../assets/images/android.png';
 import appleIcon from '../assets/images/apple.png';
 import { getIphoneImage, getDefaultPhoneImage } from '../config/phoneImages';
+import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
 
 const shimmerBg = 'bg-gradient-to-br from-emerald-500/10 to-teal-500/20';
 
@@ -388,7 +389,7 @@ const SellPage = () => {
                       {/* iPhone Image */}
                       <div className="flex-shrink-0 w-16 h-20 flex items-center justify-center overflow-hidden rounded-lg bg-gradient-to-br from-gray-50 to-gray-100">
                         <img 
-                          src={imageUrl}
+                          src={getOptimizedCloudinaryUrl(imageUrl)}
                           alt={device.displayName || device.model}
                           className="w-14 h-18 object-contain transition-transform duration-300 group-hover:scale-110"
                           onError={(e) => {

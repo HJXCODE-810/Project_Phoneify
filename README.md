@@ -8,7 +8,7 @@ Phoneify is a comprehensive phone marketplace platform that connects buyers, sel
 
 **Live URLs:**
 - Frontend: https://g-s-delhi.vercel.app
-- Backend API: https://g-s-delhi.onrender.com
+- Backend API: https://your-phoneify-service.onrender.com (replace with the URL shown by Render)
 - Email Service: https://gsdelhi-es.vercel.app
 
 ---
@@ -66,7 +66,7 @@ Phoneify is a comprehensive phone marketplace platform that connects buyers, sel
 - **Database**: MongoDB Atlas (Cloud)
 - **Authentication**: JWT (JSON Web Tokens)
 - **Email Service**: Dual-layer (Vercel microservice + SMTP)
-- **Scheduling**: node-cron 3.0.3
+- **Scheduling**: Vercel Cron triggers the Render daily-summary job
 - **Deployment**: Render (free tier)
 
 ### Database Schema
@@ -79,7 +79,7 @@ Phoneify is a comprehensive phone marketplace platform that connects buyers, sel
 ### File Storage
 
 - Customer ID documents use private Supabase Storage; metadata is stored through Prisma/Postgres and linked to MongoDB users.
-- Cloudinary is not wired into the current source yet. Sell-device image uploads currently write to the backend's local filesystem, which does not sync to the Vercel frontend. Keep any Cloudinary credentials out of the frontend and repository until a durable upload integration is added.
+- Sell-device admin image uploads use Cloudinary through an authenticated backend route. Keep Cloudinary credentials in Render's backend settings; never expose them through Vite variables or commit populated environment files. Customer ID documents remain in private Supabase Storage.
 
 ---
 
@@ -138,7 +138,7 @@ cd backend
 npm install
 ```
 
-Create `backend/.env`:
+For local backend development, create the repository-root `.env` using the names in `backend/.env.example`. Keep the populated file untracked:
 ```env
 MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/phoneify
 JWT_SECRET=your-secret-key
@@ -164,6 +164,7 @@ SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=<set-in-render>
 SUPABASE_STORAGE_BUCKET=ids
 DATABASE_URL=<set-in-render>
+CLOUDINARY_URL=<set-in-render>
 
 # Must match the email-service Vercel project setting
 BACKEND_CRON_SECRET=<set-in-render-and-email-service-vercel>
@@ -184,13 +185,13 @@ npm install
 Create `frontend/.env`:
 ```env
 # Used by production builds (and Vercel)
-VITE_API_BASE=https://g-s-delhi.onrender.com
+VITE_API_BASE=https://your-phoneify-service.onrender.com
 
 # Local override that Vite will automatically prefer while `npm run dev` is running
 VITE_API_LOCAL_URL=http://localhost:4000
 
 # Optional alias if you prefer the newer name
-# VITE_API_URL=https://g-s-delhi.onrender.com
+# VITE_API_URL=https://your-phoneify-service.onrender.com
 ```
 
 **Start frontend:**
@@ -225,11 +226,11 @@ ADMIN_NOTIFICATION_EMAIL=admin@example.com
 
 ### Frontend (Vercel)
 ```env
-VITE_API_BASE=https://g-s-delhi.onrender.com
+VITE_API_BASE=https://your-phoneify-service.onrender.com
 VITE_SUPPORT_EMAIL=<optional-public-contact>
 VITE_SUPPORT_PHONE=<optional-public-contact>
 # Optional alias
-# VITE_API_URL=https://g-s-delhi.onrender.com
+# VITE_API_URL=https://your-phoneify-service.onrender.com
 ```
 
 The `VITE_` support values are public website contact details, not secrets. Never put private keys or passwords in frontend environment variables.
@@ -271,7 +272,7 @@ node scripts/testEmailServices.js
 1. Connect GitHub repository to Render
 2. Build command: `npm install`
 3. Start command: `node backend/src/server.js`
-4. Add all environment variables from `backend/.env`
+4. Add all environment variables from `backend/.env.example` in Render settings, including `CLOUDINARY_URL`. Keep that secret on the backend web service only.
 5. Enable auto-deploy on push
 
 ### Email Service (Vercel)

@@ -13,7 +13,7 @@ Use this skill for Phoneify-specific maintenance. First read the repository `AGE
 - `backend/` is the Express API and worker, deployed on Render with dependencies from the root package manifest.
 - `email-service/` is a separate Vercel project for SMTP sending and the daily-summary cron trigger.
 - MongoDB holds application data. Prisma/Postgres holds ID-document metadata; private files are in Supabase Storage.
-- Admin sell-device uploads currently use backend local disk. Cloudinary is not integrated, and this upload path is not a durable shared production store.
+- Admin sell-device uploads use Cloudinary through an authenticated backend route. Keep Cloudinary credentials server-side; checked-in `/iphones` images remain fallback assets.
 - Customer, executive, and admin workflows must retain server-side authorization. Avoid logging OTPs, tokens, identity document details, SMTP credentials, or request secrets.
 
 ## Working approach
