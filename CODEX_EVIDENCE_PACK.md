@@ -68,7 +68,7 @@ These are turn references and a concise trace, not a substitute for the original
 
 | Order | Work | Completion evidence | Status |
 | --- | --- | --- | --- |
-| 1 | Add business-focused tests, run them locally, and make CI execute them. | `npm test` 16/16; GitHub Actions [run #36](https://github.com/HJXCODE-810/Project_Phoneify/actions/runs/47609586652) passed all three CI jobs. | Complete; live smoke check remains. |
+| 1 | Initial `v1.2` baseline: add business-focused tests, run them locally, and make CI execute them. | `npm test` 16/16; GitHub Actions [run #36](https://github.com/HJXCODE-810/Project_Phoneify/actions/runs/47609586652) passed all three CI jobs. | Historical baseline; current `v1.5` status is tracked in items 4–6. |
 | 2 | Record the real Codex model/effort mix and map capability use to all eight stages. | Session metadata and stage table above. | Recorded; original thread export still needs to accompany the public submission. |
 | 3 | Validate the problem with real buyers and sellers; measure task comprehension/confidence. | Six anonymized participant records and measured outcomes. | Pending real participants; do not fill with invented results. |
 | 4 | Review the current `v1.5` work and its daily-summary follow-up, then verify the public release from `main`. | Branches `v1.3`, `v1.4`, and `v1.5` are present; the cron follow-up remains uncommitted. Run CI/CodeQL for the current changes, then check the relevant PR/merge and production deployment. | Current cron edits are local; PR/merge and hosted verification are pending. |
@@ -88,7 +88,7 @@ Add one row for every Codex run included in the submission. Use the model and re
 - [ ] Attach/export the original Codex thread for judge access; the thread ID and model/effort mix are recorded above.
 - [x] Record this thread's exact model and reasoning-effort counts from session metadata.
 - [ ] Add real buyer/seller problem-discovery evidence and measured outcomes; the protocol above is only a plan.
-- [x] Capture the first passing GitHub Actions run: [run #36](https://github.com/HJXCODE-810/Project_Phoneify/actions/runs/47609586652), all three CI jobs passed on `v1.2` commit `83ea9d3`.
+- [x] Record the earliest captured passing GitHub Actions run: [run #36](https://github.com/HJXCODE-810/Project_Phoneify/actions/runs/47609586652), all three CI jobs passed on historical `v1.2` commit `83ea9d3`.
 - [ ] Perform a safe live workflow smoke check after the reviewed change reaches `main`.
 - [ ] Run CI and CodeQL on the daily-summary cron changes after they are pushed; no hosted scan covers the current local changes yet.
 - [x] Confirm the GitHub repository is public; `main` is its default branch.
