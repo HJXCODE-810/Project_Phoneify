@@ -4,6 +4,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { after, afterEach, test } = require('node:test');
 
+// Route imports construct PrismaClient even though this suite mocks persistence.
+// Keep Prisma validation pointed at a local-only test URL so no real database is needed.
+process.env.DATABASE_URL = 'postgresql://phoneify:phoneify@127.0.0.1:5432/phoneify_test';
+
 const originalEnvironment = {
   JWT_SECRET: process.env.JWT_SECRET,
   ADMIN_NOTIFICATION_EMAIL: process.env.ADMIN_NOTIFICATION_EMAIL,
