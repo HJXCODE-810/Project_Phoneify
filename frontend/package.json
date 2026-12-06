@@ -11,7 +11,7 @@
     "postinstall": "node scripts/fix-vite-exec.js"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.90.1",
+    "@supabase/supabase-js": "^2.120.0",
     "@tanstack/react-query": "^5.56.2",
     "axios": "^1.7.9",
     "react": "^18.3.1",
