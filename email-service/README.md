@@ -33,7 +33,13 @@ npm install
 vercel --prod
 ```
 
-The scheduled endpoint is `/api/trigger-daily-summary`. Its schedule is configured in `vercel.json` for 09:00 India Standard Time (03:30 UTC).
+The scheduled endpoint is `/api/trigger-daily-summary`. Its schedule is configured in `vercel.json` for **09:30 India Standard Time (04:00 UTC)**. Vercel Hobby cron timing is approximate within the scheduled hour; this is not a guarantee of delivery at exactly 09:30.
+
+The cron handler has a 60-second function budget and makes at most two backend handoff attempts (20 seconds each by default; `BACKEND_TRIGGER_TIMEOUT_MS` is capped at 25 seconds). A successful `202` means the backend durably accepted the job, not that an email was delivered. Routine invocations reuse one job per IST date, so a lost response and retry do not enqueue duplicate jobs. The backend wakes its worker in-process; a separately deployed worker can also claim jobs through the same database lock.
+
+The worker uses the same summary sender as the admin button. It records per-job delivery counts, updates the last-send date only after delivery, and retries failed jobs at most three times with a delay. Successful recipients are skipped on subsequent attempts. The optional authenticated `?force=1` parameter bypasses the daily-send check while retaining per-job recipient deduplication. Summary dates use Asia/Kolkata independently of the host timezone.
+
+To diagnose a missed report, inspect Vercel cron handoff status first, then the backend `Job` status, `attempts`, `retryAt`, and `result.delivery` through the protected job-status endpoint or authorized service tooling. Do not paste job payloads, admin identities, email contents, or secrets into logs. After three failed attempts, the job remains failed for investigation; a new authorized forced invocation is required to try again.
 
 ## Send Email Endpoint
 

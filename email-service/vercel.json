@@ -4,13 +4,13 @@
   "functions": {
     "api/**/*.js": {
       "memory": 1024,
-      "maxDuration": 10
+      "maxDuration": 60
     }
   },
   "crons": [
     {
       "path": "/api/trigger-daily-summary",
-      "schedule": "30 3 * * *"
+      "schedule": "0 4 * * *"
     }
   ]
 }

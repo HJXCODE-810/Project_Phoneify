@@ -10,11 +10,13 @@ const backendEnvPath = path.resolve(__dirname, '../.env');
 require('dotenv').config({ path: fs.existsSync(rootEnvPath) ? rootEnvPath : backendEnvPath });
 const { connectDB } = require('../src/config/db');
 const Job = require('../src/models/Job');
-const { sendDailySummariesToAllAdmins } = require('../src/services/dailySummaryService');
+const { sendDailySummariesToAllAdmins } = require('../src/services/dailySummaryCronService');
 
 // Worker configuration
 const LOCK_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes
 const POLL_DELAY_MS = 3000;
+const MAX_ATTEMPTS = 3;
+let startPromise = null;
 
 async function processJob(job) {
   console.log(`Processing job ${job.jobId} type=${job.type}`);
@@ -34,40 +36,52 @@ async function processJob(job) {
       }
 
       // Delegate payload computation and sending to the service to avoid duplication
-      await sendDailySummariesToAllAdmins({ jobId, force: job.payload?.force });
+      const delivery = await sendDailySummariesToAllAdmins({ jobId, force: job.payload?.force === true });
 
       job.status = 'completed';
-      job.result = { completedAt: new Date().toISOString() };
+      job.result = { completedAt: new Date().toISOString(), delivery };
+      job.error = null;
+      job.retryAt = null;
       await job.save();
       console.log(`Job ${job.jobId} completed`);
     } else {
       throw new Error(`Unknown job type: ${job.type}`);
     }
   } catch (err) {
-    console.error(`Job ${job.jobId} failed:`, err);
+    console.error('Daily summary job attempt failed');
     job.status = 'failed';
-    job.error = err && err.message ? err.message : String(err);
+    job.error = 'Daily summary processing failed';
+    job.result = err.summary ? { delivery: err.summary } : null;
+    job.retryAt = Number(job.attempts || 1) < MAX_ATTEMPTS
+      ? new Date(Date.now() + 60000 * Math.max(Number(job.attempts || 1), 1)) : null;
     await job.save();
   }
+}
+
+async function claimNextJob() {
+  await Job.updateMany({
+    type: 'daily-summary', status: 'in-progress', attempts: { $gte: MAX_ATTEMPTS },
+    lockedAt: { $lt: new Date(Date.now() - LOCK_TIMEOUT_MS) },
+  }, { $set: { status: 'failed', retryAt: null, error: 'Summary retry limit reached after interrupted attempt' } });
+  return Job.findOneAndUpdate({
+    type: 'daily-summary',
+    attempts: { $lt: MAX_ATTEMPTS },
+    $or: [
+      { status: 'pending' },
+      { status: 'in-progress', lockedAt: { $lt: new Date(Date.now() - LOCK_TIMEOUT_MS) } },
+      { status: 'failed', retryAt: { $ne: null, $lte: new Date() } },
+    ],
+  }, {
+    $set: { status: 'in-progress', lockedAt: new Date() },
+    $inc: { attempts: 1 },
+  }, { sort: { createdAt: 1 }, new: true }).exec();
 }
 
 async function pollLoop() {
   try {
     if (global.__JOB_WORKER_SHOULD_STOP__) return;
     // Atomically pick a pending job or reclaim a stuck in-progress job
-    const job = await Job.findOneAndUpdate(
-      {
-        $or: [
-          { status: 'pending' },
-          { status: 'in-progress', lockedAt: { $lt: new Date(Date.now() - LOCK_TIMEOUT_MS) } }
-        ]
-      },
-      {
-        $set: { status: 'in-progress', lockedAt: new Date() },
-        $inc: { attempts: 1 }
-      },
-      { sort: { createdAt: 1 }, new: true }
-    ).exec();
+    const job = await claimNextJob();
 
     if (job) {
       // Another safety check: ensure we don't re-run a job that was already completed
@@ -89,7 +103,7 @@ async function pollLoop() {
       setTimeout(pollLoop, POLL_DELAY_MS);
     }
   } catch (err) {
-    console.error('Worker poll error:', err);
+    console.error('Worker poll failed');
     setTimeout(pollLoop, 5000);
   }
 }
@@ -102,13 +116,16 @@ async function main() {
     console.log('Job worker started, polling for jobs...');
     pollLoop();
   } catch (err) {
-    console.error('Failed to start job worker:', err);
-    process.exit(1);
+    console.error('Failed to start job worker');
+    throw err;
   }
 }
 
 async function start() {
-  return main();
+  if (!startPromise) {
+    startPromise = main().catch((error) => { startPromise = null; throw error; });
+  }
+  return startPromise;
 }
 
 async function stop() {
@@ -116,9 +133,9 @@ async function stop() {
   global.__JOB_WORKER_SHOULD_STOP__ = true;
 }
 
-module.exports = { start, stop };
+module.exports = { start, stop, processJob, claimNextJob };
 
 if (require.main === module) {
   // If run directly as a script, start immediately (backwards compatible)
-  main();
+  start().catch(() => { process.exitCode = 1; });
 }

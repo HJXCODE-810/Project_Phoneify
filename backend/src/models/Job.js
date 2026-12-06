@@ -11,6 +11,7 @@ const jobSchema = new mongoose.Schema(
     result: { type: Object, default: null },
     error: { type: String, default: null },
     lockedAt: { type: Date, default: null },
+    retryAt: { type: Date, default: null },
   },
   { timestamps: true }
 );
