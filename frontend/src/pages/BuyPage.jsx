@@ -25,7 +25,7 @@ const BuyPage = () => {
   const navigate = useNavigate();
   const user = getUser();
   const [selectedModel, setSelectedModel] = useState('all');
-  const [phones, setPhones] = useState([]);
+  const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   
@@ -54,7 +54,7 @@ const BuyPage = () => {
         setError('');
       }
       const data = await getAvailablePhones();
-      setPhones(data.phones || []);
+      setProducts(data.products || []);
       if (background) setError('');
     } catch (err) {
       const errorMessage = err.code === 'ECONNABORTED' 
@@ -105,9 +105,9 @@ const BuyPage = () => {
     }
   };
 
-  const filteredPhones = phones.filter(phone => {
+  const filteredProducts = products.filter(product => {
     if (selectedModel === 'all') return true;
-    return phone.model.toLowerCase().includes(selectedModel.toLowerCase());
+    return product.model.toLowerCase().includes(selectedModel.toLowerCase());
   });
 
   if (loading) {
@@ -209,55 +209,63 @@ const BuyPage = () => {
 
       {/* Products Grid */}
       <section className="container mx-auto px-6 pb-20">
-        {filteredPhones.length === 0 ? (
+        {filteredProducts.length === 0 ? (
           <div className="text-center py-12">
             <p className="text-gray-500 text-lg">No phones available at the moment</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filteredPhones.map((phone) => (
-              <div key={phone._id} className="bg-white border border-gray-200 rounded-2xl overflow-hidden hover:shadow-xl transition-shadow">
+            {filteredProducts.map((product) => (
+              <div key={product.key} className="bg-white border border-gray-200 rounded-2xl overflow-hidden hover:shadow-xl transition-shadow">
                 <div className="bg-gray-100 h-64 flex items-center justify-center">
-                  <PhoneCardImage key={phone.images?.[0] || phone._id} phone={phone} />
+                  <PhoneCardImage key={product.image || product.key} phone={{ model: product.model, images: product.image ? [product.image] : [] }} />
                 </div>
                 
                 <div className="p-6">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-3 py-1 rounded-full">
-                      {phone.condition}
+                      {product.availableUnits} available
                     </span>
-                    <span className="flex items-center gap-2 text-sm">
-                      <span className="text-gray-500">{phone.storage}</span>
-                      <span className={`rounded-full px-2 py-1 text-xs font-semibold ${phone.isAvailable ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-700'}`}>
-                        {phone.isAvailable ? 'In stock' : 'Out of stock'}
-                      </span>
+                    <span className={`rounded-full px-2 py-1 text-xs font-semibold ${product.isAvailable ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-700'}`}>
+                      {product.isAvailable ? 'In stock' : 'Out of stock'}
                     </span>
                   </div>
                   
-                  <h3 className="text-xl font-bold text-gray-900 mb-2">{phone.model}</h3>
-                  
-                  <div className="flex items-baseline mb-4">
-                    <span className="text-3xl font-bold text-gray-900">₹{phone.price}</span>
-                  </div>
-                  
-                  <div className="mb-5 space-y-1 text-sm text-gray-600">
-                    {phone.details?.slice(0, 2).map((detail, index) => (
-                      <p key={`${phone._id}-preview-${index}`}><span className="font-medium text-gray-800">{detail.label}:</span> {detail.value}</p>
-                    ))}
-                  </div>
+                  <h3 className="text-xl font-bold text-gray-900 mb-4">{product.model}</h3>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <button type="button" onClick={() => setDetailsPhone(phone)} className="rounded-xl border border-gray-300 py-3 font-medium text-gray-800 hover:bg-gray-50">
-                      View details
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleBuyClick(phone)}
-                      disabled={!phone.isAvailable}
-                      className="rounded-xl bg-emerald-500 py-3 font-medium text-white transition-colors hover:bg-emerald-600 disabled:cursor-not-allowed disabled:bg-gray-300"
-                    >
-                      {phone.isAvailable ? 'Buy Now' : 'Out of stock'}
-                    </button>
+                  <div className="space-y-3">
+                    {product.variants.map((variant) => (
+                      <section key={variant.storageLabel} className="rounded-xl border border-gray-200 p-3">
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <h4 className="font-semibold text-gray-900">{variant.storageLabel}</h4>
+                          <span className="text-xs text-gray-500">{variant.availableUnits} / {variant.totalUnits} available</span>
+                        </div>
+                        <div className="space-y-2">
+                          {variant.offers.map((offer) => (
+                            <div key={`${variant.storageLabel}-${offer.condition}-${offer.price}-${offer.samplePhone._id}`} className="rounded-lg bg-gray-50 p-3">
+                              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                <span className="text-sm font-medium text-gray-800">{offer.condition}</span>
+                                <span className="text-lg font-bold text-gray-900">₹{offer.price.toLocaleString('en-IN')}</span>
+                              </div>
+                              <p className="mt-1 text-xs text-gray-500">{offer.availableUnits} available</p>
+                              <div className="mt-3 grid grid-cols-2 gap-2">
+                                <button type="button" onClick={() => setDetailsPhone(offer.samplePhone)} className="rounded-lg border border-gray-300 py-2 text-sm font-medium text-gray-800 hover:bg-white">
+                                  View details
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleBuyClick(offer.samplePhone)}
+                                  disabled={offer.availableUnits === 0}
+                                  className="rounded-lg bg-emerald-500 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-600 disabled:cursor-not-allowed disabled:bg-gray-300"
+                                >
+                                  {offer.availableUnits > 0 ? 'Buy Now' : 'Out of stock'}
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    ))}
                   </div>
                 </div>
               </div>

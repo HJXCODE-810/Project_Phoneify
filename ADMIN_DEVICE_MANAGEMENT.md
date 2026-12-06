@@ -7,18 +7,18 @@ Admin interface for managing iPhone models in the sell catalog. Device and varia
 
 ## Buy Inventory Management
 
-The Admin dashboard's **Buy Inventory Management** tab controls the physical phone records displayed on the customer `/buy` page. Add one record for each refurbished unit that is ready for resale; updating its model or storage changes the live match shown in Sell Devices Management. Product images are uploaded by the authenticated backend to the `phoneify/buy-catalog` Cloudinary folder; the secure URL is saved in `Phone.images[0]`, which the public `/api/phones` endpoint returns to customers. The backend stores the Cloudinary public ID separately so replacement and deletion can clean up the old image.
+The Admin dashboard's **Buy Inventory Management** tab controls physical phone records and model listings shown on the customer `/buy` page. Admins can add a batch of identical refurbished units with a quantity; the backend still stores one independently reservable Phone record per physical unit. Enter storage as a number plus GB/TB, which is saved in a canonical label (for example, `512 GB` or `1 TB`). The customer Buy page groups matching model records into one product listing with storage variants and condition/price offers. Product images are uploaded by the authenticated backend to the `phoneify/buy-catalog` Cloudinary folder; the secure URL is saved in `Phone.images[0]`, which the public `/api/phones` endpoint returns to customers. The backend stores the Cloudinary public ID separately and only removes a shared batch image after no unit references it.
 
 When an existing phone has no saved image, the admin inventory lookup checks Cloudinary image public IDs for an exact model slug match. For example, `iPhone 18 Pro Max` matches `iphone-18-pro-max.jpg` or `iphone-18-pro-max.avif`. Extensions are ignored; names are normalized from the model at runtime, with no per-model mapping or generated suffix. A match is saved to the phone record and then appears in both admin and customer inventory. Cloudinary credentials stay on the backend.
 
-The Buy `Phone` record remains the source of truth for refurbished resale stock: each record represents one physical unit, admins add a record after refurbishment, and the customer Buy page reserves one available unit per purchase. The Sell Devices view reads matching Phone records by normalized model and storage, so available and total procurement counts update from Buy Inventory without a manual sync. Trade-in pricing and its order counts remain attached to the `SellDevice` catalog; admin, customer, and assigned executive order views resolve that same catalog record for its current model and cover image. Model matching ignores spaces, punctuation, and an optional Apple prefix.
+The Buy `Phone` record remains the source of truth for refurbished resale stock: each record represents one physical unit, and the customer Buy page reserves one available unit per purchase. The Buy page presents one model listing with storage variants while keeping condition, price, details, and availability accurate for each offer. The Sell Devices view reads matching Phone records by normalized model and storage, so available and total procurement counts update from Buy Inventory without a manual sync. Storage normalization treats equivalent labels such as `1024 GB` and `1 TB` as the same variant. Its table uses the matching Buy inventory image first, resolves the same exact Cloudinary model slug used by Buy Inventory when no image is saved, and falls back to the SellDevice cover image. Trade-in pricing and its order counts remain attached to the `SellDevice` catalog; admin, customer, and assigned executive order views resolve that same catalog record for its current model and cover image. Model matching ignores spaces, punctuation, and an optional Apple prefix.
 
 ### Trade-in to resale lifecycle
 
 1. Customers submit trade-in orders from the Sell flow; those orders stay in the order workflow for inspection, negotiation, and completion.
-2. After the phone is refurbished and ready to sell, the admin adds one physical unit in **Buy Inventory Management**, including its storage, condition, resale price, and buyer-visible details.
+2. After the phone is refurbished and ready to sell, the admin adds one or more matching physical units in **Buy Inventory Management**, including storage, condition, resale price, and buyer-visible details.
 3. **Sell Devices Management** reads matching Buy Inventory units and trade-in order counts live. It also lists Buy-only models so the directory stays visible across both tabs.
-4. The Buy page shows listed units, disables purchase for unavailable units, and refreshes stock in the background. A successful purchase reserves one unit; a cancellation releases that same unit.
+4. The Buy page shows each model once with its storage and condition/price offers, disables purchase for unavailable offers, and refreshes stock in the background. A successful purchase reserves one physical unit; a cancellation releases that same unit.
 
 Buy Inventory owns resale-unit add/edit/delete. Edit/remove actions in Sell Devices Management apply only to the separate trade-in eligibility and quote catalog.
 
@@ -26,7 +26,7 @@ Buy inventory endpoints require an admin JWT:
 
 ```
 GET    /api/admin/phones
-POST   /api/admin/phones                         - Add listing; accepts multipart image (optional)
+POST   /api/admin/phones                         - Add one or more units; accepts quantity and optional multipart image
 PATCH  /api/admin/phones/:phoneId                - Edit listing fields or availability
 POST   /api/admin/phones/:phoneId/upload-image    - Replace listing image
 DELETE /api/admin/phones/:phoneId                - Remove listing and its Cloudinary image
@@ -109,9 +109,10 @@ frontend/
 ### Data Model (SellDevice)
 ```javascript
 {
-  model: String (required),              // e.g., "iphone-16-pro-max"
-  displayName: String,                   // e.g., "iPhone 16 Pro Max"
-  slug: String (unique, required),       // URL-friendly identifier
+  brand: String,                         // Apple or Android platform selection
+  model: String (required),              // e.g., "iPhone 16 Pro Max"
+  displayName: String,                   // Generated, e.g., "Apple iPhone 16 Pro Max"
+  slug: String (unique, required),       // Generated from the model name
   coverImage: String,                    // Cloudinary secure URL or checked-in fallback path
   coverImagePublicId: String,             // Cloudinary asset ID for replacement/deletion cleanup
   soldCount: Number,                     // Display sold count badge
@@ -128,17 +129,16 @@ frontend/
 
 ## Usage Instructions
 
-### Adding a New iPhone Model
+### Adding a New Trade-in Model
 
 1. **Login as Admin**
    - Navigate to Admin Dashboard
    - Click on "Sell Devices Management" tab
 
 2. **Click "Add Device"**
-   - Fill in required fields:
-     - Model: `iphone-17-pro`
-     - Display Name: `iPhone 17 Pro`
-     - Slug: `iphone-17-pro`
+   - Choose **Apple (iOS)** or **Android**.
+   - Enter the model name once, such as `iPhone 17 Pro` or `Samsung Galaxy S25`.
+   - Display name and URL slug are generated automatically. Apple models receive the `Apple` prefix; Android model names stay as entered.
    
 3. **Optional Fields:**
    - Tagline: "Latest flagship"

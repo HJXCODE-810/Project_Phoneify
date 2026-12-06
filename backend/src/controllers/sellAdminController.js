@@ -4,7 +4,17 @@ const Phone = require('../models/Phone');
 const Order = require('../models/Order');
 const { ensureSellSeedData } = require('../services/sellSeedService');
 const { getSellCatalogSnapshot } = require('../services/sellCatalogSnapshot');
-const { uploadImage: uploadToCloudinary, deleteImage: deleteCloudinaryImage } = require('../services/cloudinaryService');
+const {
+  MAX_SELL_MODEL_LENGTH,
+  buildSellDisplayName,
+  normalizeSellModel,
+  slugifySellModel,
+} = require('../services/sellDeviceName');
+const {
+  uploadImage: uploadToCloudinary,
+  deleteImage: deleteCloudinaryImage,
+  findImageForModel,
+} = require('../services/cloudinaryService');
 const multer = require('multer');
 const path = require('path');
 
@@ -148,6 +158,15 @@ async function getAllSellDevices(req, res, next) {
   try {
     await ensureSellSeedData();
     const devices = await getSellCatalogSnapshot({ SellDevice, Phone, Order, includeBuyOnlyModels: true });
+    await Promise.all(devices.map(async (device) => {
+      if (!device.inventory?.procuredUnits || device.inventory.image) return;
+      try {
+        const image = await findImageForModel(device.model);
+        if (image?.secure_url) device.inventory.image = image.secure_url;
+      } catch {
+        // Sell inventory and order counts remain available if Cloudinary lookup fails.
+      }
+    }));
     return res.json({ devices });
   } catch (error) {
     return next(error);
@@ -157,11 +176,18 @@ async function getAllSellDevices(req, res, next) {
 // Add new sell device
 async function addSellDevice(req, res, next) {
   try {
-    const { model, displayName, slug, tagline, highlightStats, variants, sortOrder, coverImage } = req.body;
-    if (typeof model !== 'string' || !model.trim()) {
-      return res.status(400).json({ message: 'model must be a non-empty string' });
+    const { brand, model, tagline, highlightStats, variants, sortOrder, coverImage } = req.body;
+    if (typeof model === 'string' && model.length > MAX_SELL_MODEL_LENGTH) {
+      return res.status(400).json({ message: `model must be no longer than ${MAX_SELL_MODEL_LENGTH} characters` });
     }
-    const normalizedModel = model.trim();
+    const normalizedModel = normalizeSellModel(model);
+    if (!normalizedModel) return res.status(400).json({ message: 'model must be a non-empty string' });
+    const normalizedBrand = brand === undefined ? 'Apple' : brand;
+    if (!['Apple', 'Android'].includes(normalizedBrand)) {
+      return res.status(400).json({ message: 'brand must be Apple or Android' });
+    }
+    const slug = slugifySellModel(normalizedModel);
+    if (!slug) return res.status(400).json({ message: 'model must contain letters or numbers' });
 
     // Check if device with this model already exists
     const existingDevice = await SellDevice.findOne({ model: { $eq: normalizedModel } });
@@ -171,9 +197,10 @@ async function addSellDevice(req, res, next) {
 
     // Create new device
     const device = new SellDevice({
+      brand: normalizedBrand,
       model: normalizedModel,
-      displayName: displayName?.trim() || normalizedModel,
-      slug: slug?.trim() || normalizedModel.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''),
+      displayName: buildSellDisplayName(normalizedBrand, normalizedModel),
+      slug,
       tagline: tagline?.trim(),
       highlightStats: highlightStats || [],
       variants: variants || [],
@@ -194,17 +221,35 @@ async function addSellDevice(req, res, next) {
 async function updateSellDevice(req, res, next) {
   try {
     const { deviceId } = req.params;
-    const { model, displayName, slug, tagline, highlightStats, sortOrder, isActive, coverImage, variants } = req.body;
+    const { brand, model, tagline, highlightStats, sortOrder, isActive, coverImage, variants } = req.body;
 
     const device = await SellDevice.findById(deviceId);
     if (!device) {
       return res.status(404).json({ message: 'Device not found' });
     }
 
-    // Update fields
-    if (model) device.model = model.trim();
-    if (displayName !== undefined) device.displayName = displayName.trim();
-    if (slug) device.slug = slug.trim();
+    // Keep the display name and slug derived from the selected platform and model.
+    if (brand !== undefined && !['Apple', 'Android'].includes(brand)) {
+      return res.status(400).json({ message: 'brand must be Apple or Android' });
+    }
+    if (model !== undefined && typeof model !== 'string') {
+      return res.status(400).json({ message: 'model must be a non-empty string' });
+    }
+    if (typeof model === 'string' && model.length > MAX_SELL_MODEL_LENGTH) {
+      return res.status(400).json({ message: `model must be no longer than ${MAX_SELL_MODEL_LENGTH} characters` });
+    }
+    if (brand !== undefined || model !== undefined) {
+      const nextBrand = brand ?? device.brand ?? 'Apple';
+      const nextModel = model === undefined ? device.model : normalizeSellModel(model);
+      if (!nextModel) return res.status(400).json({ message: 'model must be a non-empty string' });
+      const nextSlug = slugifySellModel(nextModel);
+      if (!nextSlug) return res.status(400).json({ message: 'model must contain letters or numbers' });
+
+      device.brand = nextBrand;
+      device.model = nextModel;
+      device.displayName = buildSellDisplayName(nextBrand, nextModel);
+      device.slug = nextSlug;
+    }
     if (tagline !== undefined) device.tagline = tagline?.trim();
     if (highlightStats !== undefined) device.highlightStats = highlightStats;
     if (sortOrder !== undefined) device.sortOrder = Number(sortOrder);

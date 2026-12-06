@@ -35,6 +35,148 @@ import Button from '../components/Button';
 import DelayedLoadingSpinner from '../components/DelayedLoadingSpinner';
 import NotesCard from '../components/NotesCard';
 import AdminPhoneInventory from '../components/AdminPhoneInventory';
+import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
+
+const ADMIN_ORDER_STATUS_OPTIONS = [
+  ['pending', 'Pending'],
+  ['assigned', 'Assigned'],
+  ['picked-up', 'Picked Up'],
+  ['in-verification', 'In Verification'],
+  ['awaiting-customer-approval', 'Awaiting Approval'],
+  ['completed', 'Completed'],
+  ['delivered', 'Delivered'],
+  ['cancelled', 'Cancelled'],
+  ['cancelled-by-customer', 'Cancelled by Customer'],
+];
+
+const ADMIN_TRADE_IN_STATUS_OPTIONS = ADMIN_ORDER_STATUS_OPTIONS.filter(([status]) => (
+  ['pending', 'assigned', 'picked-up', 'in-verification', 'awaiting-customer-approval'].includes(status)
+));
+
+function getOrderStatusLockReason(order) {
+  if (['cancelled', 'cancelled-by-customer'].includes(order.status)) return 'Cancelled status is locked';
+  if (order.status === 'completed') return 'Completed status is locked';
+  if (order.status === 'delivered') return 'Delivered status is locked';
+  if (order.isTradeIn && order.tradeInDetails?.cancellationRequest?.status === 'requested') {
+    return 'Review the pending cancellation request first';
+  }
+  return null;
+}
+
+function OrderStatusAction({ order, onChange }) {
+  const lockReason = getOrderStatusLockReason(order);
+  const options = order.isTradeIn && !lockReason
+    ? ADMIN_TRADE_IN_STATUS_OPTIONS
+    : ADMIN_ORDER_STATUS_OPTIONS;
+  return (
+    <select
+      value={order.status}
+      disabled={Boolean(lockReason)}
+      onChange={(event) => onChange(order._id, event.target.value)}
+      aria-label={`Update ${order.isTradeIn ? 'trade-in' : 'purchase'} order status`}
+      title={lockReason || undefined}
+      className={`text-sm text-gray-900 border border-gray-300 rounded-lg px-3 py-1 focus:ring-2 focus:ring-emerald-500 focus:border-transparent ${
+        lockReason ? 'opacity-50 cursor-not-allowed bg-gray-100' : ''
+      }`}
+    >
+      {options.map(([status, label]) => <option key={status} value={status}>{label}</option>)}
+    </select>
+  );
+}
+
+function slugifySellModel(model) {
+  return String(model || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function buildSellDisplayName(brand, model) {
+  const cleanModel = String(model || '').trim().replace(/\s+/g, ' ');
+  if (!cleanModel || brand === 'Android') return cleanModel;
+
+  const withoutApplePrefix = cleanModel.replace(/^apple\s+/i, '');
+  const formattedModel = withoutApplePrefix.replace(/^iphone\b/i, 'iPhone');
+  return `Apple ${formattedModel}`;
+}
+
+function createSellDeviceForm(device = {}) {
+  const brand = device.brand === 'Android' ? 'Android' : 'Apple';
+  const model = typeof device.model === 'string' ? device.model : '';
+  return {
+    brand,
+    model,
+    displayName: buildSellDisplayName(brand, model),
+    slug: slugifySellModel(model),
+    tagline: device.tagline || '',
+    sortOrder: device.sortOrder ?? 0,
+    coverImage: device.coverImage || '',
+  };
+}
+
+function SellDeviceIdentityFields({ form, setForm }) {
+  const updateIdentity = (field, value) => {
+    setForm((current) => createSellDeviceForm({ ...current, [field]: value }));
+  };
+
+  return (
+    <>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div>
+          <label className="block text-sm font-semibold text-gray-900 mb-2">Platform *</label>
+          <select
+            value={form.brand}
+            onChange={(event) => updateIdentity('brand', event.target.value)}
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 text-gray-900"
+          >
+            <option value="Apple">Apple (iOS)</option>
+            <option value="Android">Android</option>
+          </select>
+        </div>
+        <div>
+          <label className="block text-sm font-semibold text-gray-900 mb-2">Model name *</label>
+          <input
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 text-gray-900"
+            value={form.model}
+            onChange={(event) => updateIdentity('model', event.target.value)}
+            placeholder={form.brand === 'Apple' ? 'e.g., iPhone 15' : 'e.g., Samsung Galaxy S25'}
+            required
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div>
+          <label className="block text-sm font-semibold text-gray-900 mb-2">Display name (automatic)</label>
+          <input
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg bg-gray-50 text-gray-700"
+            value={form.displayName}
+            readOnly
+          />
+        </div>
+        <div>
+          <label className="block text-sm font-semibold text-gray-900 mb-2">Slug (automatic)</label>
+          <input
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg bg-gray-50 text-gray-700"
+            value={form.slug}
+            readOnly
+          />
+        </div>
+        <div>
+          <label className="block text-sm font-semibold text-gray-900 mb-2">Sort Order</label>
+          <input
+            type="number"
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 text-gray-900"
+            value={form.sortOrder}
+            onChange={(event) => setForm((current) => ({ ...current, sortOrder: parseInt(event.target.value, 10) || 0 }))}
+          />
+        </div>
+      </div>
+    </>
+  );
+}
 
 const AdminPage = () => {
   const navigate = useNavigate();
@@ -106,14 +248,7 @@ const AdminPage = () => {
   const [showAddDevice, setShowAddDevice] = useState(false);
   const [showEditDevice, setShowEditDevice] = useState(false);
   const [editDevice, setEditDevice] = useState(null);
-  const [deviceForm, setDeviceForm] = useState({
-    model: '',
-    displayName: '',
-    slug: '',
-    tagline: '',
-    sortOrder: 0,
-    coverImage: ''
-  });
+  const [deviceForm, setDeviceForm] = useState(createSellDeviceForm);
   const [variants, setVariants] = useState([]);
   const [selectedStorage, setSelectedStorage] = useState('');
   const [variantPrice, setVariantPrice] = useState('');
@@ -1053,6 +1188,14 @@ const AdminPage = () => {
                             {/* Show price approval status and button */}
                             <div className="mt-2">
                                 {order.tradeInDetails.priceApproval.approvalStatus === 'pending' ? (
+                                getOrderStatusLockReason(order) ? (
+                                  <span
+                                    className="px-2 py-1 bg-gray-100 text-gray-600 rounded-md text-xs font-semibold"
+                                    title={getOrderStatusLockReason(order)}
+                                  >
+                                    🔒 Price action locked
+                                  </span>
+                                ) : (
                                 <button
                                   onClick={() => {
                                     setPriceApprovalOrder(order);
@@ -1065,6 +1208,7 @@ const AdminPage = () => {
                                 >
                                   ⚠️ Approve Price
                                 </button>
+                                )
                               ) : order.tradeInDetails.priceApproval.approvalStatus === 'approved' ? (
                                 <span className="px-2 py-1 bg-green-100 text-green-700 rounded-md text-xs font-semibold">
                                   ✓ Approved: ₹{order.tradeInDetails.priceApproval.finalApprovedPrice?.toLocaleString()}
@@ -1093,26 +1237,34 @@ const AdminPage = () => {
                             <p className="text-xs text-gray-500">
                               {order.executiveId.phoneNumber}
                             </p>
+                            {getOrderStatusLockReason(order) ? (
+                              <span className="mt-1 block text-xs text-gray-500">Assignment locked</span>
+                            ) : (
+                              <button
+                                onClick={() => {
+                                  setSelectedOrder(order);
+                                  setShowAssignModal(true);
+                                }}
+                                className="text-xs text-blue-600 hover:text-blue-700 font-medium mt-1"
+                              >
+                                Change
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          getOrderStatusLockReason(order) ? (
+                            <span className="text-xs text-gray-500">Assignment locked</span>
+                          ) : (
                             <button
                               onClick={() => {
                                 setSelectedOrder(order);
                                 setShowAssignModal(true);
                               }}
-                              className="text-xs text-blue-600 hover:text-blue-700 font-medium mt-1"
+                              className="text-sm text-emerald-600 hover:text-emerald-700 font-medium"
                             >
-                              Change
+                              + Assign Executive
                             </button>
-                          </div>
-                        ) : (
-                          <button
-                            onClick={() => {
-                              setSelectedOrder(order);
-                              setShowAssignModal(true);
-                            }}
-                            className="text-sm text-emerald-600 hover:text-emerald-700 font-medium"
-                          >
-                            + Assign Executive
-                          </button>
+                          )
                         )}
                       </td>
                       <td className="px-6 py-4">
@@ -1208,21 +1360,7 @@ const AdminPage = () => {
                         )}
                       </td>
                       <td className="px-6 py-4">
-                        <select
-                          value={order.status}
-                          onChange={(e) => handleStatusChange(order._id, e.target.value)}
-                          className="text-sm text-gray-900 border border-gray-300 rounded-lg px-3 py-1 focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
-                        >
-                          <option value="pending">Pending</option>
-                          <option value="assigned">Assigned</option>
-                          <option value="picked-up">Picked Up</option>
-                          <option value="in-verification">In Verification</option>
-                          <option value="awaiting-customer-approval">Awaiting Approval</option>
-                          <option value="completed">Completed</option>
-                          <option value="delivered">Delivered</option>
-                          <option value="cancelled">Cancelled</option>
-                          <option value="cancelled-by-customer">Cancelled by Customer</option>
-                        </select>
+                        <OrderStatusAction order={order} onChange={handleStatusChange} />
                       </td>
                     </tr>
                   ))}
@@ -1283,7 +1421,7 @@ const AdminPage = () => {
                       {executives.map((exec) => {
                         const activeOrders = orders.filter(o => 
                           o.executiveId?._id === exec._id && 
-                          !['delivered', 'cancelled'].includes(o.status)
+                          !['completed', 'delivered', 'cancelled', 'cancelled-by-customer'].includes(o.status)
                         ).length;
                         return (
                           <tr key={exec._id} className="hover:bg-gray-50">
@@ -1477,10 +1615,10 @@ const AdminPage = () => {
                     {sellDevices.map((device) => (
                       <tr key={device._id} className="hover:bg-gray-50">
                         <td className="px-6 py-4 border-r border-gray-200">
-                          {device.haveImage ? (
+                          {(device.inventory?.image || device.coverImage) ? (
                             <div className="relative group">
                               <img
-                                src={device.coverImage}
+                                src={getOptimizedCloudinaryUrl(device.inventory?.image || device.coverImage, 192)}
                                 alt={device.displayName}
                                 className="w-12 h-16 object-contain rounded"
                                 onError={(e) => {
@@ -1549,14 +1687,7 @@ const AdminPage = () => {
                             <button
                               onClick={() => {
                                 setEditDevice(device);
-                                setDeviceForm({
-                                  model: device.model,
-                                  displayName: device.displayName,
-                                  slug: device.slug,
-                                  tagline: device.tagline || '',
-                                  sortOrder: device.sortOrder || 0,
-                                  coverImage: device.coverImage || ''
-                                });
+                                setDeviceForm(createSellDeviceForm(device));
                                 setVariants(device.variants || []);
                                 setImagePreview(device.coverImage || '');
                                 setShowEditDevice(true);
@@ -2183,14 +2314,7 @@ const AdminPage = () => {
 
                   // Reset form
                   setShowAddDevice(false);
-                  setDeviceForm({
-                    model: '',
-                    displayName: '',
-                    slug: '',
-                    tagline: '',
-                    sortOrder: 0,
-                    coverImage: ''
-                  });
+                  setDeviceForm(createSellDeviceForm());
                   setVariants([]);
                   setImageFile(null);
                   setImagePreview('');
@@ -2202,50 +2326,7 @@ const AdminPage = () => {
               }}
               className="space-y-4"
             >
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-semibold text-gray-900 mb-2">Model *</label>
-                  <input
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 text-gray-900"
-                    value={deviceForm.model}
-                    onChange={(e) => setDeviceForm({ ...deviceForm, model: e.target.value })}
-                    placeholder="e.g., iphone-16-pro-max"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-semibold text-gray-900 mb-2">Display Name *</label>
-                  <input
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 text-gray-900"
-                    value={deviceForm.displayName}
-                    onChange={(e) => setDeviceForm({ ...deviceForm, displayName: e.target.value })}
-                    placeholder="e.g., iPhone 16 Pro Max"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-semibold text-gray-900 mb-2">Slug *</label>
-                  <input
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 text-gray-900"
-                    value={deviceForm.slug}
-                    onChange={(e) => setDeviceForm({ ...deviceForm, slug: e.target.value })}
-                    placeholder="e.g., iphone-16-pro-max"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-semibold text-gray-900 mb-2">Sort Order</label>
-                  <input
-                    type="number"
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 text-gray-900"
-                    value={deviceForm.sortOrder}
-                    onChange={(e) => setDeviceForm({ ...deviceForm, sortOrder: parseInt(e.target.value) || 0 })}
-                  />
-                </div>
-              </div>
+              <SellDeviceIdentityFields form={deviceForm} setForm={setDeviceForm} />
 
               <div>
                 <label className="block text-sm font-semibold text-gray-900 mb-2">Tagline</label>
@@ -2378,14 +2459,7 @@ const AdminPage = () => {
                   type="button"
                   onClick={() => {
                     setShowAddDevice(false);
-                    setDeviceForm({
-                      model: '',
-                      displayName: '',
-                      slug: '',
-                      tagline: '',
-                      sortOrder: 0,
-                      coverImage: ''
-                    });
+                    setDeviceForm(createSellDeviceForm());
                     setVariants([]);
                     setImageFile(null);
                     setImagePreview('');
@@ -2428,14 +2502,7 @@ const AdminPage = () => {
                   // Reset form
                   setShowEditDevice(false);
                   setEditDevice(null);
-                  setDeviceForm({
-                    model: '',
-                    displayName: '',
-                    slug: '',
-                    tagline: '',
-                    sortOrder: 0,
-                    coverImage: ''
-                  });
+                  setDeviceForm(createSellDeviceForm());
                   setVariants([]);
                   setImageFile(null);
                   setImagePreview('');
@@ -2447,47 +2514,7 @@ const AdminPage = () => {
               }}
               className="space-y-4"
             >
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-semibold text-gray-900 mb-2">Model *</label>
-                  <input
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 text-gray-900"
-                    value={deviceForm.model}
-                    onChange={(e) => setDeviceForm({ ...deviceForm, model: e.target.value })}
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-semibold text-gray-900 mb-2">Display Name *</label>
-                  <input
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 text-gray-900"
-                    value={deviceForm.displayName}
-                    onChange={(e) => setDeviceForm({ ...deviceForm, displayName: e.target.value })}
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-semibold text-gray-900 mb-2">Slug *</label>
-                  <input
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 text-gray-900"
-                    value={deviceForm.slug}
-                    onChange={(e) => setDeviceForm({ ...deviceForm, slug: e.target.value })}
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-semibold text-gray-900 mb-2">Sort Order</label>
-                  <input
-                    type="number"
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 text-gray-900"
-                    value={deviceForm.sortOrder}
-                    onChange={(e) => setDeviceForm({ ...deviceForm, sortOrder: parseInt(e.target.value) || 0 })}
-                  />
-                </div>
-              </div>
+              <SellDeviceIdentityFields form={deviceForm} setForm={setDeviceForm} />
 
               <div>
                 <label className="block text-sm font-semibold text-gray-900 mb-2">Tagline</label>
@@ -2620,14 +2647,7 @@ const AdminPage = () => {
                   onClick={() => {
                     setShowEditDevice(false);
                     setEditDevice(null);
-                    setDeviceForm({
-                      model: '',
-                      displayName: '',
-                      slug: '',
-                      tagline: '',
-                      sortOrder: 0,
-                      coverImage: ''
-                    });
+                    setDeviceForm(createSellDeviceForm());
                     setVariants([]);
                     setImageFile(null);
                     setImagePreview('');

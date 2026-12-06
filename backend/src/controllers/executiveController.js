@@ -1,6 +1,7 @@
 const Task = require('../models/Task');
 const Order = require('../models/Order');
 const { releasePurchaseReservation } = require('../services/inventoryService');
+const { hasPendingCancellationRequest, isTerminalOrderStatus } = require('../services/orderStatusPolicy');
 const { sendEmail } = require('../services/emailService');
 const { getFinalBillHtml } = require('../services/emailTemplates');
 
@@ -48,10 +49,17 @@ async function updateTaskStatus(req, res, next) {
       return res.status(404).json({ message: 'Task not found' });
     }
 
+    const order = await Order.findById(task.orderId);
+    if (order && isTerminalOrderStatus(order)) {
+      return res.status(409).json({ message: 'This order is already closed; its task cannot be changed' });
+    }
+    if (order && hasPendingCancellationRequest(order)) {
+      return res.status(409).json({ message: 'Resolve the pending cancellation request before changing this task' });
+    }
+
     task.status = status;
     await task.save();
 
-    const order = await Order.findById(task.orderId);
     if (order) {
       if (status === 'completed') {
         if (task.taskType === 'pickup') order.status = 'picked-up';
@@ -111,6 +119,13 @@ async function submitVerification(req, res, next) {
 
     if (!order) {
       return res.status(404).json({ message: 'Order not found or not assigned to you' });
+    }
+
+    if (isTerminalOrderStatus(order)) {
+      return res.status(409).json({ message: 'This order is already closed' });
+    }
+    if (hasPendingCancellationRequest(order)) {
+      return res.status(409).json({ message: 'Resolve the pending cancellation request before submitting verification' });
     }
 
     if (!order.tradeInDetails) {
@@ -222,6 +237,10 @@ async function updateCustomerResponse(req, res, next) {
       return res.status(404).json({ message: 'Order not found or not awaiting approval' });
     }
 
+    if (hasPendingCancellationRequest(order)) {
+      return res.status(409).json({ message: 'Resolve the pending cancellation request before responding to the offer' });
+    }
+
     if (!order.tradeInDetails?.verification) {
       return res.status(400).json({ message: 'No verification data found' });
     }
@@ -300,6 +319,13 @@ async function submitFinalNegotiatedPrice(req, res, next) {
 
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
+    }
+
+    if (isTerminalOrderStatus(order)) {
+      return res.status(409).json({ message: 'This order is already closed' });
+    }
+    if (hasPendingCancellationRequest(order)) {
+      return res.status(409).json({ message: 'Resolve the pending cancellation request before updating the negotiated price' });
     }
 
     // Initialize negotiation if not exists
@@ -381,6 +407,13 @@ async function updateAfterVisitPrice(req, res, next) {
 
     if (!order) {
       return res.status(404).json({ message: 'Order not found or not in verification stage' });
+    }
+
+    if (isTerminalOrderStatus(order)) {
+      return res.status(409).json({ message: 'This order is already closed' });
+    }
+    if (hasPendingCancellationRequest(order)) {
+      return res.status(409).json({ message: 'Resolve the pending cancellation request before updating the price' });
     }
 
     // Initialize priceApproval if not exists

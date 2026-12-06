@@ -1,0 +1,48 @@
+const TERMINAL_ORDER_STATUSES = new Set([
+  'completed',
+  'delivered',
+  'cancelled',
+  'cancelled-by-customer',
+]);
+
+const CANCELLED_ORDER_STATUSES = new Set(['cancelled', 'cancelled-by-customer']);
+
+const VALID_ORDER_STATUSES = [
+  'pending',
+  'assigned',
+  'picked-up',
+  'in-verification',
+  'awaiting-customer-approval',
+  'completed',
+  'delivered',
+  'cancelled',
+  'cancelled-by-customer',
+];
+
+const ADMIN_EDITABLE_TRADE_IN_STATUSES = [
+  'pending',
+  'assigned',
+  'picked-up',
+  'in-verification',
+  'awaiting-customer-approval',
+];
+
+function isTerminalOrderStatus(order) {
+  return TERMINAL_ORDER_STATUSES.has(order?.status);
+}
+
+function isCancelledStatus(status) {
+  return CANCELLED_ORDER_STATUSES.has(status);
+}
+
+function hasPendingCancellationRequest(order) {
+  return order?.isTradeIn === true && order.tradeInDetails?.cancellationRequest?.status === 'requested';
+}
+
+module.exports = {
+  ADMIN_EDITABLE_TRADE_IN_STATUSES,
+  hasPendingCancellationRequest,
+  isCancelledStatus,
+  isTerminalOrderStatus,
+  VALID_ORDER_STATUSES,
+};

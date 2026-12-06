@@ -8,6 +8,7 @@ const { validateDateSelection, formatDateInfo } = require('../utils/slotUtils');
 const { getSupabaseAdmin, getBucketName } = require('../services/supabaseService');
 const { prisma } = require('../services/prisma');
 const { releasePurchaseReservation } = require('../services/inventoryService');
+const { hasPendingCancellationRequest, isTerminalOrderStatus } = require('../services/orderStatusPolicy');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -374,6 +375,9 @@ async function proposeNegotiation(req, res, next) {
     if (order.status !== 'awaiting-customer-approval') {
       return res.status(400).json({ message: 'Order is not in negotiation stage' });
     }
+    if (hasPendingCancellationRequest(order)) {
+      return res.status(409).json({ message: 'Resolve the pending cancellation request before proposing a new price' });
+    }
 
     // Initialize negotiation if not exists
     if (!order.tradeInDetails.negotiation) {
@@ -476,6 +480,13 @@ async function acceptCounterOffer(req, res, next) {
 
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
+    }
+
+    if (isTerminalOrderStatus(order)) {
+      return res.status(409).json({ message: 'This order is already closed' });
+    }
+    if (hasPendingCancellationRequest(order)) {
+      return res.status(409).json({ message: 'Resolve the pending cancellation request before accepting the offer' });
     }
 
     const negotiation = order.tradeInDetails.negotiation;
@@ -1021,8 +1032,8 @@ async function requestCancellation(req, res, next) {
       return res.status(403).json({ message: 'Unauthorized' });
     }
 
-    // Cannot cancel if already cancelled or completed
-    if (['completed', 'delivered'].includes(order.status)) {
+    // Closed orders cannot start a new cancellation request.
+    if (isTerminalOrderStatus(order)) {
       return res.status(400).json({ message: 'Cannot cancel a completed order' });
     }
 
@@ -1085,7 +1096,7 @@ async function cancelByCustomer(req, res, next) {
       return res.status(403).json({ message: 'Unauthorized' });
     }
 
-    if (['completed', 'delivered', 'cancelled', 'cancelled-by-customer'].includes(order.status)) {
+    if (isTerminalOrderStatus(order)) {
       return res.status(400).json({ message: 'Order cannot be cancelled' });
     }
 
