@@ -280,7 +280,7 @@ const DashboardPage = () => {
                   </svg>
                 </div>
                 <h3 className="text-2xl font-bold text-gray-900 mb-2">Shop Phones</h3>
-                <p className="text-gray-600 mb-4 flex-grow">Browse our collection of certified refurbished iPhones at unbeatable prices</p>
+                <p className="text-gray-600 mb-4 flex-grow">Browse pre-owned iPhones and review the details provided for each listing.</p>
                 <div className="text-emerald-500 font-medium group-hover:text-emerald-600 flex items-center justify-center">
                   Browse Collection
                   <svg className="w-5 h-5 ml-2 group-hover:translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">

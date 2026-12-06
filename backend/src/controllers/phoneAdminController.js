@@ -47,7 +47,7 @@ function receiveImage(req, res, next, callback) {
 async function listPhones(req, res, next) {
   try {
     const phones = await Phone.find()
-      .select('model storage condition price images imagePublicId isAvailable createdAt updatedAt')
+      .select('model storage condition price images imagePublicId details isListed isAvailable createdAt updatedAt')
       .sort({ createdAt: -1 });
 
     const phonesMissingImages = phones.filter((phone) => !phone.images?.some(Boolean));
@@ -72,6 +72,33 @@ async function listPhones(req, res, next) {
   }
 }
 
+function normalizeDetails(value) {
+  if (value === undefined) return { details: undefined };
+  let entries = value;
+  if (typeof entries === 'string') {
+    try {
+      entries = JSON.parse(entries);
+    } catch {
+      return { error: 'Phone details must be valid JSON data' };
+    }
+  }
+  if (!Array.isArray(entries)) return { error: 'Phone details must be a list' };
+  if (entries.length > 30) return { error: 'A phone can have at most 30 optional details' };
+
+  const details = [];
+  for (const entry of entries) {
+    const label = String(entry?.label || '').trim();
+    const detailValue = String(entry?.value || '').trim();
+    if (!label && !detailValue) continue;
+    if (!label || !detailValue) return { error: 'Each optional detail needs both a label and a value' };
+    if (label.length > 60 || detailValue.length > 300) {
+      return { error: 'Optional detail labels are limited to 60 characters and values to 300 characters' };
+    }
+    details.push({ label, value: detailValue });
+  }
+  return { details };
+}
+
 function addPhone(req, res, next) {
   return receiveImage(req, res, next, async () => {
     const model = String(req.body.model || '').trim();
@@ -81,6 +108,8 @@ function addPhone(req, res, next) {
     if (!model || !storage || !condition || req.body.price === undefined || !Number.isFinite(price) || price < 0) {
       return res.status(400).json({ message: 'model, storage, condition, and a valid non-negative price are required' });
     }
+    const normalizedDetails = normalizeDetails(req.body.details);
+    if (normalizedDetails.error) return res.status(400).json({ message: normalizedDetails.error });
 
     let cloudinaryAsset;
     try {
@@ -90,8 +119,10 @@ function addPhone(req, res, next) {
         storage,
         condition,
         price,
+        details: normalizedDetails.details || [],
         images: cloudinaryAsset ? [cloudinaryAsset.url] : [],
         imagePublicId: cloudinaryAsset?.publicId || '',
+        isListed: true,
         isAvailable: true,
       });
       return res.status(201).json({ phone });
@@ -123,6 +154,15 @@ async function updatePhone(req, res, next) {
     if (req.body.isAvailable !== undefined) {
       if (typeof req.body.isAvailable !== 'boolean') return res.status(400).json({ message: 'isAvailable must be a boolean' });
       phone.isAvailable = req.body.isAvailable;
+    }
+    if (req.body.isListed !== undefined) {
+      if (typeof req.body.isListed !== 'boolean') return res.status(400).json({ message: 'isListed must be a boolean' });
+      phone.isListed = req.body.isListed;
+    }
+    if (req.body.details !== undefined) {
+      const normalizedDetails = normalizeDetails(req.body.details);
+      if (normalizedDetails.error) return res.status(400).json({ message: normalizedDetails.error });
+      phone.details = normalizedDetails.details;
     }
 
     await phone.save();

@@ -985,7 +985,7 @@ async function approveFinalPrice(req, res, next) {
           `Final Approved Amount: ₹${normalizedFinalPrice.toLocaleString()}\n` +
           `Device: ${order.tradeInDetails.model} ${order.tradeInDetails.storage || ''}\n` +
           `Order ID: #${order._id.toString().slice(-8).toUpperCase()}\n\n` +
-          `Your payment will be processed within 24-48 hours.\n\n` +
+          `Your payout will be processed within 3-5 days after final price approval and ID verification. Online payout gateway coming soon; payouts are currently processed manually.\n\n` +
           `Thank you for choosing Phoneify!\n` +
           `- Team Phoneify`;
         
@@ -1000,7 +1000,7 @@ async function approveFinalPrice(req, res, next) {
       // Notify executive
       if (order.executiveId?.email) {
         const execEmailText = 
-          `Price Approved - Customer Confirmation Pending\n\n` +
+          `Price Approved - Deal Confirmed\n\n` +
           `Order: ${order._id}\n` +
           `Customer: ${order.tradeInDetails.customerName}\n` +
           `Approved Price: ₹${normalizedFinalPrice.toLocaleString()}\n\n` +
@@ -1015,15 +1015,15 @@ async function approveFinalPrice(req, res, next) {
             </p>
             <ul style="color: #374151; font-size: 14px; line-height: 1.7;">
               <li>Device: ${order.tradeInDetails.model} ${order.tradeInDetails.storage || ''}</li>
-              <li>Status: Awaiting customer confirmation</li>
+              <li>Status: Deal confirmed; final bill sent to customer</li>
             </ul>
-            <p style="margin-top: 16px; color: #6b7280; font-size: 13px;">Keep the customer looped in for payout scheduling.</p>
+            <p style="margin-top: 16px; color: #6b7280; font-size: 13px;">The customer has received the final bill. Follow the normal payout process.</p>
           </div>
         `;
         
         await sendEmail(
           order.executiveId.email,
-          `Order Price Approved - ${order.tradeInDetails.model}`,
+          `Deal Confirmed - ${order.tradeInDetails.model}`,
           execEmailText,
           execEmailHtml
         ).catch(() => console.error('Executive email failed'));

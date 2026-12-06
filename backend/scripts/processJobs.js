@@ -3,7 +3,11 @@
  * Simple job worker that polls the Job collection and processes jobs.
  * Run with: `node scripts/processJobs.js` or use a process manager (pm2/systemd)
  */
-require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
+const fs = require('fs');
+const path = require('path');
+const rootEnvPath = path.resolve(__dirname, '../../.env');
+const backendEnvPath = path.resolve(__dirname, '../.env');
+require('dotenv').config({ path: fs.existsSync(rootEnvPath) ? rootEnvPath : backendEnvPath });
 const { connectDB } = require('../src/config/db');
 const Job = require('../src/models/Job');
 const { sendDailySummariesToAllAdmins } = require('../src/services/dailySummaryService');

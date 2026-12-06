@@ -91,14 +91,7 @@ function App() {
                 </ProtectedRoute>
               } 
             />
-            <Route 
-              path="/buy" 
-              element={
-                <ProtectedRoute allowedRoles={['customer']}>
-                  <BuyPage />
-                </ProtectedRoute>
-              } 
-            />
+            <Route path="/buy" element={<BuyPage />} />
             
             {/* Admin Route */}
             <Route 

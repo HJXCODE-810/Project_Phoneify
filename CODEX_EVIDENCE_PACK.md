@@ -1,0 +1,84 @@
+# Phoneify Codex Evidence Pack
+
+This index maps the current repository to the challenge lifecycle. Keep the original Codex chat or exported evidence alongside this file: repository artifacts alone do not prove which model or reasoning effort was used.
+
+## Challenge solution
+
+Phoneify's contest slice focuses on trust in pre-owned iPhone transactions. On the sell side, the existing flow uses an admin-set base price, condition deductions, doorstep inspection and negotiation, admin approval, ID verification, and payout communication. On the buy side, each listing can show admin-entered condition and optional device details, plus in-stock or out-of-stock status. Optional details are flexible: admins add only information they can verify, such as battery health, age, or specifications.
+
+This is a product hypothesis, not a validated user-research result: buyers may need more information about the specific unit, while sellers need the estimate, final price, and next steps to be clear. Validate that need with real Phoneify users and record a baseline before claiming an outcome. The current contest scope preserves negotiation and ID-verification behavior, does not integrate a payment gateway, and describes manual payouts within 3–5 days after final price approval and ID verification.
+
+### Problem evidence and differentiation
+
+The project owner's stated product idea is the current problem source: the buy flow should disclose the details an admin can verify for each phone, and a seller should understand how an estimate can change after inspection, negotiation, approval, and ID verification. This is founder-provided problem framing, not evidence from external customers.
+
+Competitive review checked 2026-12-06: Cashify's official [sell-phone page](https://app.cashify.in/sell-old-mobile-phone) already describes condition-based quotes, doorstep pickup, and payment at pickup/inspection. Its official [refurbished-phone page](https://www.cashify.in/buy-refurbished-mobile-phones) describes condition grades and inspection/quality checks, along with warranty and refund offers. The broad buy-and-sell marketplace is therefore not Phoneify's originality claim. Phoneify's candidate distinction is an admin-operated catalog with optional per-unit disclosures and a recorded human negotiation/admin-approval path. Treat that as a hypothesis until buyers and sellers say it solves a real problem.
+
+**Validation plan (not yet performed):** interview at least three recent used-phone buyers and three recent used-phone sellers. Ask about their last transaction before showing Phoneify; record the surprise, missing information, and current workaround without collecting names or contact details. Then ask buyers to identify a listing's condition, stock status, and entered details; ask sellers to explain the estimate, inspection, counter-offer, approval, ID, and payout sequence. Record raw counts and 1–5 confidence ratings before and after the walkthrough. A proposed usability target is that at least five of six participants complete their role's task and correctly explain the relevant price/condition steps. Do not report the target as a result.
+
+## Lifecycle evidence
+
+| Stage | Repository evidence | Evidence still needed for judging |
+| --- | --- | --- |
+| Understand | Owner-authored problem framing in the Codex thread and [README.md](README.md); official Cashify comparison linked above. | Add dated, anonymized buyer/seller observations. Current evidence is a founder hypothesis, not external validation. |
+| Plan | [DEPLOYMENT_ENVIRONMENT.md](DEPLOYMENT_ENVIRONMENT.md) and the scoped solution above. | Record the chosen user problem, baseline, target, trade-offs, and exclusions after discovery. |
+| Design | Buyer detail view in [frontend/src/pages/BuyPage.jsx](frontend/src/pages/BuyPage.jsx) and admin inventory editor in [frontend/src/components/AdminPhoneInventory.jsx](frontend/src/components/AdminPhoneInventory.jsx). | Capture before/after screens and the customer-to-admin journey. |
+| Build | Flexible listing details in [backend/src/models/Phone.js](backend/src/models/Phone.js), [backend/src/controllers/phoneAdminController.js](backend/src/controllers/phoneAdminController.js), and the Buy/admin screens. Sell negotiation and ID flows remain in place. | Attach Codex session evidence for the implementation and explain which capabilities were used. |
+| Test | `npm test` passes 16 Node tests locally, including public catalog visibility, guest/login boundaries, reservation/rollback, optional details, trade-in quote/negotiation, and ID-status role checks. GitHub Actions [run #36](https://github.com/HJXCODE-810/Project_Phoneify/actions/runs/47609586652) passed all three CI jobs on `v1.2` commit `83ea9d3`; the frontend build passed locally too. | Perform a live, safe-data smoke check. Tests mock persistence; they are not a production database or email integration test. Do not describe the placeholder `lint` script as lint coverage. |
+| Review | [SECURITY.md](SECURITY.md), scoped `AGENTS.md` files, backend role checks, flexible public listing fields, and removal of unsupported warranty/returns/instant-payout claims from the homepage. | Record findings and deferred risks; verify no private customer or device identifiers are entered in public listing details. |
+| Ship | [render.yaml](render.yaml), both Vercel configs, and [VERCEL_DEPLOYMENT.md](VERCEL_DEPLOYMENT.md). | Verify public repo, production branch settings, live URLs, and runnable demo. No deployment has been performed as part of this work. |
+| Automate | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs backend workflow tests, frontend build, and JavaScript syntax checks on pushes and pull requests. GitHub Actions [run #36](https://github.com/HJXCODE-810/Project_Phoneify/actions/runs/47609586652) passed all three CI jobs on `v1.2` commit `83ea9d3`; the scheduled-summary service remains documented. | Capture a successful scheduled-summary run with safe demo data. CI checks do not deploy from pull requests; production deployment remains `main`-only. |
+
+## Codex capability evidence
+
+Source thread: **Assess Phoneify for the build challenge**, Codex thread ID `01a2475f-0f22-7123-bcca-6a1818745bdf`. The turn IDs below refer to recorded Codex conversation turns in that thread. The actual local rollout record is `rollout-2026-12-05T23-32-22-01a2475f-0f22-7123-bcca-6a1818745bdf.jsonl`; its metadata records model `gpt-6-luna` across 22 turn contexts: 8 at `high` and 14 at `xhigh` reasoning effort. Attach an export or screenshots of the original Codex thread to the final submission; the local rollout file itself is not in the public repository.
+
+| Lifecycle stage | Actual Codex session evidence | Why the capability fit | Repository artifact |
+| --- | --- | --- | --- |
+| Understand | Turn `01a2475f-11e2-7a02-98d1-143e113860ee`: assessed the challenge brief and repository, identified missing evidence and deployment risks, and gave a provisional baseline. Later turns captured the owner's Cashify-inspired buyer/seller workflow. | Repository and document inspection grounded the assessment in the actual application; external product research checked whether the proposed problem was already addressed by a competitor. | This pack; [README.md](README.md); Cashify links in “Problem evidence and differentiation” |
+| Plan | Turns `01a24781-6007-7d92-9bac-efcd09c69b61` and `01a24782-9868-7012-a31a-1e6d2bc5c76a`: scored the rubric provisionally, ranked evidence and engineering gaps, and proposed focused work while retaining negotiation and ID verification. | Rubric mapping and a prioritized plan were the right capabilities for limiting scope to changes with evidence and score impact. | This pack; [DEPLOYMENT_ENVIRONMENT.md](DEPLOYMENT_ENVIRONMENT.md) |
+| Design | Turn `01a24953-5c5b-7583-a8de-eda349262145`: shaped per-phone optional details, condition/stock disclosure, and atomic reservation. Turn `01a24970-225e-7f43-82af-3c8926438f1d`: kept catalog browsing public and login at the Buy action. | Journey analysis connected the listing information to buyer decisions, while explicit admin flexibility kept each optional attribute under operator control. | [frontend/src/App.jsx](frontend/src/App.jsx), [frontend/src/pages/BuyPage.jsx](frontend/src/pages/BuyPage.jsx), [frontend/src/components/AdminPhoneInventory.jsx](frontend/src/components/AdminPhoneInventory.jsx) |
+| Build | Turns `01a24953-5c5b-7583-a8de-eda349262145`, `01a2495a-6c63-7470-99c0-0b7ae7c9b802`, and `01a24977-7dc3-7961-9898-0afc1e789efa`: scoped buyer catalog, corrected the sell payout promise, and replaced local homepage carousel assets with Cloudinary catalog images. | Targeted code edits fit an established application and preserved customer, executive, admin, negotiation, and ID workflows. | Frontend/backend files linked above and in the lifecycle table |
+| Test | Turns `01a2497b-7d4c-7b70-95ae-05d3c48d116e` and `01a24977-7dc3-7961-9898-0afc1e789efa`: ran the frontend build (fixed the JSX error it found) and `npm test` (16 passed). GitHub Actions [run #36](https://github.com/HJXCODE-810/Project_Phoneify/actions/runs/47609586652) also passed tests, build, and syntax jobs on `v1.2` commit `83ea9d3`. | The build, syntax checks, and mocked business-flow tests catch distinct UI, parse, and transaction-rule regressions without touching production services. | [backend/test/marketplaceWorkflow.test.js](backend/test/marketplaceWorkflow.test.js), [package.json](package.json), [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
+| Review | Turns `01a2495a-6c63-7470-99c0-0b7ae7c9b802` and `01a24953-5c5b-7583-a8de-eda349262145`: compared the sell experience to the configured manual payout timeline and found unsupported buyer-facing warranty, delivery, certification, and comparison-price claims. | Reviewing claims against actual stored data and workflow behavior protects customer trust and avoids promising services the app does not provide. | [frontend/src/pages/HomePage.jsx](frontend/src/pages/HomePage.jsx), [frontend/src/pages/SellPage.jsx](frontend/src/pages/SellPage.jsx), [backend/src/routes/orderRoutes.js](backend/src/routes/orderRoutes.js) |
+| Ship | Turn `01a24761-b6d2-7ba1-a996-18a52c89255f`: set/reviewed Vercel and Render production branch policy for `main`; no production deployment was performed. GitHub metadata confirms the repository is public and `main` is the default branch, but the connector has no push permission. | Deployment-configuration review and read-only repository inspection support a safe release decision without publishing unreviewed code. | [render.yaml](render.yaml), [frontend/vercel.json](frontend/vercel.json), [email-service/vercel.json](email-service/vercel.json) |
+| Automate | Current turn `01a2497b-7d4c-7b70-95ae-05d3c48d116e`: added backend workflow tests to the existing push/PR CI checks. GitHub Actions [run #36](https://github.com/HJXCODE-810/Project_Phoneify/actions/runs/47609586652) passed all three CI jobs on `v1.2` commit `83ea9d3`; the scheduled-summary service has not been run as live evidence. | CI makes the core business checks repeatable for changes; keeping deploy triggers separate protects the `main`-only production policy. | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
+
+These are turn references and a concise trace, not a substitute for the original Codex export. The local transcript shows tool calls and outcomes; attach that transcript or legible screenshots for judging.
+
+## Verification evidence captured locally
+
+- **2026-12-06 — `npm test` from the repository root:** 16 passed, 0 failed. Tests use synthetic data and mocked models/services; the reservation race verifies controller behavior and query shape, not MongoDB's runtime concurrency implementation.
+- **2026-12-06 — `npm run build` from `frontend/`:** Vite production build passed. Vite reported stale `caniuse-lite` data; this does not fail the build and is not a real lint result.
+- **2026-12-06 — `git diff --check`:** passed.
+- **Captured:** GitHub Actions [run #36](https://github.com/HJXCODE-810/Project_Phoneify/actions/runs/47609586652) passed backend workflow tests, frontend production build, and backend/email syntax checks on `v1.2` commit `83ea9d3`.
+- **Not yet captured:** production workflow smoke test, live scheduled-summary run, and customer interviews. No production deployment was performed as part of this work.
+
+## Plan
+
+| Order | Work | Completion evidence | Status |
+| --- | --- | --- | --- |
+| 1 | Add business-focused tests, run them locally, and make CI execute them. | `npm test` 16/16; GitHub Actions [run #36](https://github.com/HJXCODE-810/Project_Phoneify/actions/runs/47609586652) passed all three CI jobs. | Complete; live smoke check remains. |
+| 2 | Record the real Codex model/effort mix and map capability use to all eight stages. | Session metadata and stage table above. | Recorded; original thread export still needs to accompany the public submission. |
+| 3 | Validate the problem with real buyers and sellers; measure task comprehension/confidence. | Six anonymized participant records and measured outcomes. | Pending real participants; do not fill with invented results. |
+| 4 | Merge the reviewed `v1.2` work into `main` through a correctly directed PR, then verify the public release. | Green Actions run on `v1.2`; inspect the PR diff, merge into `main`, then perform a main-only production URL smoke check. | PR/merge and hosted verification pending; no deployment made. |
+| 5 | Demonstrate scheduled automation with safe demo data. | Successful scheduled-summary run record and notification/status evidence. | Pending live run. |
+
+## Model and reasoning-effort record
+
+Add one row for every Codex run included in the submission. Use the model and reasoning-effort labels shown in the Codex session metadata; do not infer them from code or commit messages. The counts below are from the local rollout metadata, not estimates.
+
+| Date | Work item | Model | Reasoning effort | Evidence reference | Why this fit |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-05 to 2026-12-06 session | Phoneify contest review, scoped product changes, and workflow checks | `gpt-6-luna` | `high`: 8 contexts; `xhigh`: 14 contexts (22 total) | Thread `01a2475f-0f22-7123-bcca-6a1818745bdf`; local rollout filename above | These counts are copied from session metadata. The metadata is aggregate, so this pack does not assign a model-effort setting to a particular feature or lifecycle stage. Attach the original thread export so judges can inspect the turn-level decisions and context. |
+
+## Submission checklist
+
+- [ ] Attach/export the original Codex thread for judge access; the thread ID and model/effort mix are recorded above.
+- [x] Record this thread's exact model and reasoning-effort counts from session metadata.
+- [ ] Add real buyer/seller problem-discovery evidence and measured outcomes; the protocol above is only a plan.
+- [x] Capture the first passing GitHub Actions run: [run #36](https://github.com/HJXCODE-810/Project_Phoneify/actions/runs/47609586652), all three CI jobs passed on `v1.2` commit `83ea9d3`.
+- [ ] Perform a safe live workflow smoke check after the reviewed change reaches `main`.
+- [x] Confirm the GitHub repository is public; `main` is its default branch.
+- [ ] Review and merge the `v1.2` changes into `main`; verify the main-only production deployment afterward.
+- [ ] Verify the live URL or include a clean runnable-release guide.

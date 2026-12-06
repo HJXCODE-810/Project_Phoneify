@@ -8,6 +8,14 @@ const phoneSchema = new mongoose.Schema(
     price: { type: Number, required: true, min: 0 },
     images: [{ type: String }],
     imagePublicId: { type: String, default: '' },
+    // Optional, admin-defined details for this specific refurbished unit.
+    details: [{
+      label: { type: String, trim: true, maxlength: 60 },
+      value: { type: String, trim: true, maxlength: 300 },
+    }],
+    // Listing visibility is separate from purchasable stock. Older records
+    // without this field keep their existing visibility behavior.
+    isListed: { type: Boolean },
     isAvailable: { type: Boolean, default: true },
     idVerification: {
       idNumber: { type: String },

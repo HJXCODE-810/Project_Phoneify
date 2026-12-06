@@ -1,4 +1,5 @@
 const Phone = require('../models/Phone');
+const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const User = require('../models/User');
 const { sendEmail } = require('../services/emailService');
@@ -76,13 +77,12 @@ async function createOrder(req, res, next) {
     if (!phoneId) {
       return res.status(400).json({ message: 'phoneId is required' });
     }
+    // Accept only a canonical MongoDB ObjectId before building a database filter.
+    if (typeof phoneId !== 'string' || !/^[a-fA-F0-9]{24}$/.test(phoneId)) {
+      return res.status(400).json({ message: 'phoneId must be a valid ID' });
+    }
     if (!deliveryAddress) {
       return res.status(400).json({ message: 'deliveryAddress is required' });
-    }
-
-    const phone = await Phone.findById(phoneId);
-    if (!phone || !phone.isAvailable) {
-      return res.status(404).json({ message: 'Phone not available' });
     }
 
     const user = await User.findById(req.user.id);
@@ -90,15 +90,30 @@ async function createOrder(req, res, next) {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    const order = await Order.create({
-      customerId: req.user.id,
-      phoneId: phone._id,
-      deliveryAddress: deliveryAddress.trim(),
-      status: 'pending',
-    });
+    // Atomically reserve one listing so concurrent buyers cannot both place
+    // an order for the same physical phone.
+    const phone = await Phone.findOneAndUpdate(
+      { _id: new mongoose.Types.ObjectId(phoneId), isAvailable: true, isListed: { $ne: false } },
+      { $set: { isAvailable: false } },
+      { new: true }
+    );
+    if (!phone) {
+      return res.status(404).json({ message: 'Phone not available' });
+    }
 
-    phone.isAvailable = false;
-    await phone.save();
+    let order;
+    try {
+      order = await Order.create({
+        customerId: req.user.id,
+        phoneId: phone._id,
+        deliveryAddress: deliveryAddress.trim(),
+        status: 'pending',
+      });
+    } catch (error) {
+      // Release the reservation if order creation itself fails.
+      await Phone.updateOne({ _id: phone._id, isAvailable: false }, { $set: { isAvailable: true } }).catch(() => {});
+      throw error;
+    }
 
     // Send order confirmation email to customer
     if (user.email) {
@@ -516,7 +531,7 @@ async function acceptCounterOffer(req, res, next) {
         (needsIdUpload ? 
           `IMPORTANT: Please upload your Aadhar card to complete the payment process.\n` +
           `Visit: ${process.env.FRONTEND_URL}/dashboard?tab=id-verification\n\n` : 
-          `Your order is now being processed for payment.\n\n`) +
+        `Your payout will be processed within 3-5 days after final price approval and ID verification.\n\n`) +
         `Thank you for choosing Phoneify!`;
 
       await sendEmail(customerEmail, '🎉 Final Bill - Phoneify', emailText, finalBillHtml)

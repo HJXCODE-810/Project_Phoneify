@@ -800,7 +800,7 @@ function getFinalBillHtml(order) {
           ₹${revisedPrice.toLocaleString()}
         </p>
         <p style="color: #065f46; font-size: 12px; margin: 5px 0 0 0;">
-          Your payment will be processed within 24-48 hours
+          Your payout will be processed within 3-5 days after final price approval and ID verification. Online payout gateway coming soon; payouts are currently processed manually.
         </p>
       </div>
 
@@ -904,7 +904,7 @@ function getFinalBillHtml(order) {
           🎉 What's Next?
         </h4>
         <ul style="color: #1e3a8a; font-size: 14px; margin: 0; padding-left: 20px; line-height: 1.8;">
-          <li>Your payment will be processed within 24-48 business hours</li>
+          <li>Your payout will be processed within 3-5 days after final price approval and ID verification</li>
           <li>You'll receive a confirmation once the payment is completed</li>
           <li>Keep this bill for your records</li>
         </ul>
@@ -966,7 +966,7 @@ function getPriceApprovalApprovedHtml(order, finalPrice) {
           ₹${finalApprovedPrice.toLocaleString()}
         </p>
         <p style="color: #065f46; font-size: 12px; margin: 5px 0 0 0;">
-          Your payment will be processed within 24-48 hours
+          Your payout will be processed within 3-5 days after final price approval and ID verification. Online payout gateway coming soon; payouts are currently processed manually.
         </p>
       </div>
 
@@ -1095,7 +1095,7 @@ function getPriceApprovalApprovedHtml(order, finalPrice) {
           🎉 What's Next?
         </h4>
         <ul style="color: #1e3a8a; font-size: 14px; margin: 0; padding-left: 20px; line-height: 1.8;">
-          <li>Your payment will be processed within 24-48 business hours</li>
+          <li>Your payout will be processed within 3-5 days after final price approval and ID verification</li>
           <li>You'll receive a confirmation once the payment is completed</li>
           <li>Keep this bill for your records</li>
         </ul>
@@ -1298,9 +1298,10 @@ function getFinalBillWithIdUploadHtml(order, finalAmount, needsIdUpload = true) 
         <ol style="color: #1f2937; font-size: 14px; line-height: 1.8; margin: 0; padding-left: 20px;">
           ${needsIdUpload ? '<li>Upload your Aadhar card for verification</li>' : ''}
           <li>Our team will verify your documents (if applicable)</li>
-          <li>Payment will be processed within 24-48 hours</li>
+          <li>Your payout will be processed within 3-5 days after final price approval and ID verification</li>
           <li>Amount will be transferred to your registered account/UPI</li>
         </ol>
+        <p style="color: #1e40af; font-size: 13px; margin: 14px 0 0 0;">Online payout gateway coming soon. Until then, payouts are processed manually.</p>
       </div>
 
       <div style="margin-top: 40px; text-align: center;">
@@ -1358,7 +1359,7 @@ function getIdUploadReminderHtml(customerName, orderId) {
         <li><strong>Upload your ID</strong> using the button above</li>
         <li>Our executive will visit at your scheduled time</li>
         <li>Device verification will be completed</li>
-        <li>Payment will be processed within 24-48 hours</li>
+        <li>Your payout will be processed within 3-5 days after final price approval and ID verification</li>
       </ol>
     </div>
 

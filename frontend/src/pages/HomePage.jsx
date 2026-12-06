@@ -1,7 +1,64 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { getAvailablePhones } from '../api/phones';
+import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
+
+const POPULAR_MODEL_LIMIT = 6;
+
+function isCloudinaryImageUrl(imageUrl) {
+  if (typeof imageUrl !== 'string') return false;
+
+  try {
+    const url = new URL(imageUrl);
+    return url.protocol === 'https:'
+      && url.hostname === 'res.cloudinary.com'
+      && url.pathname.includes('/image/upload/');
+  } catch {
+    return false;
+  }
+}
 
 export default function HomePage() {
+  const [popularPhones, setPopularPhones] = useState([]);
+  const [popularPhonesLoading, setPopularPhonesLoading] = useState(true);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    async function loadPopularPhones() {
+      try {
+        const data = await getAvailablePhones();
+        const phones = Array.isArray(data.phones) ? data.phones : [];
+        const seenModels = new Set();
+        const featuredPhones = [];
+
+        for (const phone of phones) {
+          const model = typeof phone.model === 'string' ? phone.model.trim() : '';
+          const normalizedModel = model.toLowerCase();
+          const cloudinaryImage = phone.images?.find(isCloudinaryImageUrl);
+
+          if (!model || !cloudinaryImage || seenModels.has(normalizedModel)) continue;
+
+          seenModels.add(normalizedModel);
+          featuredPhones.push({ ...phone, showcaseImage: cloudinaryImage });
+          if (featuredPhones.length === POPULAR_MODEL_LIMIT) break;
+        }
+
+        if (isMounted) setPopularPhones(featuredPhones);
+      } catch (error) {
+        console.error('Failed to load popular phone images:', error);
+        if (isMounted) setPopularPhones([]);
+      } finally {
+        if (isMounted) setPopularPhonesLoading(false);
+      }
+    }
+
+    loadPopularPhones();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
   return (
     <div className="bg-white">
       {/* Hero Section */}
@@ -14,13 +71,12 @@ export default function HomePage() {
             </div>
             
             <h1 className="text-5xl md:text-6xl font-bold text-gray-900 mb-6 leading-tight">
-              Refurbished iPhones. 
-              <span className="text-emerald-500">Like New.</span>
-              <span className="text-gray-400"> Less Price.</span>
+              Buy and sell
+              <span className="text-emerald-500"> pre-owned iPhones.</span>
             </h1>
             
             <p className="text-xl text-gray-600 mb-8 leading-relaxed">
-              Premium quality iPhones at unbeatable prices. Every device is thoroughly tested, certified, and backed by our 30-day warranty.
+              Review admin-provided device condition details, get a trade-in estimate, and follow the inspection and approval steps.
             </p>
             
             <div className="flex flex-col sm:flex-row space-y-4 sm:space-y-0 sm:space-x-4 mb-8">
@@ -49,19 +105,19 @@ export default function HomePage() {
                 <svg className="w-5 h-5 text-emerald-500 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                 </svg>
-                Free Shipping
+                Phone condition details
               </div>
               <div className="flex items-center text-gray-600">
                 <svg className="w-5 h-5 text-emerald-500 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                 </svg>
-                30-Day Returns
+                Stock status shown
               </div>
               <div className="flex items-center text-gray-600">
                 <svg className="w-5 h-5 text-emerald-500 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                 </svg>
-                1-Year Warranty
+                Admin-managed listings
               </div>
             </div>
           </div>
@@ -82,8 +138,8 @@ export default function HomePage() {
                   </svg>
                 </div>
                 <div>
-                  <p className="text-gray-900 font-semibold">Certified Quality</p>
-                  <p className="text-gray-500 text-sm">50-Point Inspection</p>
+                  <p className="text-gray-900 font-semibold">Listing details</p>
+                  <p className="text-gray-500 text-sm">Provided by the admin</p>
                 </div>
               </div>
             </div>
@@ -96,27 +152,39 @@ export default function HomePage() {
         <div className="container mx-auto px-6">
           <div className="text-center mb-8">
             <h3 className="text-3xl font-bold text-gray-900">Our Popular Models</h3>
-            <p className="text-gray-600 mt-2">Hand-picked refurbished iPhones — quality checked and ready.</p>
+            <p className="text-gray-600 mt-2">Browse catalog models with the details provided for each phone.</p>
           </div>
 
-          <div className="marquee mt-8">
-            <div className="marquee-track">
-              <div className="marquee-item"><img src="/iphones/iphone-15.avif" alt="iPhone 15" /></div>
-              <div className="marquee-item"><img src="/iphones/iphone-14-pro.avif" alt="iPhone 14 Pro" /></div>
-              <div className="marquee-item"><img src="/iphones/iphone-13-pro.avif" alt="iPhone 13 Pro" /></div>
-              <div className="marquee-item"><img src="/iphones/iphone-12.avif" alt="iPhone 12" /></div>
-              <div className="marquee-item"><img src="/iphones/iphone-x.avif" alt="iPhone X" /></div>
-              <div className="marquee-item"><img src="/iphones/iphone-11.avif" alt="iPhone 11" /></div>
+          {popularPhonesLoading ? (
+            <p className="mt-8 text-center text-gray-500">Loading featured phones...</p>
+          ) : popularPhones.length > 0 ? (
+            <div className="marquee mt-8">
+              <div className="marquee-track">
+                {popularPhones.map((phone) => (
+                  <div className="marquee-item" key={phone._id || phone.model}>
+                    <img
+                      src={getOptimizedCloudinaryUrl(phone.showcaseImage, 360)}
+                      alt={phone.model}
+                      loading="lazy"
+                    />
+                  </div>
+                ))}
 
-              {/* duplicate for smooth continuous scroll */}
-              <div className="marquee-item"><img src="/iphones/iphone-15.avif" alt="iPhone 15" /></div>
-              <div className="marquee-item"><img src="/iphones/iphone-14-pro.avif" alt="iPhone 14 Pro" /></div>
-              <div className="marquee-item"><img src="/iphones/iphone-13-pro.avif" alt="iPhone 13 Pro" /></div>
-              <div className="marquee-item"><img src="/iphones/iphone-12.avif" alt="iPhone 12" /></div>
-              <div className="marquee-item"><img src="/iphones/iphone-x.avif" alt="iPhone X" /></div>
-              <div className="marquee-item"><img src="/iphones/iphone-11.avif" alt="iPhone 11" /></div>
+                {/* Duplicate the Cloudinary-backed items for a continuous marquee. */}
+                {popularPhones.map((phone, index) => (
+                  <div className="marquee-item" key={`${phone._id || phone.model}-duplicate-${index}`} aria-hidden="true">
+                    <img
+                      src={getOptimizedCloudinaryUrl(phone.showcaseImage, 360)}
+                      alt=""
+                      loading="lazy"
+                    />
+                  </div>
+                ))}
             </div>
           </div>
+          ) : (
+            <p className="mt-8 text-center text-gray-500">Cloudinary phone images will appear here when catalog listings are available.</p>
+          )}
         </div>
       </section>
 
@@ -134,7 +202,7 @@ export default function HomePage() {
             </div>
             <h3 className="text-xl font-bold text-gray-900 mb-3">Choose Your iPhone</h3>
             <p className="text-gray-600">
-              Browse our selection of certified refurbished iPhones and find the perfect match for you.
+              Browse pre-owned iPhones and review the details provided for each listing.
             </p>
           </div>
           
@@ -144,7 +212,7 @@ export default function HomePage() {
             </div>
             <h3 className="text-xl font-bold text-gray-900 mb-3">Sell Your Old Phone</h3>
             <p className="text-gray-600">
-              Get instant cash for your old device. We'll pick it up for free and pay you on the spot.
+              Share the device condition, review the estimate, and schedule an inspection with an executive.
             </p>
           </div>
           
@@ -154,7 +222,7 @@ export default function HomePage() {
             </div>
             <h3 className="text-xl font-bold text-gray-900 mb-3">Enjoy Your iPhone</h3>
             <p className="text-gray-600">
-              Receive your certified refurbished iPhone with free delivery and our 30-day warranty.
+              Place your order and track its delivery status from your dashboard.
             </p>
           </div>
         </div>
@@ -165,7 +233,7 @@ export default function HomePage() {
         <div className="container mx-auto px-6 text-center">
           <h2 className="text-4xl font-bold text-white mb-6">Ready to Get Started?</h2>
           <p className="text-xl text-white/90 mb-8 max-w-2xl mx-auto">
-            Join thousands of happy customers who have upgraded to premium refurbished iPhones.
+              Review current listings and the information available for each pre-owned iPhone.
           </p>
           <div className="flex flex-col sm:flex-row justify-center space-y-4 sm:space-y-0 sm:space-x-4">
             <Link 

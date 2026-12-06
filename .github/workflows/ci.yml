@@ -13,6 +13,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  backend-workflow-tests:
+    name: Backend marketplace workflow tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install root dependencies and generate Prisma client
+        run: npm ci
+        env:
+          DATABASE_URL: postgresql://phoneify:phoneify@127.0.0.1:5432/phoneify_test
+      - name: Run backend workflow tests
+        run: npm test
+
   frontend-build:
     name: Frontend production build
     runs-on: ubuntu-latest

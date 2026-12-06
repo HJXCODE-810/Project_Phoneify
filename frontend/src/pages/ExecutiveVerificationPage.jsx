@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import Button from '../components/Button';
 import DelayedLoadingSpinner from '../components/DelayedLoadingSpinner';
 import NotesCard from '../components/NotesCard';
-import { getVerificationOrders, submitVerification, updateAfterVisitPrice } from '../api/executive';
+import { getExecutiveTasks, updateTaskStatus, getVerificationOrders, submitVerification, updateAfterVisitPrice } from '../api/executive';
 import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
 
 const buildPickupSlotCopy = (slot) => {
@@ -26,6 +26,10 @@ const ExecutiveVerificationPage = () => {
   const navigate = useNavigate();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [tasks, setTasks] = useState([]);
+  const [tasksLoading, setTasksLoading] = useState(true);
+  const [updatingTaskId, setUpdatingTaskId] = useState(null);
+  const [taskError, setTaskError] = useState('');
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [verificationForm, setVerificationForm] = useState({
     imeiNumber: '',
@@ -64,7 +68,33 @@ const ExecutiveVerificationPage = () => {
 
   useEffect(() => {
     loadOrders();
+    loadTasks();
   }, []);
+
+  const loadTasks = async () => {
+    try {
+      setTaskError('');
+      const data = await getExecutiveTasks();
+      setTasks(data.tasks || []);
+    } catch (err) {
+      setTaskError(err.response?.data?.message || 'Failed to load pickup and delivery tasks');
+    } finally {
+      setTasksLoading(false);
+    }
+  };
+
+  const handleTaskStatus = async (task, status) => {
+    setUpdatingTaskId(task._id);
+    setTaskError('');
+    try {
+      await updateTaskStatus({ taskId: task._id, status });
+      await Promise.all([loadTasks(), loadOrders()]);
+    } catch (err) {
+      setTaskError(err.response?.data?.message || 'Failed to update task');
+    } finally {
+      setUpdatingTaskId(null);
+    }
+  };
 
   const loadOrders = async () => {
     try {
@@ -275,9 +305,60 @@ const ExecutiveVerificationPage = () => {
     <div className="min-h-screen bg-gray-50 py-8 px-4">
       <div className="max-w-7xl mx-auto">
         <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">Device Verification</h1>
-          <p className="text-gray-600 mt-2">Verify devices at customer doorstep</p>
+          <h1 className="text-3xl font-bold text-gray-900">Executive Worklist</h1>
+          <p className="text-gray-600 mt-2">Manage assigned pickups and deliveries, then verify trade-in devices.</p>
         </div>
+
+        <section className="bg-white rounded-2xl shadow-lg border border-gray-200 p-6 mb-8">
+          <div className="flex items-center justify-between mb-5">
+            <div>
+              <h2 className="text-xl font-bold text-gray-900">Pickup and Delivery Tasks</h2>
+              <p className="text-sm text-gray-600 mt-1">Only tasks assigned to your account appear here.</p>
+            </div>
+            <button onClick={loadTasks} disabled={tasksLoading} className="text-sm font-semibold text-emerald-700 hover:text-emerald-800 disabled:opacity-50">
+              Refresh
+            </button>
+          </div>
+          {taskError && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{taskError}</div>}
+          {tasksLoading ? (
+            <p className="text-sm text-gray-600">Loading tasks…</p>
+          ) : tasks.length === 0 ? (
+            <p className="rounded-xl bg-gray-50 p-5 text-sm text-gray-600">No pickup or delivery tasks are assigned to you.</p>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {tasks.map((task) => {
+                const order = task.orderId;
+                const tradeIn = Boolean(order?.isTradeIn);
+                const address = tradeIn ? order?.tradeInDetails?.pickupAddress : order?.deliveryAddress;
+                const device = tradeIn
+                  ? order?.tradeInDetails?.model || order?.tradeInDetails?.deviceId?.displayName
+                  : order?.phoneId?.model;
+                const closed = ['completed', 'cancelled'].includes(task.status);
+                return (
+                  <article key={task._id} className="rounded-xl border border-gray-200 p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-semibold text-gray-900">{task.taskType === 'pickup' ? 'Pickup' : 'Delivery'} · {device || 'Device'}</p>
+                        <p className="mt-1 text-sm text-gray-600">Order #{order?._id?.slice(-8).toUpperCase() || 'Unavailable'}</p>
+                      </div>
+                      <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold capitalize text-gray-700">{task.status.replace('-', ' ')}</span>
+                    </div>
+                    {order && <p className="mt-3 text-sm text-gray-700">Customer: {order.customerId?.name || order.tradeInDetails?.customerName || 'Customer'}{order.customerId?.phoneNumber ? ` · ${order.customerId.phoneNumber}` : ''}</p>}
+                    {address && <p className="mt-2 text-sm text-gray-700">Address: {address}</p>}
+                    {order?.tradeInDetails?.pickupSlot?.date && <p className="mt-2 text-sm text-gray-600">Pickup: {new Date(order.tradeInDetails.pickupSlot.date).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</p>}
+                    {!order && <p className="mt-3 text-sm text-red-700">The linked order is unavailable. Contact an admin before proceeding.</p>}
+                    {order && !closed && (
+                      <div className="mt-4 flex gap-2">
+                        {task.status === 'pending' && <button onClick={() => handleTaskStatus(task, 'in-progress')} disabled={updatingTaskId === task._id} className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">Start task</button>}
+                        <button onClick={() => handleTaskStatus(task, 'completed')} disabled={updatingTaskId === task._id} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">{updatingTaskId === task._id ? 'Saving…' : 'Mark complete'}</button>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
 
         {error && (
           <div className="mb-6 bg-red-50 border border-red-200 rounded-xl p-4 text-red-700">

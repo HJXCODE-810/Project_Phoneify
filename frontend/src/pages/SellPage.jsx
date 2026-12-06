@@ -163,7 +163,7 @@ const SellPage = () => {
         customerName: user?.name || 'Customer',
         pickupAddress: form.pickupAddress,
         contactEmail: useAlternateEmail ? alternateEmail : (user?.email || ''),
-        payoutMethod: 'Instant UPI',
+        payoutMethod: 'UPI (manual payout)',
         preferredSlot: selectedSlot?.dayName || 'Flexible window',
         pickupDate: selectedDate,
         notes: form.notes,
