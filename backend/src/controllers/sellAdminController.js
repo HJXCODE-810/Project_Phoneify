@@ -158,18 +158,22 @@ async function getAllSellDevices(req, res, next) {
 async function addSellDevice(req, res, next) {
   try {
     const { model, displayName, slug, tagline, highlightStats, variants, sortOrder, coverImage } = req.body;
+    if (typeof model !== 'string' || !model.trim()) {
+      return res.status(400).json({ message: 'model must be a non-empty string' });
+    }
+    const normalizedModel = model.trim();
 
     // Check if device with this model already exists
-    const existingDevice = await SellDevice.findOne({ model });
+    const existingDevice = await SellDevice.findOne({ model: { $eq: normalizedModel } });
     if (existingDevice) {
       return res.status(400).json({ message: 'Device with this model already exists' });
     }
 
     // Create new device
     const device = new SellDevice({
-      model: model.trim(),
-      displayName: displayName?.trim() || model.trim(),
-      slug: slug?.trim() || model.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''),
+      model: normalizedModel,
+      displayName: displayName?.trim() || normalizedModel,
+      slug: slug?.trim() || normalizedModel.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''),
       tagline: tagline?.trim(),
       highlightStats: highlightStats || [],
       variants: variants || [],
