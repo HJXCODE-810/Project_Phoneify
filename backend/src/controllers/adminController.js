@@ -4,6 +4,13 @@ const Order = require('../models/Order');
 const Task = require('../models/Task');
 const SellDevice = require('../models/SellDevice');
 const { releasePurchaseReservation } = require('../services/inventoryService');
+const {
+  ADMIN_EDITABLE_TRADE_IN_STATUSES,
+  hasPendingCancellationRequest,
+  isCancelledStatus,
+  isTerminalOrderStatus,
+  VALID_ORDER_STATUSES,
+} = require('../services/orderStatusPolicy');
 const { sendEmail } = require('../services/emailService');
 const { getExecutiveAssignmentHtml, getExecutiveTaskHtml, getExecutiveOnboardingHtml, getFinalBillWithIdUploadHtml, getPriceApprovalApprovedHtml, getPriceApprovalDeclinedHtml } = require('../services/emailTemplates');
 const {
@@ -21,10 +28,6 @@ const sanitizeRupee = (value, min = 0) => {
   const rounded = Math.round(numericValue);
   return Math.max(rounded, min);
 };
-
-// Helper: statuses considered final/cancelled; admins must not override these
-const CANCELLED_STATUSES = ['cancelled', 'cancelled-by-customer'];
-const isCancelledStatus = (status) => CANCELLED_STATUSES.includes(status);
 
 async function getAdminSettings(req, res, next) {
   try {
@@ -260,15 +263,25 @@ async function updateOrderStatus(req, res, next) {
       return res.status(404).json({ message: 'Order not found' });
     }
 
-    // Prevent admin from changing any cancelled order
-    if (isCancelledStatus(order.status) && !isCancelledStatus(status)) {
-      return res.status(400).json({ message: 'Cancelled orders cannot be moved to another status' });
+    if (isTerminalOrderStatus(order)) {
+      return res.status(409).json({ message: 'Completed, delivered, and cancelled orders are locked' });
+    }
+    if (hasPendingCancellationRequest(order)) {
+      return res.status(409).json({ message: 'Review the pending cancellation request before changing this order' });
+    }
+    if (!VALID_ORDER_STATUSES.includes(status)) {
+      return res.status(400).json({ message: 'Invalid order status' });
+    }
+    if (order.isTradeIn && !ADMIN_EDITABLE_TRADE_IN_STATUSES.includes(status)) {
+      return res.status(400).json({ message: 'Trade-in completion and cancellation must use their dedicated workflow actions' });
+    }
+    if (status === 'cancelled-by-customer') {
+      return res.status(400).json({ message: 'Customer cancellations must use the customer cancellation workflow' });
     }
 
-    const wasCancelled = isCancelledStatus(order.status);
     order.status = status;
     await order.save();
-    if (!wasCancelled && isCancelledStatus(status)) await releasePurchaseReservation(order);
+    if (status === 'cancelled') await releasePurchaseReservation(order);
 
     return res.json({ order });
   } catch (err) {
@@ -400,9 +413,11 @@ async function assignTask(req, res, next) {
       return res.status(404).json({ message: 'Order not found' });
     }
 
-    // Prevent admin from assigning/overriding status if order already cancelled
-    if (isCancelledStatus(order.status)) {
-      return res.status(400).json({ message: 'Cannot assign executive: order is cancelled' });
+    if (isTerminalOrderStatus(order)) {
+      return res.status(409).json({ message: 'Cannot assign an executive to a completed, delivered, or cancelled order' });
+    }
+    if (hasPendingCancellationRequest(order)) {
+      return res.status(409).json({ message: 'Review the pending cancellation request before assigning an executive' });
     }
 
     const exec = await User.findById(executiveId);
@@ -664,6 +679,13 @@ async function respondToNegotiation(req, res, next) {
       return res.status(404).json({ message: 'Order not found' });
     }
 
+    if (isTerminalOrderStatus(order)) {
+      return res.status(409).json({ message: 'This order is already closed' });
+    }
+    if (hasPendingCancellationRequest(order)) {
+      return res.status(409).json({ message: 'Resolve the pending cancellation request before updating the negotiation' });
+    }
+
     if (!order.tradeInDetails.negotiation || !order.tradeInDetails.negotiation.isActive) {
       return res.status(400).json({ message: 'No active negotiation for this order' });
     }
@@ -816,6 +838,13 @@ async function acceptCounterOffer(req, res, next) {
       return res.status(404).json({ message: 'Order not found' });
     }
 
+    if (isTerminalOrderStatus(order)) {
+      return res.status(409).json({ message: 'This order is already closed' });
+    }
+    if (hasPendingCancellationRequest(order)) {
+      return res.status(409).json({ message: 'Resolve the pending cancellation request before accepting the offer' });
+    }
+
     const negotiation = order.tradeInDetails.negotiation;
     
     if (!negotiation || !negotiation.isActive) {
@@ -833,9 +862,6 @@ async function acceptCounterOffer(req, res, next) {
     }
 
     // Accept admin's counter offer
-    if (isCancelledStatus(order.status)) {
-      return res.status(400).json({ message: 'Cannot accept counter offer: order is cancelled' });
-    }
     latestOffer.response = 'accepted';
     latestOffer.respondedAt = new Date();
     negotiation.status = 'agreed';
@@ -900,9 +926,11 @@ async function sendAfterVerificationPrice(req, res, next) {
       return res.status(400).json({ message: 'No verification data found' });
     }
 
-    // Do not allow admin action if order already cancelled
-    if (isCancelledStatus(order.status)) {
-      return res.status(400).json({ message: 'Cannot update order: order is cancelled' });
+    if (isTerminalOrderStatus(order)) {
+      return res.status(409).json({ message: 'Cannot update a closed order' });
+    }
+    if (hasPendingCancellationRequest(order)) {
+      return res.status(409).json({ message: 'Resolve the pending cancellation request before updating the price' });
     }
 
     const priceToSend = sanitizeRupee(finalPrice, 500);
@@ -950,9 +978,11 @@ async function approveFinalPrice(req, res, next) {
       return res.status(400).json({ message: 'Order does not have price approval pending' });
     }
 
-    // Prevent admin from approving/declining if order already cancelled
-    if (isCancelledStatus(order.status)) {
-      return res.status(400).json({ message: 'Cannot change price approval: order is cancelled' });
+    if (isTerminalOrderStatus(order)) {
+      return res.status(409).json({ message: 'Cannot change price approval on a closed order' });
+    }
+    if (hasPendingCancellationRequest(order)) {
+      return res.status(409).json({ message: 'Resolve the pending cancellation request before approving the final price' });
     }
 
     // Initialize priceApproval if needed
@@ -1086,6 +1116,10 @@ async function approveCancellationRequest(req, res, next) {
 
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
+    }
+
+    if (isTerminalOrderStatus(order)) {
+      return res.status(409).json({ message: 'A completed, delivered, or cancelled order cannot be cancelled again' });
     }
 
     if (order.tradeInDetails.cancellationRequest?.status !== 'requested') {

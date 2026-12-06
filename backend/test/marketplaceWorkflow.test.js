@@ -116,6 +116,10 @@ test('guest phone catalog includes listed out-of-stock devices and optional deta
   assert.equal(response.body.phones.length, 2);
   assert.equal(response.body.phones[0].isAvailable, false);
   assert.deepEqual(response.body.phones[0].details, [{ label: 'Battery health', value: '86%' }]);
+  assert.equal(response.body.products.length, 2);
+  const iphone14 = response.body.products.find((product) => product.model === 'iPhone 14');
+  assert.equal(iphone14.variants[0].storageLabel, '128 GB');
+  assert.equal(iphone14.variants[0].availableUnits, 0);
 });
 
 test('anonymous users can browse, while order creation and ID status stay customer-authenticated', async () => {
@@ -226,9 +230,13 @@ test('order creation rejects malformed phone IDs before querying MongoDB', async
 
 test('admin listing accepts optional custom details, accepts none, and rejects incomplete entries', async () => {
   const createdPhones = [];
-  stub(Phone, 'create', async (phone) => {
-    createdPhones.push(phone);
-    return { _id: `phone-${createdPhones.length}`, ...phone };
+  stub(Phone, 'create', async (phoneOrPhones) => {
+    const records = Array.isArray(phoneOrPhones) ? phoneOrPhones : [phoneOrPhones];
+    const created = records.map((phone) => {
+      createdPhones.push(phone);
+      return { _id: `phone-${createdPhones.length}`, ...phone };
+    });
+    return Array.isArray(phoneOrPhones) ? created : created[0];
   });
 
   const baseRequest = {
@@ -253,6 +261,38 @@ test('admin listing accepts optional custom details, accepts none, and rejects i
   assert.deepEqual(withoutDetails.body.phone.details, []);
   assert.equal(incompleteDetails.statusCode, 400);
   assert.equal(createdPhones.length, 2);
+});
+
+test('admin batch stock creates one reservable unit per requested quantity with canonical storage', async () => {
+  const createdPhones = [];
+  stub(Phone, 'create', async (records) => records.map((phone, index) => {
+    createdPhones.push(phone);
+    return { _id: `batch-phone-${index + 1}`, ...phone };
+  }));
+
+  const response = await invokeController(phoneAdminController.addPhone, {
+    headers: { 'content-type': 'application/json' },
+    body: { model: 'iPhone 17', storage: '1024GB', condition: 'New', price: '78000', quantity: '3' },
+  });
+
+  assert.equal(response.statusCode, 201);
+  assert.equal(response.body.addedCount, 3);
+  assert.equal(response.body.phones.length, 3);
+  assert.ok(response.body.phones.every((phone) => phone.storage === '1 TB'));
+  assert.ok(response.body.phones.every((phone) => phone.isAvailable && phone.isListed));
+});
+
+test('admin batch stock rejects fractional, zero, and excessive quantities', async () => {
+  let createCount = 0;
+  stub(Phone, 'create', async () => { createCount += 1; return []; });
+  const invoke = (quantity) => invokeController(phoneAdminController.addPhone, {
+    headers: { 'content-type': 'application/json' },
+    body: { model: 'iPhone 17', storage: '512 GB', condition: 'Good', price: '50000', quantity: String(quantity) },
+  });
+
+  const responses = await Promise.all([invoke(1.5), invoke(0), invoke(501)]);
+  assert.ok(responses.every((response) => response.statusCode === 400));
+  assert.equal(createCount, 0);
 });
 
 test('sell quote and negotiation preserve the negotiated amount and indicate pending ID verification', async () => {

@@ -1,6 +1,8 @@
 const multer = require('multer');
 const path = require('path');
 const Phone = require('../models/Phone');
+const { normalizeStorageLabel } = require('../services/phoneStorage');
+const { buildBuyCatalog } = require('../services/buyCatalogService');
 const {
   uploadImage: uploadToCloudinary,
   deleteImage: deleteCloudinaryImage,
@@ -44,6 +46,12 @@ function receiveImage(req, res, next, callback) {
   });
 }
 
+async function deleteCloudinaryAssetIfUnused(publicId) {
+  if (!publicId) return;
+  const anotherPhoneUsesImage = await Phone.exists({ imagePublicId: publicId });
+  if (!anotherPhoneUsesImage) await deleteCloudinaryImage(publicId);
+}
+
 async function listPhones(req, res, next) {
   try {
     const phones = await Phone.find()
@@ -66,7 +74,7 @@ async function listPhones(req, res, next) {
       }));
     }
 
-    return res.json({ phones });
+    return res.json({ phones, products: buildBuyCatalog(phones, { includeHidden: true }) });
   } catch (error) {
     return next(error);
   }
@@ -102,11 +110,15 @@ function normalizeDetails(value) {
 function addPhone(req, res, next) {
   return receiveImage(req, res, next, async () => {
     const model = String(req.body.model || '').trim();
-    const storage = String(req.body.storage || '').trim();
+    const storage = normalizeStorageLabel(req.body.storage);
     const condition = String(req.body.condition || '').trim();
     const price = Number(req.body.price);
+    const quantity = Number(req.body.quantity ?? 1);
     if (!model || !storage || !condition || req.body.price === undefined || !Number.isFinite(price) || price < 0) {
-      return res.status(400).json({ message: 'model, storage, condition, and a valid non-negative price are required' });
+      return res.status(400).json({ message: 'model, valid storage, condition, and a valid non-negative price are required' });
+    }
+    if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 500) {
+      return res.status(400).json({ message: 'quantity must be a whole number between 1 and 500' });
     }
     const normalizedDetails = normalizeDetails(req.body.details);
     if (normalizedDetails.error) return res.status(400).json({ message: normalizedDetails.error });
@@ -114,7 +126,7 @@ function addPhone(req, res, next) {
     let cloudinaryAsset;
     try {
       if (req.file) cloudinaryAsset = await uploadToCloudinary(req.file, 'phoneify/buy-catalog');
-      const phone = await Phone.create({
+      const phoneRecords = Array.from({ length: quantity }, () => ({
         model,
         storage,
         condition,
@@ -124,10 +136,11 @@ function addPhone(req, res, next) {
         imagePublicId: cloudinaryAsset?.publicId || '',
         isListed: true,
         isAvailable: true,
-      });
-      return res.status(201).json({ phone });
+      }));
+      const phones = await Phone.create(phoneRecords);
+      return res.status(201).json({ phone: phones[0], phones, addedCount: phones.length });
     } catch (error) {
-      if (cloudinaryAsset?.publicId) await deleteCloudinaryImage(cloudinaryAsset.publicId).catch(() => {});
+      if (cloudinaryAsset?.publicId) await deleteCloudinaryAssetIfUnused(cloudinaryAsset.publicId).catch(() => {});
       throw error;
     }
   });
@@ -143,7 +156,13 @@ async function updatePhone(req, res, next) {
       if (req.body[field] !== undefined) {
         const value = String(req.body[field]).trim();
         if (!value) return res.status(400).json({ message: `${field} cannot be empty` });
-        phone[field] = value;
+        if (field === 'storage') {
+          const normalizedStorage = normalizeStorageLabel(value);
+          if (!normalizedStorage) return res.status(400).json({ message: 'storage must be a positive whole number followed by GB or TB' });
+          phone.storage = normalizedStorage;
+        } else {
+          phone[field] = value;
+        }
       }
     }
     if (req.body.price !== undefined) {
@@ -190,7 +209,7 @@ function uploadPhoneImage(req, res, next) {
     }
 
     if (previousPublicId && previousPublicId !== cloudinaryAsset.publicId) {
-      await deleteCloudinaryImage(previousPublicId).catch((error) => {
+      await deleteCloudinaryAssetIfUnused(previousPublicId).catch((error) => {
         console.error('Failed to clean up replaced buy-catalog image:', error.message);
       });
     }
@@ -203,7 +222,7 @@ async function deletePhone(req, res, next) {
     const phone = await Phone.findByIdAndDelete(req.params.phoneId);
     if (!phone) return res.status(404).json({ message: 'Phone not found' });
     if (phone.imagePublicId) {
-      await deleteCloudinaryImage(phone.imagePublicId).catch((error) => {
+      await deleteCloudinaryAssetIfUnused(phone.imagePublicId).catch((error) => {
         console.error('Failed to clean up deleted buy-catalog image:', error.message);
       });
     }

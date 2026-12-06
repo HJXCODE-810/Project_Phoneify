@@ -1,4 +1,5 @@
 const Phone = require('../models/Phone');
+const { buildBuyCatalog } = require('../services/buyCatalogService');
 
 async function listPhones(req, res, next) {
   try {
@@ -12,7 +13,7 @@ async function listPhones(req, res, next) {
     })
       .select('model storage condition price images details isListed isAvailable createdAt updatedAt')
       .sort({ createdAt: -1 });
-    return res.json({ phones });
+    return res.json({ phones, products: buildBuyCatalog(phones) });
   } catch (err) {
     return next(err);
   }
