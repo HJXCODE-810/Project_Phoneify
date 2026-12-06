@@ -16,6 +16,9 @@ const userSchema = new mongoose.Schema(
     emailNotifications: {
       dailySummary: { type: Boolean, default: false },
       lastSummaryDate: { type: Date },
+      summaryLockToken: { type: String },
+      lastSummaryJobId: { type: String },
+      summaryLockedUntil: { type: Date },
     },
     idVerification: {
       isUploaded: { type: Boolean, default: false },

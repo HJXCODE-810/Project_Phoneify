@@ -19,6 +19,7 @@ const {
   getDailySummaryEmailPayloadsToSend,
   markDailySummarySent,
 } = require('../services/dailySummaryService');
+const { getDailySummaryDayKey } = require('../services/dailySummaryCronService');
 
 // Centralized guard to keep prices as whole rupees (prevents ₹1 loss reported in negotiation flow)
 const sanitizeRupee = (value, min = 0) => {
@@ -127,56 +128,34 @@ async function triggerDailySummaries(req, res, next) {
       return res.status(401).json({ message: 'Unauthorized - Invalid BACKEND_CRON_SECRET' });
     }
 
-    const jobId = require('crypto').randomUUID();
-    console.log('✅ Daily summary trigger received; computing payloads and enqueueing job at:', new Date().toISOString(), `jobId=${jobId}`);
-
+    const crypto = require('node:crypto');
     const Job = require('../models/Job');
     const force = req.query?.force === '1' || req.query?.force === 'true' || req.body?.force === true;
-
-    // Compute payloads immediately so callers (Vercel) can send emails themselves.
-    // This may take some time depending on number of admins, but is typically fast.
-    const payloads = await getDailySummaryEmailPayloadsToSend({ force });
-
-    // Enqueue job that records the payloads; worker may still process persistence/mark-sent.
-    await Job.create({
-      jobId,
-      type: 'daily-summary',
-      payload: { force },
-      // Store payloads so frontend or worker can inspect and act upon them
-      result: { payloadsCount: Array.isArray(payloads) ? payloads.length : 0 },
-      // Keep full payloads in a separate field to avoid bloating indexes
-      payloads: Array.isArray(payloads) ? payloads : [],
-      status: 'pending',
-    });
-
-    // Attempt to start the worker in background on this host so jobs are processed
-    // immediately when possible. This uses a detached child process so the
-    // HTTP response can return without waiting for the worker to finish.
-    try {
-      const { spawn } = require('child_process');
-      const nodeExe = process.execPath;
-      const scriptPath = 'backend/scripts/processJobs.js';
-      const child = spawn(nodeExe, [scriptPath], {
-        detached: true,
-        stdio: 'ignore',
-        env: process.env,
-      });
-      // Allow parent to exit without waiting for child
-      child.unref();
-      console.log('🔁 Spawned background worker to process jobs', { pid: child.pid, script: scriptPath });
-    } catch (spawnErr) {
-      console.error('⚠️ Failed to spawn background worker:', spawnErr);
+    const requestId = req.headers['x-summary-request-id'];
+    if (requestId !== undefined && (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/i.test(requestId))) {
+      return res.status(400).json({ message: 'Invalid summary request ID' });
     }
+    const dayKey = getDailySummaryDayKey();
+    const jobId = force ? `daily-summary-force:${requestId || crypto.randomUUID()}` : `daily-summary:${dayKey}`;
+    // The unique jobId makes repeated cron handoffs safe. Build emails in the
+    // worker, after acknowledgement, so Render cold starts have a small request.
+    let job;
+    try {
+      job = await Job.findOneAndUpdate({ jobId: { $eq: jobId } }, { $setOnInsert: {
+        jobId, type: 'daily-summary', payload: { force }, status: 'pending',
+      } }, { new: true, upsert: true, setDefaultsOnInsert: true });
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      job = await Job.findOne({ jobId: { $eq: jobId } });
+      if (!job) throw error;
+    }
+    // Also works on a web-only Render deployment. start() is idempotent and
+    // database claims coordinate this worker with a separately deployed worker.
+    const worker = require('../../scripts/processJobs');
+    worker.start().catch(() => console.error('Daily summary worker could not start'));
+    console.log('Daily summary job accepted', { status: job.status });
+    return res.status(202).json({ success: true, message: 'Daily summary job accepted', jobId, status: job.status });
 
-    req.isCronTrusted = true;
-
-    return res.status(202).json({
-      success: true,
-      message: 'Daily summaries job enqueued',
-      jobId,
-      timestamp: new Date().toISOString(),
-      payloads,
-    });
   } catch (err) {
     console.error('❌ Error triggering daily summaries');
     return res.status(500).json({ success: false, message: 'Failed to trigger daily summaries' });
