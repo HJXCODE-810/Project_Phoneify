@@ -19,14 +19,17 @@ function createTransporter() {
   return nodemailer.createTransport({
     host: SMTP_HOST || 'smtp.gmail.com',
     port: Number(SMTP_PORT) || 587,
-    secure: false,
+    secure: Number(SMTP_PORT) === 465,
+    requireTLS: Number(SMTP_PORT) !== 465,
+    disableFileAccess: true,
+    disableUrlAccess: true,
     auth: {
       user: SMTP_USER,
       pass: SMTP_PASS,
     },
     tls: {
-      ciphers: 'SSLv3',
-      rejectUnauthorized: false
+      minVersion: 'TLSv1.2',
+      rejectUnauthorized: true
     }
   });
 }

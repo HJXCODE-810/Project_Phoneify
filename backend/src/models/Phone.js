@@ -8,6 +8,8 @@ const phoneSchema = new mongoose.Schema(
     price: { type: Number, required: true, min: 0 },
     images: [{ type: String }],
     imagePublicId: { type: String, default: '' },
+    stockRequestHash: { type: String },
+    inventoryRemoved: { type: Boolean, default: false },
     // Optional, admin-defined details for this specific refurbished unit.
     details: [{
       label: { type: String, trim: true, maxlength: 60 },

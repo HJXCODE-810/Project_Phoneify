@@ -9,6 +9,7 @@ import useIdleTimeout from './hooks/useIdleTimeout';
 import { getUser, isTokenExpired, logout } from './api/client';
 import api from './api/client';
 import useVersionChecker from './hooks/useVersionChecker';
+import InformationPage from './pages/InformationPage';
 
 // Lazy load pages for better performance and loading states
 const HomePage = lazy(() => import('./pages/HomePage'));
@@ -60,6 +61,12 @@ function App() {
               element={user?.role === 'admin' ? <Navigate to="/admin" replace /> : <HomePage />}
             />
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/about" element={<InformationPage page="about" />} />
+            <Route path="/privacy" element={<InformationPage page="privacy" />} />
+            <Route path="/terms" element={<InformationPage page="terms" />} />
+            <Route path="/cookies" element={<InformationPage page="cookies" />} />
+            <Route path="/track" element={<Navigate to={user?.role === 'admin' ? '/admin' : user?.role === 'executive' ? '/executive/dashboard' : user ? '/dashboard' : '/login'} replace />} />
+            <Route path="*" element={<section className="p-12 text-center"><h1 className="text-2xl font-bold">Page not found</h1><a href="/" className="text-emerald-700">Return to Phoneify</a></section>} />
             
             {/* Customer Routes */}
             <Route 

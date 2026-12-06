@@ -34,13 +34,14 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
+    const safeToRetry = originalRequest && ['get', 'head', 'options'].includes(originalRequest.method?.toLowerCase());
     
     // Handle timeout errors (Render cold start)
     if (error.code === 'ECONNABORTED' || error.message.includes('timeout')) {
       console.warn('⏱️ Request timeout - Server may be waking up (Render cold start)');
       
       // Retry once with extended timeout
-      if (!originalRequest._retry) {
+      if (safeToRetry && !originalRequest._retry) {
         originalRequest._retry = true;
         originalRequest.timeout = 90000; // Extend to 90 seconds
         console.log('🔄 Retrying request with extended timeout...');
@@ -49,7 +50,7 @@ api.interceptors.response.use(
     }
     
     // Handle network errors
-    if (error.message === 'Network Error' && !originalRequest._retry) {
+    if (error.message === 'Network Error' && safeToRetry && !originalRequest._retry) {
       originalRequest._retry = true;
       console.warn('🔄 Network error - Retrying request...');
       await new Promise(resolve => setTimeout(resolve, 2000)); // Wait 2 seconds
