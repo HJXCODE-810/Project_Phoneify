@@ -1,6 +1,10 @@
 const multer = require('multer');
 const path = require('path');
+const crypto = require('node:crypto');
+const mongoose = require('mongoose');
 const Phone = require('../models/Phone');
+const Order = require('../models/Order');
+const { createRestockBatch } = require('../services/restockService');
 const { normalizeStorageLabel } = require('../services/phoneStorage');
 const { buildBuyCatalog } = require('../services/buyCatalogService');
 const {
@@ -54,7 +58,7 @@ async function deleteCloudinaryAssetIfUnused(publicId) {
 
 async function listPhones(req, res, next) {
   try {
-    const phones = await Phone.find()
+    const phones = await Phone.find({ inventoryRemoved: { $ne: true } })
       .select('model storage condition price images imagePublicId details isListed isAvailable createdAt updatedAt')
       .sort({ createdAt: -1 });
 
@@ -122,6 +126,10 @@ function addPhone(req, res, next) {
     }
     const normalizedDetails = normalizeDetails(req.body.details);
     if (normalizedDetails.error) return res.status(400).json({ message: normalizedDetails.error });
+    const requestKey = req.body.requestKey;
+    if (requestKey !== undefined && (typeof requestKey !== 'string' || !/^[a-f0-9-]{36}$/i.test(requestKey))) {
+      return res.status(400).json({ message: 'Invalid stock request key' });
+    }
 
     let cloudinaryAsset;
     try {
@@ -137,10 +145,18 @@ function addPhone(req, res, next) {
         isListed: true,
         isAvailable: true,
       }));
-      const phones = await Phone.create(phoneRecords);
+      const fingerprint = crypto.createHash('sha256').update(JSON.stringify({
+        model, storage, condition, price, quantity, details: normalizedDetails.details || [],
+        image: req.file ? crypto.createHash('sha256').update(req.file.buffer).digest('hex') : '',
+      })).digest('hex');
+      const phones = requestKey
+        ? await createRestockBatch(Phone, { adminId: String(req.user.id), requestKey, records: phoneRecords, fingerprint })
+        : await Phone.create(phoneRecords);
+      if (cloudinaryAsset?.publicId) await deleteCloudinaryAssetIfUnused(cloudinaryAsset.publicId).catch(() => {});
       return res.status(201).json({ phone: phones[0], phones, addedCount: phones.length });
     } catch (error) {
       if (cloudinaryAsset?.publicId) await deleteCloudinaryAssetIfUnused(cloudinaryAsset.publicId).catch(() => {});
+      if (error.statusCode === 409) return res.status(409).json({ message: error.message });
       throw error;
     }
   });
@@ -149,8 +165,15 @@ function addPhone(req, res, next) {
 async function updatePhone(req, res, next) {
   try {
     const { phoneId } = req.params;
+    if (typeof phoneId !== 'string' || !/^[a-f0-9]{24}$/i.test(phoneId)) return res.status(400).json({ message: 'Invalid phone ID' });
     const phone = await Phone.findById(phoneId);
     if (!phone) return res.status(404).json({ message: 'Phone not found' });
+    if (phone.inventoryRemoved) return res.status(404).json({ message: 'Phone removed from inventory' });
+
+    const editableUnitFields = ['model', 'storage', 'condition', 'price', 'details'];
+    if (phone.isAvailable === false && editableUnitFields.some((field) => req.body[field] !== undefined)) {
+      return res.status(409).json({ message: 'Unavailable units are locked. Add newly procured units to restock this variant.' });
+    }
 
     for (const field of ['model', 'storage', 'condition']) {
       if (req.body[field] !== undefined) {
@@ -172,6 +195,9 @@ async function updatePhone(req, res, next) {
     }
     if (req.body.isAvailable !== undefined) {
       if (typeof req.body.isAvailable !== 'boolean') return res.status(400).json({ message: 'isAvailable must be a boolean' });
+      if (req.body.isAvailable && phone.isAvailable === false) {
+        return res.status(400).json({ message: 'Unavailable units cannot be restocked. Add new units to replenish this variant.' });
+      }
       phone.isAvailable = req.body.isAvailable;
     }
     if (req.body.isListed !== undefined) {
@@ -184,8 +210,17 @@ async function updatePhone(req, res, next) {
       phone.details = normalizedDetails.details;
     }
 
-    await phone.save();
-    return res.json({ phone });
+    const changes = {};
+    for (const field of ['model', 'storage', 'condition', 'price', 'details', 'isListed', 'isAvailable']) {
+      if (req.body[field] !== undefined) changes[field] = phone[field];
+    }
+    const requiresAvailable = editableUnitFields.some((field) => req.body[field] !== undefined) || req.body.isAvailable !== undefined;
+    const updated = await Phone.findOneAndUpdate(
+      { _id: new mongoose.Types.ObjectId(phoneId), inventoryRemoved: { $ne: true }, ...(requiresAvailable ? { isAvailable: true } : {}) },
+      { $set: changes }, { new: true, runValidators: true }
+    );
+    if (!updated) return res.status(409).json({ message: 'This unit changed or was reserved. Refresh inventory before editing.' });
+    return res.json({ phone: updated });
   } catch (error) {
     return next(error);
   }
@@ -219,8 +254,18 @@ function uploadPhoneImage(req, res, next) {
 
 async function deletePhone(req, res, next) {
   try {
-    const phone = await Phone.findByIdAndDelete(req.params.phoneId);
-    if (!phone) return res.status(404).json({ message: 'Phone not found' });
+    const { phoneId } = req.params;
+    if (typeof phoneId !== 'string' || !/^[a-f0-9]{24}$/i.test(phoneId)) return res.status(400).json({ message: 'Invalid phone ID' });
+    const id = new mongoose.Types.ObjectId(phoneId);
+    if (await Order.exists({ phoneId: id })) return res.status(409).json({ message: 'This unit belongs to an order and cannot be deleted. Hide its listing instead.' });
+    // Retain a tombstone so replaying an old restock request cannot recreate
+    // a removed unit. This shares the atomic availability gate with checkout.
+    const phone = await Phone.findOneAndUpdate(
+      { _id: id, isAvailable: true, inventoryRemoved: { $ne: true } },
+      { $set: { inventoryRemoved: true, isAvailable: false, isListed: false } },
+      { new: true }
+    );
+    if (!phone) return res.status(409).json({ message: 'Only available units without orders can be deleted. Hide the listing instead.' });
     if (phone.imagePublicId) {
       await deleteCloudinaryAssetIfUnused(phone.imagePublicId).catch((error) => {
         console.error('Failed to clean up deleted buy-catalog image:', error.message);

@@ -13,7 +13,8 @@ const ProtectedRoute = ({ children, allowedRoles = [] }) => {
     if (user.role === 'admin') {
       return <Navigate to="/admin" replace />;
     }
-    return <Navigate to="/dashboard" replace />;
+    if (user.role === 'executive') return <Navigate to="/executive/dashboard" replace />;
+    return <Navigate to={user.role === 'customer' ? '/dashboard' : '/login'} replace />;
   }
 
   return children;

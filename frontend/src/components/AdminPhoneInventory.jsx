@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   addBuyPhone,
   deleteBuyPhone,
@@ -8,8 +8,14 @@ import {
 } from '../api/phoneAdmin';
 import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
 import { formatStorageLabel, parseStorageLabel } from '../utils/phoneStorage';
+import { createInventoryDraft } from '../utils/inventoryDraft';
 
 const emptyDraft = { model: '', storageAmount: '', storageUnit: 'GB', condition: '', price: '', details: [] };
+
+function canonicalStorage(value) {
+  const parsed = parseStorageLabel(value);
+  return formatStorageLabel(parsed.amount, parsed.unit);
+}
 
 function PhoneImage({ phone }) {
   const [failed, setFailed] = useState(false);
@@ -47,6 +53,9 @@ export default function AdminPhoneInventory() {
   const [busyPhoneId, setBusyPhoneId] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const createFormRef = useRef(null);
+  const stockRequest = useRef(null);
+  const creating = useRef(false);
 
   const loadPhones = async () => {
     setError('');
@@ -54,13 +63,7 @@ export default function AdminPhoneInventory() {
       const data = await getAdminPhones();
       const list = data.phones || [];
       setProducts(data.products || []);
-      setDrafts(Object.fromEntries(list.map((phone) => [phone._id, {
-        model: phone.model || '',
-        ...parseStorageLabel(phone.storage),
-        condition: phone.condition || '',
-        price: String(phone.price ?? ''),
-        details: (phone.details || []).map((detail) => ({ label: detail.label || '', value: detail.value || '' })),
-      }])));
+      setDrafts(Object.fromEntries(list.map((phone) => [phone._id, createInventoryDraft(phone)])));
     } catch (requestError) {
       setError(requestError.response?.data?.message || 'Could not load buy inventory.');
     } finally {
@@ -72,6 +75,8 @@ export default function AdminPhoneInventory() {
 
   const handleCreate = async (event) => {
     event.preventDefault();
+    if (creating.current) return;
+    creating.current = true;
     const form = event.currentTarget;
     setSaving(true);
     setError('');
@@ -86,8 +91,12 @@ export default function AdminPhoneInventory() {
         formData.append(key, key === 'details' ? JSON.stringify(optionalDetails) : value);
       }
       formData.append('storage', formatStorageLabel(newPhone.storageAmount, newPhone.storageUnit));
+      const signature = JSON.stringify(newPhone) + (newImage ? `${newImage.name}:${newImage.size}:${newImage.lastModified}` : '');
+      if (stockRequest.current?.signature !== signature) stockRequest.current = { signature, key: crypto.randomUUID() };
+      formData.append('requestKey', stockRequest.current.key);
       if (newImage) formData.append('image', newImage);
       const result = await addBuyPhone(formData);
+      stockRequest.current = null;
       setNewPhone({ ...emptyDraft, quantity: '1' });
       setNewImage(null);
       form.reset();
@@ -96,6 +105,7 @@ export default function AdminPhoneInventory() {
     } catch (requestError) {
       setError(requestError.response?.data?.message || 'Could not add this phone.');
     } finally {
+      creating.current = false;
       setSaving(false);
     }
   };
@@ -142,18 +152,41 @@ export default function AdminPhoneInventory() {
   };
 
   const handleAvailability = async (phone) => {
+    if (!phone.isAvailable) return;
     setBusyPhoneId(phone._id);
     setError('');
     setMessage('');
     try {
-      await updateBuyPhone(phone._id, { isAvailable: !phone.isAvailable, isListed: true });
-      setMessage(phone.isAvailable ? 'Phone marked out of stock and remains visible.' : 'Phone marked in stock.');
+      await updateBuyPhone(phone._id, { isAvailable: false, isListed: true });
+      setMessage('Unit marked out of stock. Add newly procured units to restock this variant.');
       await loadPhones();
     } catch (requestError) {
       setError(requestError.response?.data?.message || 'Could not update availability.');
     } finally {
       setBusyPhoneId('');
     }
+  };
+
+  const prepareVariantRestock = (product, variant) => {
+    const variantUnits = product.units.filter((phone) => canonicalStorage(phone.storage) === variant.storageLabel);
+    const sourceUnit = variantUnits.find((phone) => phone.isListed !== false) || variantUnits[0];
+    const storage = parseStorageLabel(variant.storageLabel);
+    setNewPhone({
+      model: product.model,
+      storageAmount: storage.amount,
+      storageUnit: storage.unit,
+      condition: sourceUnit?.condition || '',
+      price: sourceUnit ? String(sourceUnit.price ?? '') : '',
+      quantity: '1',
+      details: (sourceUnit?.details || []).map((detail) => ({
+        label: detail.label || '',
+        value: detail.value || '',
+      })),
+    });
+    setNewImage(null);
+    setError('');
+    setMessage(`Add newly procured ${product.model} ${variant.storageLabel} units below. Existing unavailable units stay unavailable.`);
+    createFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
   const handleListingVisibility = async (phone) => {
@@ -221,7 +254,7 @@ export default function AdminPhoneInventory() {
       {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
       {message && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{message}</div>}
 
-      <form onSubmit={handleCreate} className="grid gap-3 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm md:grid-cols-2 lg:grid-cols-6">
+      <form ref={createFormRef} onSubmit={handleCreate} className="grid gap-3 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm md:grid-cols-2 lg:grid-cols-6">
         <label className="text-sm font-medium text-gray-700">Model<input required value={newPhone.model} onChange={(event) => setNewPhone({ ...newPhone, model: event.target.value })} className={`${inputClass} mt-1`} placeholder="iPhone 16 Pro Max" /></label>
         <div className="text-sm font-medium text-gray-700">
           <label htmlFor="new-phone-storage-amount">Storage</label>
@@ -278,10 +311,15 @@ export default function AdminPhoneInventory() {
                     </div>
                     <div className="mt-3 flex flex-wrap gap-2">
                       {product.variants.map((variant) => (
-                        <span key={variant.storageLabel} className={`rounded-lg border px-3 py-2 text-sm ${variant.availableUnits > 0 ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : variant.totalUnits > 0 ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-gray-200 bg-gray-50 text-gray-600'}`}>
-                          <strong>{variant.storageLabel}</strong> · {variant.availableUnits}/{variant.totalUnits} available
-                          {variant.totalUnits === 0 && variant.hiddenUnits > 0 ? ' · Hidden' : variant.totalUnits === 0 ? ' · No stock' : ''}
-                        </span>
+                        <div key={variant.storageLabel} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ${variant.availableUnits > 0 ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : variant.totalUnits > 0 ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-gray-200 bg-gray-50 text-gray-600'}`}>
+                          <span>
+                            <strong>{variant.storageLabel}</strong> · {variant.availableUnits}/{variant.totalUnits} available
+                            {variant.totalUnits === 0 && variant.hiddenUnits > 0 ? ' · Hidden' : variant.totalUnits === 0 ? ' · No stock' : ''}
+                          </span>
+                          <button type="button" onClick={() => prepareVariantRestock(product, variant)} className="rounded-md border border-emerald-700 bg-white px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50">
+                            Add units
+                          </button>
+                        </div>
                       ))}
                     </div>
                   </div>
@@ -289,31 +327,33 @@ export default function AdminPhoneInventory() {
 
                 <details className="mt-4 border-t border-gray-100 pt-3">
                   <summary className="cursor-pointer text-sm font-semibold text-emerald-700">Manage individual units ({product.units.length})</summary>
+                  <p className="mt-2 text-xs text-gray-500">Edit a unit's variant and listing details while it is available. Unavailable units are locked; restock with Add units on a storage variant.</p>
                   <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                     {product.units.map((phone) => {
                       const draft = drafts[phone._id] || emptyDraft;
                       const busy = busyPhoneId === phone._id;
+                      const canEditUnit = phone.isAvailable === true;
                       return (
                         <div key={phone._id} className="space-y-4 rounded-xl border border-gray-200 p-4">
                           <div className="grid grid-cols-2 gap-3">
                             <label className="text-xs font-semibold text-gray-600">Model
-                              <input value={draft.model} onChange={(event) => updateDraft(phone._id, 'model', event.target.value)} className={`${inputClass} mt-1`} />
+                              <input disabled={!canEditUnit} value={draft.model} onChange={(event) => updateDraft(phone._id, 'model', event.target.value)} className={`${inputClass} mt-1 disabled:cursor-not-allowed disabled:bg-gray-100`} />
                             </label>
                             <div className="text-xs font-semibold text-gray-600">
                               <label htmlFor={`storage-${phone._id}`}>Storage</label>
                               <div className="mt-1 grid grid-cols-[1fr_auto] gap-2">
-                                <input id={`storage-${phone._id}`} min="1" step="1" type="number" value={draft.storageAmount} onChange={(event) => updateDraft(phone._id, 'storageAmount', event.target.value)} className={inputClass} />
-                                <select aria-label={`Storage unit for ${phone.model}`} value={draft.storageUnit} onChange={(event) => updateDraft(phone._id, 'storageUnit', event.target.value)} className="rounded-lg border border-gray-300 px-2 py-2 text-sm text-gray-900">
+                                <input disabled={!canEditUnit} id={`storage-${phone._id}`} min="1" step="1" type="number" value={draft.storageAmount} onChange={(event) => updateDraft(phone._id, 'storageAmount', event.target.value)} className={`${inputClass} disabled:cursor-not-allowed disabled:bg-gray-100`} />
+                                <select disabled={!canEditUnit} aria-label={`Storage unit for ${phone.model}`} value={draft.storageUnit} onChange={(event) => updateDraft(phone._id, 'storageUnit', event.target.value)} className="rounded-lg border border-gray-300 px-2 py-2 text-sm text-gray-900 disabled:cursor-not-allowed disabled:bg-gray-100">
                                   <option value="GB">GB</option>
                                   <option value="TB">TB</option>
                                 </select>
                               </div>
                             </div>
                             <label className="text-xs font-semibold capitalize text-gray-600">Condition
-                              <input value={draft.condition} onChange={(event) => updateDraft(phone._id, 'condition', event.target.value)} className={`${inputClass} mt-1`} />
+                              <input disabled={!canEditUnit} value={draft.condition} onChange={(event) => updateDraft(phone._id, 'condition', event.target.value)} className={`${inputClass} mt-1 disabled:cursor-not-allowed disabled:bg-gray-100`} />
                             </label>
                             <label className="text-xs font-semibold text-gray-600">Price (₹)
-                              <input type="number" min="0" value={draft.price} onChange={(event) => updateDraft(phone._id, 'price', event.target.value)} className={`${inputClass} mt-1`} />
+                              <input disabled={!canEditUnit} type="number" min="0" value={draft.price} onChange={(event) => updateDraft(phone._id, 'price', event.target.value)} className={`${inputClass} mt-1 disabled:cursor-not-allowed disabled:bg-gray-100`} />
                             </label>
                           </div>
                           <div className="space-y-2 rounded-lg border border-gray-100 p-3">
@@ -323,19 +363,23 @@ export default function AdminPhoneInventory() {
                             </div>
                             {draft.details.map((detail, index) => (
                               <div key={`${phone._id}-detail-${index}`} className="grid gap-2 sm:grid-cols-[1fr_2fr_auto]">
-                                <input aria-label={`Detail ${index + 1} name`} value={detail.label} onChange={(event) => updateDraftDetail(phone._id, index, 'label', event.target.value)} className={inputClass} placeholder="Detail name" />
-                                <input aria-label={`Detail ${index + 1} value`} value={detail.value} onChange={(event) => updateDraftDetail(phone._id, index, 'value', event.target.value)} className={inputClass} placeholder="Detail value" />
-                                <button type="button" onClick={() => updateDraft(phone._id, 'details', draft.details.filter((_, detailIndex) => detailIndex !== index))} className="rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-600">Remove</button>
+                                <input disabled={!canEditUnit} aria-label={`Detail ${index + 1} name`} value={detail.label} onChange={(event) => updateDraftDetail(phone._id, index, 'label', event.target.value)} className={`${inputClass} disabled:cursor-not-allowed disabled:bg-gray-100`} placeholder="Detail name" />
+                                <input disabled={!canEditUnit} aria-label={`Detail ${index + 1} value`} value={detail.value} onChange={(event) => updateDraftDetail(phone._id, index, 'value', event.target.value)} className={`${inputClass} disabled:cursor-not-allowed disabled:bg-gray-100`} placeholder="Detail value" />
+                                <button type="button" disabled={!canEditUnit} onClick={() => updateDraft(phone._id, 'details', draft.details.filter((_, detailIndex) => detailIndex !== index))} className="rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-600 disabled:cursor-not-allowed disabled:opacity-50">Remove</button>
                               </div>
                             ))}
-                            <button type="button" onClick={() => updateDraft(phone._id, 'details', [...draft.details, { label: '', value: '' }])} className="rounded-lg border border-emerald-700 px-3 py-2 text-xs font-medium text-emerald-700">Add optional detail</button>
+                            <button type="button" disabled={!canEditUnit} onClick={() => updateDraft(phone._id, 'details', [...draft.details, { label: '', value: '' }])} className="rounded-lg border border-emerald-700 px-3 py-2 text-xs font-medium text-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">Add optional detail</button>
                           </div>
                           <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3">
-                            <button type="button" disabled={busy} onClick={() => handleSave(phone._id)} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">Save</button>
-                            <button type="button" disabled={busy} onClick={() => handleAvailability(phone)} className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60">{phone.isAvailable ? 'Mark out of stock' : 'Mark in stock'}</button>
+                            <button type="button" disabled={busy || !canEditUnit} onClick={() => handleSave(phone._id)} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60">Save</button>
+                            {phone.isAvailable ? (
+                              <button type="button" disabled={busy} onClick={() => handleAvailability(phone)} className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60">Mark out of stock</button>
+                            ) : (
+                              <span className="rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">Unavailable · add new units to restock</span>
+                            )}
                             <button type="button" disabled={busy} onClick={() => handleListingVisibility(phone)} className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60">{phone.isListed === true || (phone.isListed === undefined && phone.isAvailable) ? 'Hide listing' : 'Show listing'}</button>
                             <label className="cursor-pointer rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">{busy ? 'Working…' : 'Upload image'}<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" className="hidden" disabled={busy} onChange={(event) => handleImageUpload(phone._id, event.target.files?.[0])} /></label>
-                            <button type="button" disabled={busy} onClick={() => handleDelete(phone)} className="ml-auto rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-60">Delete</button>
+                            <button type="button" disabled={busy || !phone.isAvailable} onClick={() => handleDelete(phone)} className="ml-auto rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-60">Delete</button>
                           </div>
                           <p className="text-xs text-gray-500">{phone.images?.[0] ? 'Image connected to the customer listing' : 'No image uploaded yet'}</p>
                         </div>

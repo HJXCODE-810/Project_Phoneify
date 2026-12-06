@@ -16,6 +16,7 @@
 - Keep ID document files private in Supabase Storage and preserve the separation between file storage and Prisma/Postgres metadata.
 - Keep the email service and backend secrets distinct and verify their intended matching relationships in the deployment docs before changing auth headers or cron wiring.
 - Treat regular expressions applied to request-controlled or otherwise untrusted strings as security-sensitive. Avoid ambiguous repeated alternatives or nested quantifiers; cap input lengths and prefer deterministic character-by-character parsers. Add regression cases for long adversarial strings and review regex-related CodeQL alerts before pushing.
+- Preserve inventory request-key deduplication and retained removal records. Inventory edits/removal must atomically check availability, and order-linked units must not be removed. Run dependency advisory checks alongside the CodeQL workflow when reviewing security changes; never describe pending hosted scans as passed.
 
 ## Verification
 

@@ -28,7 +28,8 @@ jobs:
         env:
           DATABASE_URL: postgresql://phoneify:phoneify@127.0.0.1:5432/phoneify_test
       - name: Run backend workflow tests
-        run: npm test
+        # Regression tests execute frontend modules through esbuild.
+        run: npm ci --prefix frontend && npm test
 
   frontend-build:
     name: Frontend production build

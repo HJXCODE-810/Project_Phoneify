@@ -99,3 +99,15 @@ test('sell catalog marks the model out of stock when every listed unit is unavai
   assert.equal(device.inventory.isAvailable, false);
 });
 
+
+
+test('buy-only storage appears in admin inventory without becoming a trade-in quote variant', () => {
+  const [row] = buildSellCatalogSnapshot(
+    [{ _id: 'sell-17', model: 'iPhone 17', variants: [{ storageLabel: '512 GB' }] }],
+    [{ model: 'iPhone 17', storage: '1TB', isListed: true, isAvailable: true }], []
+  );
+  assert.equal(row.variants.length, 1);
+  assert.equal(row.inventory.variants.length, 2);
+  const variant = row.inventory.variants.find((entry) => entry.storageLabel === '1 TB');
+  assert.deepEqual(variant.inventory, { totalUnits: 1, availableUnits: 1 });
+});

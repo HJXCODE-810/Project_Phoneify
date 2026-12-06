@@ -66,13 +66,25 @@ function buildSellCatalogSnapshot(devices, phones, orders, { includeInventory = 
     };
 
     if (includeInventory) {
+      const inventoryVariants = [...variants];
+      const knownStorage = new Set(variants.map((variant) => normalizeStorage(variant.storageLabel)));
+      for (const phone of matchingPhones) {
+        const storageKey = normalizeStorage(phone.storage);
+        if (knownStorage.has(storageKey)) continue;
+        knownStorage.add(storageKey);
+        const units = listedPhones.filter((unit) => normalizeStorage(unit.storage) === storageKey);
+        inventoryVariants.push({
+          storageLabel: normalizeStorageLabel(phone.storage) || phone.storage,
+          inventory: { totalUnits: units.length, availableUnits: units.filter((unit) => unit.isAvailable === true).length },
+        });
+      }
       row.inventory = {
         procuredUnits: matchingPhones.length,
         totalUnits: listedPhones.length,
         hiddenUnits: matchingPhones.length - listedPhones.length,
         availableUnits: availablePhones.length,
         isAvailable: availablePhones.length > 0,
-        variants,
+        variants: inventoryVariants,
         ...(inventoryImage ? { image: inventoryImage } : {}),
       };
     }
@@ -146,7 +158,7 @@ function buildSellCatalogSnapshot(devices, phones, orders, { includeInventory = 
 async function getSellCatalogSnapshot({ SellDevice, Phone, Order, includeInventory = true, includeBuyOnlyModels = false }) {
   const [devices, phones, orders] = await Promise.all([
     SellDevice.find().sort({ sortOrder: 1, model: 1 }),
-    includeInventory ? Phone.find().select('model storage isListed isAvailable images').lean() : Promise.resolve([]),
+    includeInventory ? Phone.find({ inventoryRemoved: { $ne: true } }).select('model storage isListed isAvailable images').lean() : Promise.resolve([]),
     Order.find({ isTradeIn: true }).select('isTradeIn status tradeInDetails.deviceId tradeInDetails.model').lean(),
   ]);
 

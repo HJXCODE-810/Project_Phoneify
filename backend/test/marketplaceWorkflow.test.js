@@ -23,11 +23,13 @@ const orderRoutes = require('../src/routes/orderRoutes');
 const phoneAdminController = require('../src/controllers/phoneAdminController');
 const orderController = require('../src/controllers/orderController');
 const { generateAccessToken } = require('../src/services/tokenService');
+const { buildBuyCatalog } = require('../src/services/buyCatalogService');
+const { buildSellCatalogSnapshot } = require('../src/services/sellCatalogSnapshot');
 
 const originalMethods = new Map([
-  [Phone, { find: Phone.find, create: Phone.create, findOneAndUpdate: Phone.findOneAndUpdate, updateOne: Phone.updateOne }],
+  [Phone, { find: Phone.find, findById: Phone.findById, create: Phone.create, findOneAndUpdate: Phone.findOneAndUpdate, updateOne: Phone.updateOne }],
   [User, { findById: User.findById }],
-  [Order, { create: Order.create, findOne: Order.findOne }],
+  [Order, { create: Order.create, findOne: Order.findOne, exists: Order.exists }],
 ]);
 
 afterEach(() => {
@@ -282,6 +284,86 @@ test('admin batch stock creates one reservable unit per requested quantity with 
   assert.ok(response.body.phones.every((phone) => phone.isAvailable && phone.isListed));
 });
 
+test('restocking an unavailable variant creates new units without reactivating unavailable units', async () => {
+  const unavailableUnit = {
+    _id: 'sold-512-unit',
+    model: 'iPhone 17',
+    storage: '512 GB',
+    isListed: true,
+    isAvailable: false,
+  };
+  const addedUnits = [];
+  stub(Phone, 'create', async (records) => records.map((phone, index) => {
+    const created = { _id: `restock-unit-${index + 1}`, ...phone };
+    addedUnits.push(created);
+    return created;
+  }));
+
+  const response = await invokeController(phoneAdminController.addPhone, {
+    headers: { 'content-type': 'application/json' },
+    body: { model: 'iPhone 17', storage: '512 GB', condition: 'New', price: '78000', quantity: '2' },
+  });
+
+  assert.equal(response.statusCode, 201);
+  assert.equal(response.body.addedCount, 2);
+  assert.equal(unavailableUnit.isAvailable, false);
+  assert.ok(addedUnits.every((phone) => phone.isAvailable && phone.isListed));
+  assert.ok(addedUnits.every((phone) => phone._id !== unavailableUnit._id));
+  const [product] = buildBuyCatalog([unavailableUnit, ...addedUnits], { includeHidden: true });
+  assert.equal(product.totalUnits, 3);
+  assert.equal(product.availableUnits, 2);
+  assert.equal(product.variants[0].totalUnits, 3);
+  assert.equal(product.variants[0].availableUnits, 2);
+
+  const [sellDevice] = buildSellCatalogSnapshot(
+    [{ _id: 'sell-iphone-17', model: 'iphone-17', variants: [{ storageLabel: '512 GB' }] }],
+    [unavailableUnit, ...addedUnits],
+    []
+  );
+  assert.equal(sellDevice.inventory.procuredUnits, 3);
+  assert.equal(sellDevice.inventory.availableUnits, 2);
+  assert.deepEqual(sellDevice.variants[0].inventory, { totalUnits: 3, availableUnits: 2 });
+});
+
+test('admin can change the storage variant of an available physical unit', async () => {
+  const phone = {
+    isAvailable: true,
+    storage: '512 GB',
+    save: async () => {},
+  };
+  stub(Phone, 'findById', async () => phone);
+  stub(Phone, 'findOneAndUpdate', async (filter, update) => ({ ...phone, ...update.$set }));
+
+  const response = await invokeController(phoneAdminController.updatePhone, {
+    params: { phoneId: '507f1f77bcf86cd799439011' },
+    body: { storage: '1TB' },
+  });
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.phone.storage, '1 TB');
+});
+
+test('admin cannot edit or mark an unavailable physical unit back in stock', async () => {
+  const unavailableUnit = {
+    isAvailable: false,
+    save: async () => assert.fail('An unavailable unit must not be saved as available'),
+  };
+  stub(Phone, 'findById', async () => unavailableUnit);
+
+  const editResponse = await invokeController(phoneAdminController.updatePhone, {
+    params: { phoneId: '507f1f77bcf86cd799439012' },
+    body: { storage: '1 TB' },
+  });
+  const restockResponse = await invokeController(phoneAdminController.updatePhone, {
+    params: { phoneId: '507f1f77bcf86cd799439012' },
+    body: { isAvailable: true },
+  });
+
+  assert.equal(editResponse.statusCode, 409);
+  assert.equal(restockResponse.statusCode, 400);
+  assert.equal(unavailableUnit.isAvailable, false);
+});
+
 test('admin batch stock rejects fractional, zero, and excessive quantities', async () => {
   let createCount = 0;
   stub(Phone, 'create', async () => { createCount += 1; return []; });
@@ -293,6 +375,17 @@ test('admin batch stock rejects fractional, zero, and excessive quantities', asy
   const responses = await Promise.all([invoke(1.5), invoke(0), invoke(501)]);
   assert.ok(responses.every((response) => response.statusCode === 400));
   assert.equal(createCount, 0);
+});
+
+test('stock request keys reject objects and oversized uncontrolled strings before writes', async () => {
+  stub(Phone, 'create', async () => assert.fail('Invalid request keys must not create stock'));
+  for (const requestKey of [{ $ne: null }, '-'.repeat(100000)]) {
+    const response = await invokeController(phoneAdminController.addPhone, {
+      headers: { 'content-type': 'application/json' },
+      body: { model: 'iPhone 17', storage: '512 GB', condition: 'New', price: 78000, requestKey },
+    });
+    assert.equal(response.statusCode, 400);
+  }
 });
 
 test('sell quote and negotiation preserve the negotiated amount and indicate pending ID verification', async () => {
@@ -366,4 +459,41 @@ test('guest buy route stays public while the buy action sends guests to login', 
   assert.ok(buyRoute, 'buy route should exist');
   assert.doesNotMatch(buyRoute[0], /ProtectedRoute/, 'phone browsing should not require login');
   assert.match(buyPageSource, /if \(!user\)\s*\{\s*alert\('Please login to purchase'\);\s*navigate\('\/login'\);/);
+});
+
+
+test('inventory deletion protects order references and uses an atomic availability gate', async () => {
+  const phoneId = '507f1f77bcf86cd799439011';
+  let writes = 0;
+  stub(Order, 'exists', async () => true);
+  stub(Phone, 'findOneAndUpdate', async () => { writes += 1; });
+  const linked = await invokeController(phoneAdminController.deletePhone, { params: { phoneId } });
+  assert.equal(linked.statusCode, 409);
+  assert.equal(writes, 0);
+  stub(Order, 'exists', async () => false);
+  stub(Phone, 'findOneAndUpdate', async (filter, update) => {
+    assert.equal(filter.isAvailable, true);
+    assert.equal(String(filter._id), phoneId);
+    assert.equal(update.$set.inventoryRemoved, true);
+    assert.equal(update.$set.isListed, false);
+    return null; // checkout won the reservation
+  });
+  const reserved = await invokeController(phoneAdminController.deletePhone, { params: { phoneId } });
+  assert.equal(reserved.statusCode, 409);
+});
+
+test('editing loses safely to a concurrent checkout and rejects query objects as IDs', async () => {
+  stub(Phone, 'findById', async () => ({ isAvailable: true, price: 78000 }));
+  stub(Phone, 'findOneAndUpdate', async (filter) => {
+    assert.equal(filter.isAvailable, true);
+    return null;
+  });
+  const result = await invokeController(phoneAdminController.updatePhone, {
+    params: { phoneId: '507f1f77bcf86cd799439011' }, body: { price: 70000 },
+  });
+  assert.equal(result.statusCode, 409);
+  for (const handler of [phoneAdminController.updatePhone, phoneAdminController.deletePhone]) {
+    const malformed = await invokeController(handler, { params: { phoneId: { $ne: null } }, body: {} });
+    assert.equal(malformed.statusCode, 400);
+  }
 });
