@@ -603,6 +603,9 @@ const MySellOrdersPage = () => {
                             {order.tradeInDetails.priceApproval.approvalStatus.toUpperCase()}
                           </span>
                         </div>
+                        <p className="rounded-lg bg-white p-3 text-xs leading-5 text-purple-900">
+                          Online payout gateway coming soon. Until then, payouts are processed manually within 3-5 days after final price approval and ID verification.
+                        </p>
                       </div>
                     </div>
                   )}

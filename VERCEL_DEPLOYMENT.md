@@ -17,10 +17,12 @@ Now let's deploy your frontend to Vercel!
 2. **Import Project**
    - Click **"Add New"** → **"Project"**
    - Select **"Import Git Repository"**
-   - Choose your repository: `HJXCoding/G_S_Delhi`
+   - Choose your repository: `HJXCODE-810/Project_Phoneify`
    - Click **"Import"**
 
 3. **Configure Project Settings**
+
+   Connect the project to the repository's `main` branch. The checked-in `frontend/vercel.json` skips builds for other branches, including pull-request preview branches.
    
    **Framework Preset:** Vite (should auto-detect)
    
@@ -156,11 +158,7 @@ git push
 
 ## Automatic Deployments
 
-After initial setup, Vercel will automatically:
-- ✅ Deploy on every push to `main` branch
-- ✅ Create preview deployments for pull requests
-- ✅ Provide unique URLs for each deployment
-- ✅ Enable instant rollbacks
+After initial setup, Vercel deploys commits from `main`. Builds from other branches, including pull requests, are skipped by `frontend/vercel.json`.
 
 ---
 

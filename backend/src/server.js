@@ -124,9 +124,9 @@ app.use((req, res, next) => {
 app.use((req, res, next) => {
   if (process.env.NODE_ENV !== 'production') {
     // Skip logging health checks to reduce noise
-    if (req.url !== '/health') {
+    if (req.path !== '/health') {
       const timestamp = new Date().toLocaleTimeString();
-      console.log(`[${timestamp}] ${req.method} ${req.url} - From: ${req.ip}`);
+      console.log(`[${timestamp}] ${req.method} ${req.path}`);
     }
   }
   next();

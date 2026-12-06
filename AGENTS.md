@@ -19,6 +19,7 @@
 ## Verification
 
 - The frontend build is `npm run build` from `frontend/`.
-- There is no configured test suite or real lint command in the current package scripts. Do not report the placeholder `lint` script as lint coverage.
+- Run the Node built-in backend workflow suite with `npm test` from the repository root. It uses mocked persistence and must not connect to production services.
+- The frontend `lint` script is only a placeholder; do not report it as lint coverage.
 - For changes to JavaScript, use syntax checks and the narrowest relevant manual checks. For changes to deployment wiring, verify the corresponding Render/Vercel configuration and environment variable names without accessing hosted secrets.
 - Do not deploy or change hosted environment settings unless explicitly requested.

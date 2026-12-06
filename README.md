@@ -6,10 +6,11 @@
 
 Phoneify is a comprehensive phone marketplace platform that connects buyers, sellers, and executives for smooth trading of pre-owned iPhones. Built with React, Node.js, and MongoDB, it features secure authentication, order management, and automated email notifications.
 
+Contest lifecycle and Codex evidence index: [CODEX_EVIDENCE_PACK.md](CODEX_EVIDENCE_PACK.md). Attach the original Codex session evidence and complete the model/reasoning-effort ledger before submitting.
+
 **Live URLs:**
-- Frontend: https://g-s-delhi.vercel.app
-- Backend API: https://your-phoneify-service.onrender.com (replace with the URL shown by Render)
-- Email Service: https://gsdelhi-es.vercel.app
+- Frontend: https://phoneify.vercel.app
+- Backend API: Set `VITE_API_BASE` in frontend Vercel and `BACKEND_URL` in email-service Vercel to the backend URL shown by Render.
 
 ---
 
@@ -129,7 +130,7 @@ G_S_Delhi/
 ### 1. Clone Repository
 ```bash
 git clone <repository-url>
-cd G_S_Delhi
+cd <repository-name>
 ```
 
 ### 2. Backend Setup
@@ -146,7 +147,7 @@ JWT_EXPIRES_IN=1d
 PORT=4000
 
 # Email Service (Primary)
-EMAIL_SERVICE_URL=https://gsdelhi-es.vercel.app/api/send-email
+EMAIL_SERVICE_URL=<URL>
 EMAIL_SERVICE_SECRET=<set-in-render-and-email-service-vercel>
 
 # SMTP (Fallback)
@@ -208,6 +209,7 @@ vercel --prod
 ```
 
 Set the email-service variables in Vercel project settings and backend variables in Render. Do not commit populated `.env` files. See [email-service/README.md](email-service/README.md) for the variable names and secret boundaries.
+See [DEPLOYMENT_ENVIRONMENT.md](DEPLOYMENT_ENVIRONMENT.md) for the full service-by-service environment map and main-branch deployment policy.
 
 ---
 
@@ -284,6 +286,16 @@ node scripts/testEmailServices.js
 
 ## 🧪 Testing
 
+### Marketplace workflow checks
+
+From the repository root, run:
+
+```bash
+npm test
+```
+
+The Node built-in test suite checks guest phone browsing, the purchase authentication guard, stock reservation and release, optional admin-entered listing details, the sell quote/negotiation path, and customer-only ID-status access. It uses in-memory mocks and synthetic data; it does not connect to MongoDB, Supabase, Cloudinary, or email. GitHub Actions runs it for pushes and pull requests.
+
 ### Run Email Tests
 ```bash
 cd backend
@@ -327,7 +339,7 @@ Base Price
 ```
 
 ### Role-Based Access
-- **Public**: Login page only
+- **Public**: Home page and phone catalog/details; login is required to place an order
 - **Customer**: Buy, Sell, Dashboard
 - **Executive**: Task management
 - **Admin**: Full system access

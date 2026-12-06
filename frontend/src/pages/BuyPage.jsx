@@ -32,6 +32,7 @@ const BuyPage = () => {
   // Purchase modal state
   const [showPurchaseModal, setShowPurchaseModal] = useState(false);
   const [selectedPhone, setSelectedPhone] = useState(null);
+  const [detailsPhone, setDetailsPhone] = useState(null);
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [purchasing, setPurchasing] = useState(false);
 
@@ -57,6 +58,7 @@ const BuyPage = () => {
   };
 
   const handleBuyClick = (phone) => {
+    if (!phone.isAvailable) return;
     if (!user) {
       alert('Please login to purchase');
       navigate('/login');
@@ -113,7 +115,7 @@ const BuyPage = () => {
       <section className="bg-gray-50 py-12 border-b border-gray-200">
         <div className="container mx-auto px-6">
           <h1 className="text-4xl font-bold text-gray-900 mb-4">Shop Refurbished iPhones</h1>
-          <p className="text-xl text-gray-600">Premium quality devices at unbeatable prices</p>
+          <p className="text-xl text-gray-600">Review the condition and details provided for each available phone.</p>
         </div>
       </section>
 
@@ -213,49 +215,93 @@ const BuyPage = () => {
                     <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-3 py-1 rounded-full">
                       {phone.condition}
                     </span>
-                    <span className="text-gray-500 text-sm">{phone.storage}</span>
+                    <span className="flex items-center gap-2 text-sm">
+                      <span className="text-gray-500">{phone.storage}</span>
+                      <span className={`rounded-full px-2 py-1 text-xs font-semibold ${phone.isAvailable ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-700'}`}>
+                        {phone.isAvailable ? 'In stock' : 'Out of stock'}
+                      </span>
+                    </span>
                   </div>
                   
                   <h3 className="text-xl font-bold text-gray-900 mb-2">{phone.model}</h3>
                   
                   <div className="flex items-baseline mb-4">
                     <span className="text-3xl font-bold text-gray-900">₹{phone.price}</span>
-                    <span className="text-gray-500 ml-2 line-through">₹{phone.price + 5000}</span>
                   </div>
                   
-                  <div className="space-y-2 mb-6">
-                    <div className="flex items-center text-sm text-gray-600">
-                      <svg className="w-4 h-4 text-emerald-500 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                      </svg>
-                      30-Day Warranty
-                    </div>
-                    <div className="flex items-center text-sm text-gray-600">
-                      <svg className="w-4 h-4 text-emerald-500 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                      </svg>
-                      Free Delivery
-                    </div>
-                    <div className="flex items-center text-sm text-gray-600">
-                      <svg className="w-4 h-4 text-emerald-500 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                      </svg>
-                      Certified Refurbished
-                    </div>
+                  <div className="mb-5 space-y-1 text-sm text-gray-600">
+                    {phone.details?.slice(0, 2).map((detail, index) => (
+                      <p key={`${phone._id}-preview-${index}`}><span className="font-medium text-gray-800">{detail.label}:</span> {detail.value}</p>
+                    ))}
                   </div>
-                  
-                  <button 
-                    onClick={() => handleBuyClick(phone)}
-                    className="w-full bg-emerald-500 text-white py-3 rounded-xl hover:bg-emerald-600 transition-colors font-medium"
-                  >
-                    Buy Now
-                  </button>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <button type="button" onClick={() => setDetailsPhone(phone)} className="rounded-xl border border-gray-300 py-3 font-medium text-gray-800 hover:bg-gray-50">
+                      View details
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleBuyClick(phone)}
+                      disabled={!phone.isAvailable}
+                      className="rounded-xl bg-emerald-500 py-3 font-medium text-white transition-colors hover:bg-emerald-600 disabled:cursor-not-allowed disabled:bg-gray-300"
+                    >
+                      {phone.isAvailable ? 'Buy Now' : 'Out of stock'}
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
           </div>
         )}
       </section>
+
+      {/* Per-unit listing details. Optional attributes appear only when an admin adds them. */}
+      {detailsPhone && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="phone-details-title">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+            <div className="mb-5 flex h-56 items-center justify-center overflow-hidden rounded-xl bg-gray-100">
+              <PhoneCardImage phone={detailsPhone} />
+            </div>
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="phone-details-title" className="text-2xl font-bold text-gray-900">{detailsPhone.model}</h2>
+                <p className="mt-1 text-gray-600">{detailsPhone.storage} · {detailsPhone.condition}</p>
+              </div>
+              <button type="button" onClick={() => setDetailsPhone(null)} className="rounded-lg px-3 py-2 text-gray-600 hover:bg-gray-100" aria-label="Close phone details">Close</button>
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <p className="text-2xl font-bold text-emerald-700">₹{detailsPhone.price.toLocaleString('en-IN')}</p>
+              <span className={`rounded-full px-3 py-1 text-sm font-semibold ${detailsPhone.isAvailable ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-700'}`}>
+                {detailsPhone.isAvailable ? 'In stock' : 'Out of stock'}
+              </span>
+            </div>
+
+            <section className="mt-6">
+              <h3 className="font-semibold text-gray-900">Device details</h3>
+              {detailsPhone.details?.length ? (
+                <dl className="mt-3 divide-y divide-gray-100 rounded-xl border border-gray-200 px-4">
+                  {detailsPhone.details.map((detail, index) => (
+                    <div key={`${detailsPhone._id}-detail-${index}`} className="grid gap-1 py-3 sm:grid-cols-[1fr_2fr]">
+                      <dt className="text-sm font-medium text-gray-600">{detail.label}</dt>
+                      <dd className="text-sm text-gray-900">{detail.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : (
+                <p className="mt-2 rounded-lg bg-gray-50 p-4 text-sm text-gray-600">No additional device details have been provided for this listing.</p>
+              )}
+            </section>
+
+            <div className="mt-6 flex justify-end gap-3">
+              <button type="button" onClick={() => setDetailsPhone(null)} className="rounded-lg border border-gray-300 px-4 py-2 font-medium text-gray-700 hover:bg-gray-50">Close</button>
+              <button type="button" onClick={() => { const phone = detailsPhone; setDetailsPhone(null); handleBuyClick(phone); }} disabled={!detailsPhone.isAvailable} className="rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-gray-300">
+                {detailsPhone.isAvailable ? 'Buy this phone' : 'Out of stock'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Purchase Modal */}
       {showPurchaseModal && selectedPhone && (

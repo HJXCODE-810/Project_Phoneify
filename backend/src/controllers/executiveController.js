@@ -17,10 +17,11 @@ async function getTasks(req, res, next) {
     const tasks = await Task.find({ executiveId: req.user.id })
       .populate({
         path: 'orderId',
-        populate: {
-          path: 'phoneId',
-          select: 'model storage condition price images isAvailable',
-        },
+        populate: [
+          { path: 'phoneId', select: 'model storage condition price images isAvailable' },
+          { path: 'customerId', select: 'name email phoneNumber' },
+          { path: 'tradeInDetails.deviceId', select: 'brand model displayName coverImage' },
+        ],
       })
       .sort({ createdAt: -1 });
     return res.json({ tasks });
@@ -184,7 +185,7 @@ async function submitVerification(req, res, next) {
     return res.json({ 
       order,
       message: priceChanged 
-        ? 'Verification submitted. Awaiting customer approval for revised price.'
+        ? 'Verification submitted. The revised price is awaiting admin review.'
         : 'Verification completed successfully.'
     });
   } catch (err) {
@@ -240,7 +241,7 @@ async function updateCustomerResponse(req, res, next) {
         await sendEmail(
           customerEmail,
           `📄 Final Bill - Deal Confirmed | Phoneify #${order._id.toString().slice(-8).toUpperCase()}`,
-          `Hi ${customerName},\n\nThank you for accepting our offer!\n\nFinal confirmed price: ₹${order.tradeInDetails.verification.revisedPrice.toLocaleString()}\nIMEI: ${order.tradeInDetails.verification.imeiNumber}\n\nYour payment will be processed within 24-48 hours.\n\nThank you for choosing Phoneify!\n\n- Team Phoneify`,
+          `Hi ${customerName},\n\nThank you for accepting our offer!\n\nFinal confirmed price: ₹${order.tradeInDetails.verification.revisedPrice.toLocaleString()}\nIMEI: ${order.tradeInDetails.verification.imeiNumber}\n\nYour payout will be processed within 3-5 days after final price approval and ID verification. Online payout gateway coming soon; payouts are currently processed manually.\n\nThank you for choosing Phoneify!\n\n- Team Phoneify`,
           finalBillHtml
         ).catch(() => console.error('Email send failed'));
       }

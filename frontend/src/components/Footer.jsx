@@ -16,7 +16,7 @@ const Footer = () => {
               <img src={logo} alt="Phoneify" className="h-10 md:h-12 w-auto object-contain cursor-pointer" />
             </div>
             <p className="text-gray-600 mb-6 max-w-sm text-sm md:text-base leading-relaxed">
-              Premium refurbished iPhones, certified quality, unbeatable prices. Your trusted partner for sustainable tech.
+              Buy and sell pre-owned iPhones with admin-managed listings and clear trade-in steps.
             </p>
             <div className="space-y-3">
               {supportEmail && <a href={`mailto:${supportEmail}`} className="text-gray-700 hover:text-emerald-600 flex items-center transition-colors group text-sm md:text-base">
@@ -64,37 +64,37 @@ const Footer = () => {
             </div>
           </div>
 
-          {/* Feature Card 1 - Certified Refurbished */}
+          {/* Feature Card 1 - Listing Details */}
           <div className="bg-white p-4 md:p-5 rounded-xl border border-gray-200 shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300 cursor-pointer">
             <div className="bg-gradient-to-br from-emerald-400 to-emerald-500 w-12 h-12 rounded-xl flex items-center justify-center mb-3 shadow-md">
               <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
               </svg>
             </div>
-            <h4 className="text-gray-900 font-bold mb-2 text-sm md:text-base">Certified Refurbished</h4>
-            <p className="text-gray-600 text-xs md:text-sm leading-relaxed">Every iPhone undergoes a rigorous 50-point inspection process. Quality you can trust, guaranteed.</p>
+            <h4 className="text-gray-900 font-bold mb-2 text-sm md:text-base">Device Listing Details</h4>
+            <p className="text-gray-600 text-xs md:text-sm leading-relaxed">Review the condition and any additional details the admin has provided for each phone.</p>
           </div>
 
-          {/* Feature Card 2 - 30-Day Warranty */}
+          {/* Feature Card 2 - Trade-in Payout */}
           <div className="bg-white p-4 md:p-5 rounded-xl border border-gray-200 shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300 cursor-pointer">
             <div className="bg-gradient-to-br from-emerald-400 to-emerald-500 w-12 h-12 rounded-xl flex items-center justify-center mb-3 shadow-md">
               <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
               </svg>
             </div>
-            <h4 className="text-gray-900 font-bold mb-2 text-sm md:text-base">30-Day Warranty</h4>
-            <p className="text-gray-600 text-xs md:text-sm leading-relaxed">Shop with confidence. Full warranty coverage for 30 days, with optional extended protection available.</p>
+            <h4 className="text-gray-900 font-bold mb-2 text-sm md:text-base">Trade-in Payout Updates</h4>
+            <p className="text-gray-600 text-xs md:text-sm leading-relaxed">See the approved trade-in price and payout information in your order details.</p>
           </div>
 
-          {/* Feature Card 3 - Free Pickup & Delivery */}
+          {/* Feature Card 3 - Doorstep Service */}
           <div className="bg-white p-4 md:p-5 rounded-xl border border-gray-200 shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300 cursor-pointer">
             <div className="bg-gradient-to-br from-emerald-400 to-emerald-500 w-12 h-12 rounded-xl flex items-center justify-center mb-3 shadow-md">
               <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16V6a1 1 0 00-1-1H4a1 1 0 00-1 1v10a1 1 0 001 1h1m8-1a1 1 0 01-1 1H9m4-1V8a1 1 0 011-1h2.586a1 1 0 01.707.293l3.414 3.414a1 1 0 01.293.707V16a1 1 0 01-1 1h-1m-6-1a1 1 0 001 1h1M5 17a2 2 0 104 0m-4 0a2 2 0 114 0m6 0a2 2 0 104 0m-4 0a2 2 0 114 0" />
               </svg>
             </div>
-            <h4 className="text-gray-900 font-bold mb-2 text-sm md:text-base">Free Pickup & Delivery</h4>
-            <p className="text-gray-600 text-xs md:text-sm leading-relaxed">We pick up your trade-in and deliver your new phone for free. Hassle-free, doorstep service.</p>
+            <h4 className="text-gray-900 font-bold mb-2 text-sm md:text-base">Doorstep Pickup & Delivery</h4>
+            <p className="text-gray-600 text-xs md:text-sm leading-relaxed">Schedule a pickup for your trade-in or delivery for a phone you order.</p>
           </div>
         </div>
 
@@ -153,7 +153,7 @@ const Footer = () => {
           <div className="text-center">
             <div className="flex items-center justify-center mb-1">
               <span className="text-gray-500 text-xs md:text-sm font-semibold mr-2">Crafted with ❤️ by</span>
-              <span className="text-gray-500 text-xs md:text-sm font-semibold">Phoneify team</span>
+              <span className="text-gray-500 text-xs md:text-sm font-semibold">Hrithik </span>
             </div>
             <p className="text-gray-400 text-xs mt-1">Making tech sustainable</p>
           </div>

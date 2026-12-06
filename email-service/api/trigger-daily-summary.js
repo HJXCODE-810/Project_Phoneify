@@ -45,12 +45,27 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: 'Missing BACKEND_CRON_SECRET' });
   }
 
+  const backendUrl = process.env.BACKEND_URL;
+  if (!backendUrl) {
+    console.error('Missing BACKEND_URL in Vercel environment');
+    return res.status(500).json({ error: 'Backend URL is not configured' });
+  }
+
   try {
-    const backendUrl = process.env.BACKEND_URL || 'https://g-s-delhi.onrender.com';
+    let normalizedBackendUrl;
+    try {
+      const parsedBackendUrl = new URL(backendUrl);
+      if (parsedBackendUrl.protocol !== 'https:' || parsedBackendUrl.username || parsedBackendUrl.password) {
+        return res.status(500).json({ error: 'Backend URL must be an HTTPS URL without embedded credentials' });
+      }
+      normalizedBackendUrl = parsedBackendUrl.toString().replace(/\/$/, '');
+    } catch {
+      return res.status(500).json({ error: 'Backend URL is invalid' });
+    }
     const urlObj = new URL(req.url, `https://${req.headers.host}`);
     const force = urlObj.searchParams.get('force') === '1' || urlObj.searchParams.get('force') === 'true';
     console.log('🕐 Vercel Cron triggered at:', new Date().toISOString());
-    console.log(`📡 Triggering backend job: ${backendUrl}/api/admin/trigger-daily-summary`);
+    console.log('📡 Triggering configured backend daily-summary job');
 
     // Call Render backend trigger endpoint which will run the job in the background
     // (Render now starts the email job asynchronously and returns quickly).
@@ -61,7 +76,7 @@ export default async function handler(req, res) {
 
     let triggerResp;
     try {
-      triggerResp = await fetch(`${backendUrl}/api/admin/trigger-daily-summary`, {
+      triggerResp = await fetch(`${normalizedBackendUrl}/api/admin/trigger-daily-summary`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

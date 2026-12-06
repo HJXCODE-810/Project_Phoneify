@@ -1,7 +1,8 @@
 {
   "scripts": {
     "postinstall": "prisma generate",
-    "worker": "node backend/scripts/processJobs.js"
+    "worker": "node backend/scripts/processJobs.js",
+    "test": "node --test \"backend/test/*.test.js\""
   },
   "dependencies": {
     "@prisma/client": "^6.19.2",
