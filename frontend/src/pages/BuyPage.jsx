@@ -38,22 +38,32 @@ const BuyPage = () => {
 
   useEffect(() => {
     fetchPhones();
+    const refreshInventory = () => fetchPhones({ background: true });
+    const intervalId = window.setInterval(refreshInventory, 20000);
+    window.addEventListener('focus', refreshInventory);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', refreshInventory);
+    };
   }, []);
 
-  const fetchPhones = async () => {
+  const fetchPhones = async ({ background = false } = {}) => {
     try {
-      setLoading(true);
-      setError('');
+      if (!background) {
+        setLoading(true);
+        setError('');
+      }
       const data = await getAvailablePhones();
       setPhones(data.phones || []);
+      if (background) setError('');
     } catch (err) {
       const errorMessage = err.code === 'ECONNABORTED' 
         ? '⏱️ Server is waking up (Render cold start). Please wait and try again...'
         : err.response?.data?.message || 'Failed to load phones. Please check your connection.';
-      setError(errorMessage);
+      if (!background) setError(errorMessage);
       console.error('Fetch phones error:', err);
     } finally {
-      setLoading(false);
+      if (!background) setLoading(false);
     }
   };
 
@@ -85,9 +95,10 @@ const BuyPage = () => {
       setSelectedPhone(null);
       setDeliveryAddress('');
       // Refresh phones list
-      fetchPhones();
+      fetchPhones({ background: true });
       navigate('/dashboard');
     } catch (err) {
+      fetchPhones({ background: true });
       alert(err.response?.data?.message || 'Failed to place order');
     } finally {
       setPurchasing(false);

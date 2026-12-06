@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect } from 'react';
-import { Routes, Route, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import DelayedLoadingSpinner from './components/DelayedLoadingSpinner';
@@ -55,7 +55,10 @@ function App() {
           </div>
         }>
           <Routes>
-            <Route path="/" element={<HomePage />} />
+            <Route
+              path="/"
+              element={user?.role === 'admin' ? <Navigate to="/admin" replace /> : <HomePage />}
+            />
             <Route path="/login" element={<LoginPage />} />
             
             {/* Customer Routes */}

@@ -1,6 +1,9 @@
 const SellDevice = require('../models/SellDevice');
 const SellQuestion = require('../models/SellQuestion');
+const Phone = require('../models/Phone');
+const Order = require('../models/Order');
 const { ensureSellSeedData } = require('../services/sellSeedService');
+const { getSellCatalogSnapshot } = require('../services/sellCatalogSnapshot');
 const { uploadImage: uploadToCloudinary, deleteImage: deleteCloudinaryImage } = require('../services/cloudinaryService');
 const multer = require('multer');
 const path = require('path');
@@ -38,7 +41,7 @@ async function getSellPricingSnapshot(req, res, next) {
   try {
     await ensureSellSeedData();
     const [devices, questions] = await Promise.all([
-      SellDevice.find().sort({ sortOrder: 1, model: 1 }),
+      getSellCatalogSnapshot({ SellDevice, Phone, Order, includeInventory: false }),
       SellQuestion.find().sort({ sortOrder: 1, createdAt: 1 }),
     ]);
 
@@ -144,7 +147,7 @@ async function updateSellQuestionOption(req, res, next) {
 async function getAllSellDevices(req, res, next) {
   try {
     await ensureSellSeedData();
-    const devices = await SellDevice.find().sort({ sortOrder: 1, model: 1 });
+    const devices = await getSellCatalogSnapshot({ SellDevice, Phone, Order, includeBuyOnlyModels: true });
     return res.json({ devices });
   } catch (error) {
     return next(error);
@@ -154,7 +157,7 @@ async function getAllSellDevices(req, res, next) {
 // Add new sell device
 async function addSellDevice(req, res, next) {
   try {
-    const { model, displayName, slug, soldCount, tagline, highlightStats, variants, sortOrder, coverImage } = req.body;
+    const { model, displayName, slug, tagline, highlightStats, variants, sortOrder, coverImage } = req.body;
 
     // Check if device with this model already exists
     const existingDevice = await SellDevice.findOne({ model });
@@ -167,7 +170,6 @@ async function addSellDevice(req, res, next) {
       model: model.trim(),
       displayName: displayName?.trim() || model.trim(),
       slug: slug?.trim() || model.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''),
-      soldCount: soldCount || 0,
       tagline: tagline?.trim(),
       highlightStats: highlightStats || [],
       variants: variants || [],
@@ -188,7 +190,7 @@ async function addSellDevice(req, res, next) {
 async function updateSellDevice(req, res, next) {
   try {
     const { deviceId } = req.params;
-    const { model, displayName, slug, soldCount, tagline, highlightStats, sortOrder, isActive, coverImage, variants } = req.body;
+    const { model, displayName, slug, tagline, highlightStats, sortOrder, isActive, coverImage, variants } = req.body;
 
     const device = await SellDevice.findById(deviceId);
     if (!device) {
@@ -199,7 +201,6 @@ async function updateSellDevice(req, res, next) {
     if (model) device.model = model.trim();
     if (displayName !== undefined) device.displayName = displayName.trim();
     if (slug) device.slug = slug.trim();
-    if (soldCount !== undefined) device.soldCount = Number(soldCount);
     if (tagline !== undefined) device.tagline = tagline?.trim();
     if (highlightStats !== undefined) device.highlightStats = highlightStats;
     if (sortOrder !== undefined) device.sortOrder = Number(sortOrder);

@@ -1,5 +1,6 @@
 const Task = require('../models/Task');
 const Order = require('../models/Order');
+const { releasePurchaseReservation } = require('../services/inventoryService');
 const { sendEmail } = require('../services/emailService');
 const { getFinalBillHtml } = require('../services/emailTemplates');
 
@@ -56,10 +57,14 @@ async function updateTaskStatus(req, res, next) {
         if (task.taskType === 'pickup') order.status = 'picked-up';
         if (task.taskType === 'delivery') order.status = 'delivered';
       }
-      if (status === 'cancelled' && order.status !== 'cancelled') {
+      const wasCancelled = ['cancelled', 'cancelled-by-customer'].includes(order.status);
+      if (status === 'cancelled' && !wasCancelled) {
         order.status = 'cancelled';
+        await order.save();
+        await releasePurchaseReservation(order);
+      } else {
+        await order.save();
       }
-      await order.save();
     }
 
     return res.json({ task });

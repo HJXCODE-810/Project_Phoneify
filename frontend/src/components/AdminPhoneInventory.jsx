@@ -206,7 +206,7 @@ export default function AdminPhoneInventory() {
     <section className="space-y-6 px-4">
       <div>
         <h2 className="text-2xl font-bold text-gray-900">Buy Inventory Management</h2>
-        <p className="mt-1 text-sm text-gray-600">Manage products shown on the customer Buy page. Product images upload to Cloudinary from the backend.</p>
+        <p className="mt-1 text-sm text-gray-600">Manage refurbished resale stock shown on the Buy page. Add one phone per physical unit; Sell Devices Management reads live model and storage counts from this inventory.</p>
       </div>
 
       {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
