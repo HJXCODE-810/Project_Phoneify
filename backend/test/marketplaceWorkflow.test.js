@@ -151,11 +151,12 @@ test('anonymous users can browse, while order creation and ID status stay custom
 test('only one concurrent buyer reserves a listed phone', async () => {
   let available = true;
   let ordersCreated = 0;
+  const phoneId = '507f1f77bcf86cd799439011';
   const phone = { _id: 'phone-1', model: 'iPhone 14', storage: '128GB', condition: 'Good', price: 35000 };
 
   stub(User, 'findById', async () => ({ email: '' }));
   stub(Phone, 'findOneAndUpdate', async (filter, update, options) => {
-    assert.deepEqual(filter, { _id: 'phone-1', isAvailable: true, isListed: { $ne: false } });
+    assert.deepEqual({ ...filter, _id: filter._id.toString() }, { _id: phoneId, isAvailable: true, isListed: { $ne: false } });
     assert.deepEqual(update, { $set: { isAvailable: false } });
     assert.deepEqual(options, { new: true });
     if (!available) return null;
@@ -169,7 +170,7 @@ test('only one concurrent buyer reserves a listed phone', async () => {
 
   const createRequest = () => ({
     user: { id: 'test-customer' },
-    body: { phoneId: 'phone-1', deliveryAddress: 'Test address' },
+    body: { phoneId, deliveryAddress: 'Test address' },
   });
   const responses = await Promise.all([
     invokeController(orderController.createOrder, createRequest()),
@@ -184,6 +185,7 @@ test('only one concurrent buyer reserves a listed phone', async () => {
 test('failed order creation releases the phone reservation', async () => {
   let available = true;
   let released = false;
+  const phoneId = '507f1f77bcf86cd799439012';
   const phone = { _id: 'phone-1', model: 'iPhone 14', storage: '128GB', condition: 'Good', price: 35000 };
 
   stub(User, 'findById', async () => ({ email: '' }));
@@ -201,11 +203,25 @@ test('failed order creation releases the phone reservation', async () => {
 
   await assert.rejects(invokeController(orderController.createOrder, {
     user: { id: 'test-customer' },
-    body: { phoneId: 'phone-1', deliveryAddress: 'Test address' },
+    body: { phoneId, deliveryAddress: 'Test address' },
   }), /simulated order write failure/);
 
   assert.equal(released, true);
   assert.equal(available, true);
+});
+
+test('order creation rejects malformed phone IDs before querying MongoDB', async () => {
+  let queryCount = 0;
+  stub(User, 'findById', async () => ({ email: '' }));
+  stub(Phone, 'findOneAndUpdate', async () => { queryCount += 1; return null; });
+
+  const response = await invokeController(orderController.createOrder, {
+    user: { id: 'test-customer' },
+    body: { phoneId: { $ne: null }, deliveryAddress: 'Test address' },
+  });
+
+  assert.equal(response.statusCode, 400);
+  assert.equal(queryCount, 0);
 });
 
 test('admin listing accepts optional custom details, accepts none, and rejects incomplete entries', async () => {

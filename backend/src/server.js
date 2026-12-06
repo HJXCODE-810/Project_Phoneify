@@ -126,7 +126,7 @@ app.use((req, res, next) => {
     // Skip logging health checks to reduce noise
     if (req.path !== '/health') {
       const timestamp = new Date().toLocaleTimeString();
-      console.log(`[${timestamp}] ${req.method} ${req.path}`);
+      console.log(`[${timestamp}] Request received`);
     }
   }
   next();

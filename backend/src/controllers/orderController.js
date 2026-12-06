@@ -1,4 +1,5 @@
 const Phone = require('../models/Phone');
+const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const User = require('../models/User');
 const { sendEmail } = require('../services/emailService');
@@ -76,6 +77,10 @@ async function createOrder(req, res, next) {
     if (!phoneId) {
       return res.status(400).json({ message: 'phoneId is required' });
     }
+    // Accept only a canonical MongoDB ObjectId before building a database filter.
+    if (typeof phoneId !== 'string' || !/^[a-fA-F0-9]{24}$/.test(phoneId)) {
+      return res.status(400).json({ message: 'phoneId must be a valid ID' });
+    }
     if (!deliveryAddress) {
       return res.status(400).json({ message: 'deliveryAddress is required' });
     }
@@ -88,7 +93,7 @@ async function createOrder(req, res, next) {
     // Atomically reserve one listing so concurrent buyers cannot both place
     // an order for the same physical phone.
     const phone = await Phone.findOneAndUpdate(
-      { _id: phoneId, isAvailable: true, isListed: { $ne: false } },
+      { _id: new mongoose.Types.ObjectId(phoneId), isAvailable: true, isListed: { $ne: false } },
       { $set: { isAvailable: false } },
       { new: true }
     );
