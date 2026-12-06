@@ -3,6 +3,7 @@ const Phone = require('../models/Phone');
 const Order = require('../models/Order');
 const Task = require('../models/Task');
 const SellDevice = require('../models/SellDevice');
+const { releasePurchaseReservation } = require('../services/inventoryService');
 const { sendEmail } = require('../services/emailService');
 const { getExecutiveAssignmentHtml, getExecutiveTaskHtml, getExecutiveOnboardingHtml, getFinalBillWithIdUploadHtml, getPriceApprovalApprovedHtml, getPriceApprovalDeclinedHtml } = require('../services/emailTemplates');
 const {
@@ -264,8 +265,10 @@ async function updateOrderStatus(req, res, next) {
       return res.status(400).json({ message: 'Cancelled orders cannot be moved to another status' });
     }
 
+    const wasCancelled = isCancelledStatus(order.status);
     order.status = status;
     await order.save();
+    if (!wasCancelled && isCancelledStatus(status)) await releasePurchaseReservation(order);
 
     return res.json({ order });
   } catch (err) {
@@ -1090,12 +1093,14 @@ async function approveCancellationRequest(req, res, next) {
     }
 
     // Approve cancellation
+    const wasCancelled = isCancelledStatus(order.status);
     order.tradeInDetails.cancellationRequest.status = 'approved';
     order.tradeInDetails.cancellationRequest.approvedBy = req.user.id;
     order.tradeInDetails.cancellationRequest.approvedAt = new Date();
     order.status = 'cancelled';
 
     await order.save();
+    if (!wasCancelled) await releasePurchaseReservation(order);
 
     // Send confirmation email to customer
     const customerEmail = order.tradeInDetails.contactEmail || order.customerId?.email;

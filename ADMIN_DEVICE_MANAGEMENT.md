@@ -7,11 +7,20 @@ Admin interface for managing iPhone models in the sell catalog. Device and varia
 
 ## Buy Inventory Management
 
-The Admin dashboard's **Buy Inventory Management** tab controls the phone records displayed on the customer `/buy` page. Product images are uploaded by the authenticated backend to the `phoneify/buy-catalog` Cloudinary folder; the secure URL is saved in `Phone.images[0]`, which the public `/api/phones` endpoint returns to customers. The backend stores the Cloudinary public ID separately so replacement and deletion can clean up the old image.
+The Admin dashboard's **Buy Inventory Management** tab controls the physical phone records displayed on the customer `/buy` page. Add one record for each refurbished unit that is ready for resale; updating its model or storage changes the live match shown in Sell Devices Management. Product images are uploaded by the authenticated backend to the `phoneify/buy-catalog` Cloudinary folder; the secure URL is saved in `Phone.images[0]`, which the public `/api/phones` endpoint returns to customers. The backend stores the Cloudinary public ID separately so replacement and deletion can clean up the old image.
 
 When an existing phone has no saved image, the admin inventory lookup checks Cloudinary image public IDs for an exact model slug match. For example, `iPhone 18 Pro Max` matches `iphone-18-pro-max.jpg` or `iphone-18-pro-max.avif`. Extensions are ignored; names are normalized from the model at runtime, with no per-model mapping or generated suffix. A match is saved to the phone record and then appears in both admin and customer inventory. Cloudinary credentials stay on the backend.
 
-The Buy `Phone` record remains the source of truth across roles: admins manage it, customers see available phones and their purchased phone details, and executives receive the linked phone details only on assigned tasks. Trade-in pricing uses the separate `SellDevice` catalog; admin, customer, and assigned executive order views resolve that same catalog record for its current model and cover image.
+The Buy `Phone` record remains the source of truth for refurbished resale stock: each record represents one physical unit, admins add a record after refurbishment, and the customer Buy page reserves one available unit per purchase. The Sell Devices view reads matching Phone records by normalized model and storage, so available and total procurement counts update from Buy Inventory without a manual sync. Trade-in pricing and its order counts remain attached to the `SellDevice` catalog; admin, customer, and assigned executive order views resolve that same catalog record for its current model and cover image. Model matching ignores spaces, punctuation, and an optional Apple prefix.
+
+### Trade-in to resale lifecycle
+
+1. Customers submit trade-in orders from the Sell flow; those orders stay in the order workflow for inspection, negotiation, and completion.
+2. After the phone is refurbished and ready to sell, the admin adds one physical unit in **Buy Inventory Management**, including its storage, condition, resale price, and buyer-visible details.
+3. **Sell Devices Management** reads matching Buy Inventory units and trade-in order counts live. It also lists Buy-only models so the directory stays visible across both tabs.
+4. The Buy page shows listed units, disables purchase for unavailable units, and refreshes stock in the background. A successful purchase reserves one unit; a cancellation releases that same unit.
+
+Buy Inventory owns resale-unit add/edit/delete. Edit/remove actions in Sell Devices Management apply only to the separate trade-in eligibility and quote catalog.
 
 Buy inventory endpoints require an admin JWT:
 

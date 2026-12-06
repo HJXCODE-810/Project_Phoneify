@@ -7,6 +7,7 @@ const { getOrderConfirmationHtml, getOrderCancellationHtml, getTradeInInvoiceHtm
 const { validateDateSelection, formatDateInfo } = require('../utils/slotUtils');
 const { getSupabaseAdmin, getBucketName } = require('../services/supabaseService');
 const { prisma } = require('../services/prisma');
+const { releasePurchaseReservation } = require('../services/inventoryService');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -318,14 +319,7 @@ async function cancelOrder(req, res, next) {
     order.status = 'cancelled';
     await order.save();
 
-    // Make phone available again if it's a purchase order
-    if (order.phoneId && !order.isTradeIn) {
-      const phone = await Phone.findById(order.phoneId._id);
-      if (phone) {
-        phone.isAvailable = true;
-        await phone.save();
-      }
-    }
+    await releasePurchaseReservation(order);
 
     // Send cancellation email to customer
     if (order.customerId.email) {

@@ -29,7 +29,6 @@ import {
   updateSellVariant,
   deleteSellVariant,
   uploadDeviceImage,
-  syncSoldCounts
 } from '../api/sellAdmin';
 import { fetchSellQuestions } from '../api/sell';
 import Button from '../components/Button';
@@ -111,7 +110,6 @@ const AdminPage = () => {
     model: '',
     displayName: '',
     slug: '',
-    soldCount: 0,
     tagline: '',
     sortOrder: 0,
     coverImage: ''
@@ -205,6 +203,27 @@ const AdminPage = () => {
       setLoading(false);
     }
   };
+
+  const refreshSellDevices = async () => {
+    try {
+      const response = await getAllSellDevices();
+      setSellDevices(response.devices || []);
+      setError('');
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'Could not refresh sell device stock');
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab !== 'sell-devices') return undefined;
+    refreshSellDevices();
+    const intervalId = window.setInterval(refreshSellDevices, 20000);
+    window.addEventListener('focus', refreshSellDevices);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', refreshSellDevices);
+    };
+  }, [activeTab]);
 
   const loadDeviceAgeQuestion = async () => {
     try {
@@ -1323,30 +1342,22 @@ const AdminPage = () => {
             <h2 className="text-2xl font-bold text-gray-900">Sell Devices Management</h2>
             <div className="flex gap-3">
               <Button
-                onClick={async () => {
-                  if (window.confirm('Sync sold counts from completed orders? This will update all devices.')) {
-                    try {
-                      const result = await syncSoldCounts();
-                      alert(`Successfully synced! Updated ${result.updatedCount} device(s).`);
-                      await loadData();
-                    } catch (error) {
-                      console.error('Failed to sync sold counts:', error);
-                      alert('Failed to sync sold counts');
-                    }
-                  }
-                }}
+                onClick={refreshSellDevices}
                 className="bg-blue-500 hover:bg-blue-600"
               >
-                🔄 Sync Sold Counts
+                🔄 Refresh Live Counts
               </Button>
               <Button
                 onClick={() => setShowAddDevice(true)}
                 className="bg-emerald-500 hover:bg-emerald-600"
               >
-                + Add Device
+                + Add Trade-in Model
               </Button>
             </div>
           </div>
+          <p className="mx-4 mb-4 text-sm text-gray-600">
+            Live trade-in order counts and resale stock from Buy Inventory. Add, edit, or remove refurbished resale units in Buy Inventory; trade-in catalog actions below affect eligibility and quote models only.
+          </p>
           <div className="px-4 mb-6">
             <div className="rounded-3xl border border-amber-200 bg-gradient-to-r from-amber-50 to-orange-50 p-6 shadow-sm">
               <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -1455,7 +1466,9 @@ const AdminPage = () => {
                       <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900 border-r border-gray-200">Model</th>
                       <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900 border-r border-gray-200">Display Name</th>
                       <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900 border-r border-gray-200">Variants</th>
-                      <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900 border-r border-gray-200">Sold Count</th>
+                      <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900 border-r border-gray-200">Trade-in Orders</th>
+                      <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900 border-r border-gray-200">Buy Page Stock</th>
+                      <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900 border-r border-gray-200">Completed Trade-ins</th>
                       <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900 border-r border-gray-200">Sort Order</th>
                       <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Actions</th>
                     </tr>
@@ -1503,6 +1516,27 @@ const AdminPage = () => {
                         </td>
                         <td className="px-6 py-4 border-r border-gray-200">
                           <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800">
+                            {device.tradeInOrderCount || 0}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 border-r border-gray-200">
+                          <span className="block text-sm font-medium text-gray-900">
+                            {device.inventory?.availableUnits || 0} / {device.inventory?.totalUnits || 0} available
+                          </span>
+                          <span className={`mt-1 inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${device.inventory?.isAvailable ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                            {device.inventory?.isAvailable ? 'In stock' : device.inventory?.totalUnits ? 'Out of stock' : device.inventory?.procuredUnits ? 'Hidden from Buy page' : 'Not in Buy Inventory'}
+                          </span>
+                          {device.inventory?.hiddenUnits > 0 && (
+                            <p className="mt-1 text-xs text-gray-500">{device.inventory.hiddenUnits} hidden listing(s)</p>
+                          )}
+                          {device.inventory?.variants?.length > 0 && (
+                            <p className="mt-1 text-xs text-gray-500">
+                              {device.inventory.variants.map((variant) => `${variant.storageLabel}: ${variant.inventory?.availableUnits || 0}/${variant.inventory?.totalUnits || 0}`).join(' · ')}
+                            </p>
+                          )}
+                        </td>
+                        <td className="px-6 py-4 border-r border-gray-200">
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800">
                             {device.soldCount || 0}
                           </span>
                         </td>
@@ -1511,6 +1545,7 @@ const AdminPage = () => {
                         </td>
                         <td className="px-6 py-4">
                           <div className="flex gap-2">
+                            {device.hasSellCatalogEntry ? <>
                             <button
                               onClick={() => {
                                 setEditDevice(device);
@@ -1518,7 +1553,6 @@ const AdminPage = () => {
                                   model: device.model,
                                   displayName: device.displayName,
                                   slug: device.slug,
-                                  soldCount: device.soldCount || 0,
                                   tagline: device.tagline || '',
                                   sortOrder: device.sortOrder || 0,
                                   coverImage: device.coverImage || ''
@@ -1529,7 +1563,7 @@ const AdminPage = () => {
                               }}
                               className="text-blue-600 hover:text-blue-800 text-sm font-medium"
                             >
-                              Edit
+                              Edit trade-in
                             </button>
                             <button
                               onClick={async () => {
@@ -1545,8 +1579,16 @@ const AdminPage = () => {
                               }}
                               className="text-red-600 hover:text-red-800 text-sm font-medium"
                             >
-                              Delete
+                              Remove trade-in
                             </button>
+                            </> : (
+                              <button
+                                onClick={() => setActiveTab('buy-inventory')}
+                                className="text-emerald-700 hover:text-emerald-900 text-sm font-medium"
+                              >
+                                Manage in Buy Inventory
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -2145,7 +2187,6 @@ const AdminPage = () => {
                     model: '',
                     displayName: '',
                     slug: '',
-                    soldCount: 0,
                     tagline: '',
                     sortOrder: 0,
                     coverImage: ''
@@ -2341,7 +2382,6 @@ const AdminPage = () => {
                       model: '',
                       displayName: '',
                       slug: '',
-                      soldCount: 0,
                       tagline: '',
                       sortOrder: 0,
                       coverImage: ''
@@ -2392,7 +2432,6 @@ const AdminPage = () => {
                     model: '',
                     displayName: '',
                     slug: '',
-                    soldCount: 0,
                     tagline: '',
                     sortOrder: 0,
                     coverImage: ''
@@ -2585,7 +2624,6 @@ const AdminPage = () => {
                       model: '',
                       displayName: '',
                       slug: '',
-                      soldCount: 0,
                       tagline: '',
                       sortOrder: 0,
                       coverImage: ''
