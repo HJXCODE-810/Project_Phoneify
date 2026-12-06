@@ -5,6 +5,12 @@ const Order = require('../models/Order');
 const { ensureSellSeedData } = require('../services/sellSeedService');
 const { getSellCatalogSnapshot } = require('../services/sellCatalogSnapshot');
 const {
+  MAX_SELL_MODEL_LENGTH,
+  buildSellDisplayName,
+  normalizeSellModel,
+  slugifySellModel,
+} = require('../services/sellDeviceName');
+const {
   uploadImage: uploadToCloudinary,
   deleteImage: deleteCloudinaryImage,
   findImageForModel,
@@ -39,24 +45,6 @@ function hasExpectedImageSignature(file) {
   if (mimetype === 'image/webp') return buffer.length >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP';
   if (mimetype === 'image/avif') return buffer.length >= 16 && buffer.toString('ascii', 4, 8) === 'ftyp' && /avif|avis/.test(buffer.toString('ascii', 8, Math.min(buffer.length, 64)));
   return false;
-}
-
-function slugifySellModel(model) {
-  return String(model || '')
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-}
-
-function buildSellDisplayName(brand, model) {
-  const cleanModel = String(model || '').trim().replace(/\s+/g, ' ');
-  if (!cleanModel || brand === 'Android') return cleanModel;
-
-  const withoutApplePrefix = cleanModel.replace(/^apple\s+/i, '');
-  const formattedModel = withoutApplePrefix.replace(/^iphone\b/i, 'iPhone');
-  return `Apple ${formattedModel}`;
 }
 
 async function getSellPricingSnapshot(req, res, next) {
@@ -189,14 +177,15 @@ async function getAllSellDevices(req, res, next) {
 async function addSellDevice(req, res, next) {
   try {
     const { brand, model, tagline, highlightStats, variants, sortOrder, coverImage } = req.body;
-    if (typeof model !== 'string' || !model.trim()) {
-      return res.status(400).json({ message: 'model must be a non-empty string' });
+    if (typeof model === 'string' && model.length > MAX_SELL_MODEL_LENGTH) {
+      return res.status(400).json({ message: `model must be no longer than ${MAX_SELL_MODEL_LENGTH} characters` });
     }
+    const normalizedModel = normalizeSellModel(model);
+    if (!normalizedModel) return res.status(400).json({ message: 'model must be a non-empty string' });
     const normalizedBrand = brand === undefined ? 'Apple' : brand;
     if (!['Apple', 'Android'].includes(normalizedBrand)) {
       return res.status(400).json({ message: 'brand must be Apple or Android' });
     }
-    const normalizedModel = model.trim().replace(/\s+/g, ' ');
     const slug = slugifySellModel(normalizedModel);
     if (!slug) return res.status(400).json({ message: 'model must contain letters or numbers' });
 
@@ -243,12 +232,16 @@ async function updateSellDevice(req, res, next) {
     if (brand !== undefined && !['Apple', 'Android'].includes(brand)) {
       return res.status(400).json({ message: 'brand must be Apple or Android' });
     }
-    if (model !== undefined && (typeof model !== 'string' || !model.trim())) {
+    if (model !== undefined && typeof model !== 'string') {
       return res.status(400).json({ message: 'model must be a non-empty string' });
+    }
+    if (typeof model === 'string' && model.length > MAX_SELL_MODEL_LENGTH) {
+      return res.status(400).json({ message: `model must be no longer than ${MAX_SELL_MODEL_LENGTH} characters` });
     }
     if (brand !== undefined || model !== undefined) {
       const nextBrand = brand ?? device.brand ?? 'Apple';
-      const nextModel = model === undefined ? device.model : model.trim().replace(/\s+/g, ' ');
+      const nextModel = model === undefined ? device.model : normalizeSellModel(model);
+      if (!nextModel) return res.status(400).json({ message: 'model must be a non-empty string' });
       const nextSlug = slugifySellModel(nextModel);
       if (!nextSlug) return res.status(400).json({ message: 'model must contain letters or numbers' });
 

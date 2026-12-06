@@ -15,6 +15,7 @@
 - Never print or copy values from `.env` files. Do not log OTPs, JWTs, identity document numbers, SMTP credentials, or authorization headers.
 - Keep ID document files private in Supabase Storage and preserve the separation between file storage and Prisma/Postgres metadata.
 - Keep the email service and backend secrets distinct and verify their intended matching relationships in the deployment docs before changing auth headers or cron wiring.
+- Treat regular expressions applied to request-controlled or otherwise untrusted strings as security-sensitive. Avoid ambiguous repeated alternatives or nested quantifiers; cap input lengths and prefer deterministic character-by-character parsers. Add regression cases for long adversarial strings and review regex-related CodeQL alerts before pushing.
 
 ## Verification
 

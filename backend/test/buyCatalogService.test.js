@@ -12,6 +12,7 @@ test('storage values normalize numeric GB/TB input and equivalent 1024 GB labels
   assert.deepEqual(parseStorageLabel('1TB'), { amount: '1', unit: 'TB' });
   assert.equal(normalizeStorageLabel('0 GB'), null);
   assert.equal(normalizeStorageLabel('512 MB'), null);
+  assert.equal(normalizeStorageLabel(`9${' '.repeat(10000)}GB`), null);
 });
 
 test('Buy catalog groups one model with storage variants and counts matching physical units', () => {
