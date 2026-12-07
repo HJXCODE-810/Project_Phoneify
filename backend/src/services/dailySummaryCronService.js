@@ -18,7 +18,7 @@ function getDailySummaryDayKey(now = new Date()) {
 async function sendDailySummariesToAllAdmins({ force = false, jobId = null } = {}) {
   const today = getIstDayStart();
   const admins = await User.find({ role: 'admin', 'emailNotifications.dailySummary': true, email: { $exists: true, $ne: null } });
-  const result = { sent: 0, skipped: 0, failed: 0 };
+  const result = { eligible: admins.length, sent: 0, skipped: 0, failed: 0 };
   const configuredConcurrency = Number(process.env.DAILY_SUMMARY_CONCURRENCY);
   const concurrency = Number.isSafeInteger(configuredConcurrency) && configuredConcurrency > 0
     ? Math.min(configuredConcurrency, 10) : 3;
@@ -55,7 +55,7 @@ async function sendDailySummariesToAllAdmins({ force = false, jobId = null } = {
         }, { $set: {
           'emailNotifications.summaryLockToken': token,
           'emailNotifications.summaryLockedUntil': new Date(now.getTime() + 10 * 60 * 1000),
-        } }, { new: true });
+        } }, { returnDocument: 'after' });
         if (!claimed) {
           const current = await User.findById(admin._id);
           if ((jobId && current?.emailNotifications?.lastSummaryJobId === jobId) || (!force && current?.emailNotifications?.lastSummaryDate >= today)) result.skipped += 1;

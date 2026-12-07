@@ -37,6 +37,13 @@ async function processJob(job) {
 
       // Delegate payload computation and sending to the service to avoid duplication
       const delivery = await sendDailySummariesToAllAdmins({ jobId, force: job.payload?.force === true });
+      console.log('Daily summary delivery result', {
+        jobId,
+        eligible: delivery.eligible,
+        sent: delivery.sent,
+        skipped: delivery.skipped,
+        failed: delivery.failed,
+      });
 
       job.status = 'completed';
       job.result = { completedAt: new Date().toISOString(), delivery };
@@ -74,7 +81,7 @@ async function claimNextJob() {
   }, {
     $set: { status: 'in-progress', lockedAt: new Date() },
     $inc: { attempts: 1 },
-  }, { sort: { createdAt: 1 }, new: true }).exec();
+  }, { sort: { createdAt: 1 }, returnDocument: 'after' }).exec();
 }
 
 async function pollLoop() {
