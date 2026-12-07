@@ -1,4 +1,5 @@
 const { matchesExpectedOffer } = require('../services/tradeInOfferPolicy');
+const mongoose = require('mongoose');
 const User = require('../models/User');
 const Phone = require('../models/Phone');
 const Order = require('../models/Order');
@@ -925,9 +926,11 @@ async function approveFinalPrice(req, res, next) {
 async function finalizeTradeInDeal(req, res, next) {
   try {
     const { orderId } = req.body;
-    if (!orderId) return res.status(400).json({ message: 'orderId is required' });
+    if (typeof orderId !== 'string' || orderId.length !== 24 || !/^[a-fA-F0-9]{24}$/.test(orderId)) {
+      return res.status(400).json({ message: 'orderId must be a valid ID' });
+    }
 
-    const order = await Order.findById(orderId)
+    const order = await Order.findById(new mongoose.Types.ObjectId(orderId))
       .populate('customerId', 'name email idVerification')
       .populate('executiveId', 'name email');
     if (!order || !order.isTradeIn) {

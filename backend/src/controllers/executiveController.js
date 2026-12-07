@@ -1,4 +1,5 @@
 const Task = require('../models/Task');
+const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const { releasePurchaseReservation } = require('../services/inventoryService');
 const { hasPendingCancellationRequest, isTerminalOrderStatus } = require('../services/orderStatusPolicy');
@@ -104,8 +105,11 @@ async function submitVerification(req, res, next) {
     const { orderId, imeiNumber, actualAnswers = {}, actualConditionNotes = '', additionalDamages = [] } = req.body;
     const normalizedImei = typeof imeiNumber === 'string' ? imeiNumber.trim() : '';
 
-    if (!orderId || !/^[0-9]{15}$/.test(normalizedImei)) {
-      return res.status(400).json({ message: 'orderId and imeiNumber are required' });
+    if (typeof orderId !== 'string' || orderId.length !== 24 || !/^[a-fA-F0-9]{24}$/.test(orderId)) {
+      return res.status(400).json({ message: 'orderId must be a valid ID' });
+    }
+    if (!/^[0-9]{15}$/.test(normalizedImei)) {
+      return res.status(400).json({ message: 'A valid 15-digit IMEI number is required' });
     }
     if (actualAnswers === null || typeof actualAnswers !== 'object' || Array.isArray(actualAnswers)) {
       return res.status(400).json({ message: 'actualAnswers must be an object' });
@@ -118,7 +122,7 @@ async function submitVerification(req, res, next) {
     }
 
     const order = await Order.findOne({
-      _id: orderId,
+      _id: new mongoose.Types.ObjectId(orderId),
       executiveId: req.user.id,
       isTradeIn: true,
       status: { $in: ['assigned', 'picked-up', 'in-verification'] },

@@ -287,6 +287,8 @@ For issues or questions:
 
 ### Customer and executive workflow refinements
 
+Trade-in final approval and executive inspection accept only string order IDs containing exactly 24 hexadecimal characters. Both controllers construct a MongoDB ObjectId before querying; objects, arrays, operator payloads and malformed IDs return HTTP 400 without an order lookup. Executive queries also retain the assigned executive, trade-in type and allowed-status filters. Regression coverage includes adversarial inputs and validates the typed query and authorization scope.
+
 The customer flow is **Device → Condition → Estimate → Pickup details → Review and submit**. Pickup date, address, contact preference and IMEI share one step. A final review displays all submitted condition answers and pickup details before any order is created. Each transition moves focus and scroll to the new step. Incomplete condition sections are identified and focused.
 
 Both quote calculation and request submission validate every active condition question. Selecting no issues clears incompatible defects; box and charger each require an explicit present/missing answer. Customer and executive screens share `shared/tradeInQuestionRules.json`; the backend validates the same rules and saves them with the questionnaire snapshot for inspection. Flat and percentage deductions are preserved. Executive findings that differ from declared condition or IMEI require explanatory notes; IMEI mismatches continue to require admin review.

@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const mongoose = require('mongoose');
 const fs = require('node:fs');
 const path = require('node:path');
 const { after, afterEach, beforeEach, test } = require('node:test');
@@ -538,9 +539,60 @@ test('sell negotiation waits for final admin approval after customer accepts', a
   assert.equal(counterOrder.status, 'awaiting-final-approval');
 });
 
+test('trade-in final approval and inspection reject invalid IDs before querying orders', async () => {
+  let queryCount = 0;
+  const rejectQuery = () => { queryCount += 1; assert.fail('Invalid IDs must not reach MongoDB'); };
+  stub(Order, 'findById', rejectQuery);
+  stub(Order, 'findOne', rejectQuery);
+  const invalidIds = [
+    undefined, null, '', false, 123, { $ne: null }, { $gt: '' },
+    { $regex: '.*' }, { _id: { $ne: null } }, [], ['000000000000000000000011'],
+    'not-an-object-id', 'g'.repeat(24), 'a'.repeat(23), 'a'.repeat(25),
+    'a'.repeat(100000), 'a'.repeat(23) + '\n',
+  ];
+  for (const orderId of invalidIds) {
+    const adminResponse = await invokeController(adminController.finalizeTradeInDeal, {
+      user: { id: 'test-admin' }, body: { orderId },
+    });
+    assert.equal(adminResponse.statusCode, 400);
+    const executiveResponse = await invokeController(executiveController.submitVerification, {
+      user: { id: 'test-executive' },
+      body: { orderId, imeiNumber: '111111111111111', actualAnswers: {} },
+    });
+    assert.equal(executiveResponse.statusCode, 400);
+  }
+  assert.equal(queryCount, 0);
+});
+
+test('validated trade-in IDs are queried as ObjectIds and preserve executive assignment scoping', async () => {
+  const orderId = 'ABCDEF000000000000000011';
+  stub(Order, 'findById', (id) => {
+    assert.ok(id instanceof mongoose.Types.ObjectId);
+    assert.equal(id.toHexString(), orderId.toLowerCase());
+    return { populate() { return this; }, then(resolve, reject) { return Promise.resolve(null).then(resolve, reject); } };
+  });
+  const adminResponse = await invokeController(adminController.finalizeTradeInDeal, {
+    user: { id: 'test-admin' }, body: { orderId },
+  });
+  assert.equal(adminResponse.statusCode, 404);
+
+  stub(Order, 'findOne', (filter) => {
+    assert.ok(filter._id instanceof mongoose.Types.ObjectId);
+    assert.equal(filter._id.toHexString(), orderId.toLowerCase());
+    assert.equal(filter.executiveId, 'assigned-executive');
+    assert.equal(filter.isTradeIn, true);
+    assert.deepEqual(filter.status, { $in: ['assigned', 'picked-up', 'in-verification'] });
+    return { populate: async () => null };
+  });
+  const executiveResponse = await invokeController(executiveController.submitVerification, {
+    user: { id: 'assigned-executive' }, body: { orderId, imeiNumber: '111111111111111' },
+  });
+  assert.equal(executiveResponse.statusCode, 404);
+});
+
 test('executive inspection uses the saved deduction rules and ignores client price input', async () => {
   const order = {
-    _id: 'trade-in-inspection',
+    _id: '000000000000000000000011',
     executiveId: 'test-executive',
     isTradeIn: true,
     status: 'assigned',
@@ -597,7 +649,7 @@ test('executive inspection uses the saved deduction rules and ignores client pri
 
 test('admin offer does not complete a trade-in; explicit final approval requires agreement', async () => {
   const order = {
-    _id: 'trade-in-final',
+    _id: '000000000000000000000012',
     isTradeIn: true,
     status: 'in-verification',
     customerId: { name: 'Test Customer', email: '' },
