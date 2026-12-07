@@ -7,7 +7,7 @@ import {
   updateSellQuestionOption,
 } from '../api/admin';
 
-const SellPricingPage = () => {
+const SellPricingPage = ({ embedded = false }) => {
   const navigate = useNavigate();
   const [snapshot, setSnapshot] = useState({ devices: [], questions: [] });
   const [variantDrafts, setVariantDrafts] = useState({});
@@ -62,6 +62,7 @@ const SellPricingPage = () => {
       setSavingKey(key);
       await updateSellVariant(deviceId, variantId, { approxPrice: Number(variantDrafts[key]) });
       await loadSnapshot();
+      setSavingKey('');
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to update price');
       setSavingKey('');
@@ -77,6 +78,7 @@ const SellPricingPage = () => {
         penaltyValue: Number(optionValueDrafts[key]),
       });
       await loadSnapshot();
+      setSavingKey('');
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to update deduction');
       setSavingKey('');
@@ -84,18 +86,18 @@ const SellPricingPage = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 py-12 px-6">
+    <div className={embedded ? "min-w-0" : "min-h-screen bg-gray-50 py-8 px-4"}>
       <div className="max-w-7xl mx-auto space-y-10">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
             <p className="text-sm uppercase tracking-[0.4em] text-emerald-500">Pricing console</p>
-            <h1 className="text-4xl font-bold text-gray-900 mt-3">Sell Phone Controls</h1>
-            <p className="text-gray-600 mt-2">Adjust refurbished base prices per variant and deduction sliders per questionnaire option.</p>
+            <h1 className="text-2xl font-bold text-gray-900 mt-3">Trade-in base offers & rules</h1>
+            <p className="text-gray-600 mt-2">Set what you offer customers for each storage variant and the deductions applied to their condition answers.</p>
           </div>
-          <div className="flex gap-3">
-            <Button type="button" className="bg-gray-200 text-gray-900 hover:bg-gray-300" onClick={() => navigate('/admin')}>
+          <div className="flex flex-wrap gap-3">
+            {!embedded && <Button type="button" className="bg-gray-200 text-gray-900 hover:bg-gray-300" onClick={() => navigate('/admin')}>
               ← Back to Admin
-            </Button>
+            </Button>}
             <Button type="button" className="bg-emerald-500 hover:bg-emerald-600" onClick={loadSnapshot}>
               Refresh data
             </Button>
@@ -110,18 +112,18 @@ const SellPricingPage = () => {
           <div className="h-64 rounded-3xl bg-white shadow animate-pulse" />
         ) : (
           <div className="space-y-10">
-            <section className="bg-white border border-gray-200 rounded-3xl p-8 shadow-sm">
+            <section className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-6 shadow-sm">
               <div className="mb-8">
                 <p className="text-sm uppercase tracking-[0.4em] text-emerald-500">Devices</p>
-                <h2 className="text-2xl font-bold text-gray-900 mt-2">Base refurbished prices</h2>
+                <h2 className="text-2xl font-bold text-gray-900 mt-2">Base trade-in offers</h2>
               </div>
               <div className="space-y-6">
                 {snapshot.devices.map((device) => (
-                  <div key={device._id} className="border border-gray-100 rounded-2xl p-6">
+                  <div key={device._id} className="border border-gray-100 rounded-2xl p-4 sm:p-6">
                     <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-4">
                       <div>
                         <h3 className="text-xl font-semibold text-gray-900">{device.displayName || device.model}</h3>
-                        <p className="text-sm text-gray-500">{device.soldCount}+ units sold · {device.tagline || 'Custom payout'}</p>
+                        <p className="text-sm text-gray-500">{device.tagline || 'Starting offer before condition deductions'}</p>
                       </div>
                     </div>
                     <div className="grid gap-4 md:grid-cols-2">
@@ -135,9 +137,9 @@ const SellPricingPage = () => {
                                 <span className="text-xs px-3 py-1 rounded-full bg-emerald-100 text-emerald-700">{variant.badge}</span>
                               )}
                             </div>
-                            <div className="flex items-center gap-3">
-                              <div className="flex-1">
-                                <label className="text-xs text-gray-500">Approx price (₹)</label>
+                            <div className="flex flex-wrap items-center gap-3">
+                              <div className="min-w-0 flex-1">
+                                <label className="text-xs text-gray-500">Base offer (₹)</label>
                                 <input
                                   type="number"
                                   min={0}
@@ -169,14 +171,14 @@ const SellPricingPage = () => {
               </div>
             </section>
 
-            <section className="bg-white border border-gray-200 rounded-3xl p-8 shadow-sm">
+            <section className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-6 shadow-sm">
               <div className="mb-8">
                 <p className="text-sm uppercase tracking-[0.4em] text-emerald-500">Deduction rules</p>
                 <h2 className="text-2xl font-bold text-gray-900 mt-2">Questionnaire penalties</h2>
               </div>
               <div className="space-y-6">
                 {snapshot.questions.map((question) => (
-                  <div key={question._id} className="border border-gray-100 rounded-2xl p-6">
+                  <div key={question._id} className="border border-gray-100 rounded-2xl p-4 sm:p-6">
                     <div className="mb-4">
                       <h3 className="text-xl font-semibold text-gray-900">{question.title}</h3>
                       {question.description && (
@@ -188,13 +190,13 @@ const SellPricingPage = () => {
                         const key = `${question._id}-${option.key}`;
                         return (
                           <div key={option.key} className="flex flex-col lg:flex-row lg:items-center gap-3 border border-gray-100 rounded-2xl p-4">
-                            <div className="flex-1">
+                            <div className="min-w-0 flex-1">
                               <p className="font-semibold text-gray-900">{option.label}</p>
                               {option.description && (
                                 <p className="text-sm text-gray-500">{option.description}</p>
                               )}
                             </div>
-                            <div className="flex items-center gap-3">
+                            <div className="flex flex-wrap items-center gap-3">
                               <select
                                 value={optionTypeDrafts[key] || 'flat'}
                                 onChange={(e) =>

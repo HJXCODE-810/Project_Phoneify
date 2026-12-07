@@ -12,6 +12,16 @@ export async function addBuyPhone(formData) {
   return data;
 }
 
+export async function setBuyVariantPrice(payload) {
+  const { data } = await api.patch('/api/admin/phones/variant-price', payload);
+  return data;
+}
+
+export async function setBuyVariantListing(payload) {
+  const { data } = await api.patch('/api/admin/phones/variant-listing', payload);
+  return data;
+}
+
 export async function updateBuyPhone(phoneId, payload) {
   const { data } = await api.patch(`/api/admin/phones/${phoneId}`, payload);
   return data;

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import TradeInPriceSummary from '../components/TradeInPriceSummary';
+import { expectedTradeInOffer, getTradeInPrices, formatTradeInMoney, getIdVerificationLabel, getTradeInProgress } from '../utils/tradeInPresentation';
 import Button from '../components/Button';
-import { getMyOrders, updatePickupSlot, requestCancellation, cancelByCustomer, uploadIdDocument, getIdVerificationStatus } from '../api/orders';
+import { getMyOrders, updatePickupSlot, requestCancellation, cancelByCustomer, uploadIdDocument, getIdVerificationStatus, proposeNegotiation, acceptCounterOffer } from '../api/orders';
 import { fetchAvailableSlots } from '../api/sell';
 import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
 
@@ -22,6 +24,8 @@ const MySellOrdersPage = () => {
   const [idFile, setIdFile] = useState(null);
   const [idNumber, setIdNumber] = useState('');
   const [idUploading, setIdUploading] = useState(false);
+  const [offerDrafts, setOfferDrafts] = useState({});
+  const [negotiatingOrderId, setNegotiatingOrderId] = useState(null);
 
   useEffect(() => {
     loadOrders();
@@ -176,6 +180,8 @@ const MySellOrdersPage = () => {
         return 'bg-purple-100 text-purple-800';
       case 'awaiting-customer-approval':
         return 'bg-orange-100 text-orange-800';
+      case 'awaiting-final-approval':
+        return 'bg-indigo-100 text-indigo-800';
       case 'completed':
       case 'delivered':
         return 'bg-green-100 text-green-800';
@@ -184,6 +190,41 @@ const MySellOrdersPage = () => {
         return 'bg-red-100 text-red-800';
       default:
         return 'bg-gray-100 text-gray-800';
+    }
+  };
+
+  const handleAcceptTradeInOffer = async (orderId) => {
+    try {
+      setNegotiatingOrderId(orderId);
+      await acceptCounterOffer(orderId, expectedTradeInOffer(orders.find((order) => order._id === orderId)));
+      await loadOrders();
+      alert('You accepted the offer. The admin will complete the final approval.');
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to accept offer');
+      if (err.response?.status === 409) await loadOrders();
+    } finally {
+      setNegotiatingOrderId(null);
+    }
+  };
+
+  const handleCounterTradeInOffer = async (orderId) => {
+    const draft = offerDrafts[orderId] || {};
+    const amount = Number(draft.amount);
+    if (!Number.isFinite(amount) || amount < 500) {
+      alert('Enter an amount of at least ₹500');
+      return;
+    }
+    try {
+      setNegotiatingOrderId(orderId);
+      await proposeNegotiation(orderId, Math.round(amount), draft.notes || '', expectedTradeInOffer(orders.find((order) => order._id === orderId)));
+      await loadOrders();
+      setOfferDrafts((prev) => ({ ...prev, [orderId]: { amount: '', notes: '' } }));
+      alert('Your counter offer was sent to Phoneify for review.');
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to send counter offer');
+      if (err.response?.status === 409) await loadOrders();
+    } finally {
+      setNegotiatingOrderId(null);
     }
   };
 
@@ -285,7 +326,7 @@ const MySellOrdersPage = () => {
           </div>
         )}
 
-        {orders.length === 0 ? (
+        {error && orders.length === 0 ? <button type="button" onClick={loadOrders} className="rounded-xl border border-red-200 bg-white px-4 py-3 font-semibold text-red-800">Retry loading orders</button> : orders.length === 0 ? (
           <div className="text-center py-16 bg-white rounded-3xl border border-gray-200">
             <p className="text-gray-600 mb-4">You haven't placed any sell orders yet.</p>
             <a href="/sell" className="text-emerald-600 hover:text-emerald-700 font-semibold">
@@ -326,7 +367,7 @@ const MySellOrdersPage = () => {
                 <div className="flex items-center gap-4">
                   <span className="text-3xl">✅</span>
                   <div className="flex-1">
-                    <h3 className="text-xl font-bold text-emerald-900 mb-1">ID Verified</h3>
+                    <h3 className="text-xl font-bold text-emerald-900 mb-1">{getIdVerificationLabel(idVerification)}</h3>
                     <p className="text-emerald-700">
                       Your ID document has been uploaded successfully. 
                       {idVerification.verifiedByAdmin ? (
@@ -401,8 +442,8 @@ const MySellOrdersPage = () => {
                       </div>
                     </div>
                     <div className="text-right">
-                      <p className="text-sm text-gray-600 mb-1">Quoted Price</p>
-                      <p className="text-3xl font-black text-emerald-600">₹{order.tradeInDetails.calculatedPrice?.toLocaleString('en-IN')}</p>
+                      <p className="text-sm text-gray-600 mb-1">{getTradeInPrices(order).label}</p>
+                      <p className="text-3xl font-black text-emerald-600">{formatTradeInMoney(getTradeInPrices(order).amount)}</p>
                     </div>
                   </div>
                 </div>
@@ -415,7 +456,7 @@ const MySellOrdersPage = () => {
                       <div>
                         <p className="text-sm font-semibold text-gray-600 uppercase tracking-wide mb-2">Status</p>
                         <span className={`inline-block px-4 py-2 rounded-full text-sm font-semibold ${getStatusBadgeColor(order.status)}`}>
-                          {order.status.replace('-', ' ').toUpperCase()}
+                          {order.status.replaceAll('-', ' ').toUpperCase()}
                         </span>
                       </div>
 
@@ -571,44 +612,83 @@ const MySellOrdersPage = () => {
                     </div>
                   </div>
 
-                  {/* Price Approval Section */}
-                  {order.tradeInDetails.priceApproval && (
-                    <div className="bg-purple-50 border border-purple-200 rounded-2xl p-6 mb-8">
-                      <p className="text-sm font-semibold text-purple-800 uppercase tracking-wide mb-4">💰 Price Approval</p>
-                      <div className="space-y-3 text-sm">
-                        <div className="flex justify-between">
-                          <span className="text-gray-700">Initial Price:</span>
-                          <span className="font-semibold">₹{order.tradeInDetails.priceApproval.beforeVisitPrice?.toLocaleString('en-IN') || 'N/A'}</span>
-                        </div>
-                        {order.tradeInDetails.priceApproval.afterVisitPrice && (
-                          <div className="flex justify-between">
-                            <span className="text-gray-700">After Inspection:</span>
-                            <span className="font-semibold">₹{order.tradeInDetails.priceApproval.afterVisitPrice.toLocaleString('en-IN')}</span>
+                  <section className="mb-8 rounded-2xl border border-gray-200 bg-white p-5"><h4 className="mb-3 font-semibold text-gray-900">Trade-in value and progress</h4><TradeInPriceSummary order={order} /></section>
+
+                  {(() => {
+                    const negotiation = order.tradeInDetails.negotiation;
+                    const latestOffer = negotiation?.history?.[negotiation.history.length - 1];
+                    const isAdminOffer = order.status === 'awaiting-customer-approval'
+                      && negotiation?.isActive && latestOffer?.offeredBy === 'admin';
+                    const isWaitingOnAdmin = negotiation?.isActive
+                      && negotiation.status === 'admin-reviewing';
+                    return (
+                      <div className="bg-white border border-emerald-200 rounded-2xl p-6 mb-8">
+                        <p className="text-sm font-semibold text-emerald-800 uppercase tracking-wide mb-3">Trade-in offer and negotiation</p>
+                        {latestOffer ? (
+                          <div className="mb-4 rounded-xl bg-emerald-50 p-4">
+                            <p className="font-semibold text-gray-900">
+                              {latestOffer.offeredBy === 'admin' ? 'Phoneify offer' : 'Your counter offer'}: ₹{Number(latestOffer.amount).toLocaleString('en-IN')}
+                            </p>
+                            {latestOffer.notes && <p className="mt-1 text-sm text-gray-600">{latestOffer.notes}</p>}
+                            {latestOffer.offeredBy === 'admin' && latestOffer.response === 'pending' && (
+                              <p className="mt-1 text-sm text-gray-600">Accept this amount or send a counter offer. Admin final approval is still required after agreement.</p>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="text-sm text-gray-600 mb-3">{['completed', 'cancelled', 'cancelled-by-customer', 'delivered'].includes(order.status) ? `Request closed: ${getTradeInProgress(order)}.` : 'The executive inspection and admin review happen before an offer is shown here.'}</p>
+                        )}
+
+                        {isAdminOffer && (
+                          <div className="space-y-3">
+                            <button
+                              type="button"
+                              disabled={negotiatingOrderId === order._id}
+                              onClick={() => handleAcceptTradeInOffer(order._id)}
+                              className="rounded-xl bg-emerald-600 px-5 py-3 font-semibold text-white disabled:opacity-50"
+                            >
+                              {negotiatingOrderId === order._id ? 'Sending…' : 'Accept Phoneify offer'}
+                            </button>
+                            <div className="grid gap-3 md:grid-cols-[180px_1fr_auto]">
+                              <input
+                                type="number"
+                                min="500"
+                                step="1"
+                                value={offerDrafts[order._id]?.amount || ''}
+                                onChange={(event) => setOfferDrafts((prev) => ({
+                                  ...prev,
+                                  [order._id]: { ...prev[order._id], amount: event.target.value },
+                                }))}
+                                placeholder="Your amount (₹)"
+                                className="rounded-xl border border-gray-300 bg-white px-4 py-3 text-gray-900"
+                              />
+                              <input
+                                type="text"
+                                maxLength={1000}
+                                value={offerDrafts[order._id]?.notes || ''}
+                                onChange={(event) => setOfferDrafts((prev) => ({
+                                  ...prev,
+                                  [order._id]: { ...prev[order._id], notes: event.target.value },
+                                }))}
+                                placeholder="Optional note for the admin"
+                                className="rounded-xl border border-gray-300 bg-white px-4 py-3 text-gray-900"
+                              />
+                              <button
+                                type="button"
+                                disabled={negotiatingOrderId === order._id}
+                                onClick={() => handleCounterTradeInOffer(order._id)}
+                                className="rounded-xl border border-emerald-600 px-5 py-3 font-semibold text-emerald-700 disabled:opacity-50"
+                              >
+                                Send counter
+                              </button>
+                            </div>
                           </div>
                         )}
-                        {order.tradeInDetails.priceApproval.finalApprovedPrice && (
-                          <div className="flex justify-between">
-                            <span className="text-gray-700">Final Approved:</span>
-                            <span className="font-semibold text-emerald-600">₹{order.tradeInDetails.priceApproval.finalApprovedPrice.toLocaleString('en-IN')}</span>
-                          </div>
-                        )}
-                        <div className="pt-3 border-t border-purple-200">
-                          <span className={`inline-block px-3 py-1 rounded-full text-xs font-semibold ${
-                            order.tradeInDetails.priceApproval.approvalStatus === 'approved'
-                              ? 'bg-green-100 text-green-800'
-                              : order.tradeInDetails.priceApproval.approvalStatus === 'pending'
-                              ? 'bg-yellow-100 text-yellow-800'
-                              : 'bg-red-100 text-red-800'
-                          }`}>
-                            {order.tradeInDetails.priceApproval.approvalStatus.toUpperCase()}
-                          </span>
-                        </div>
-                        <p className="rounded-lg bg-white p-3 text-xs leading-5 text-purple-900">
-                          Online payout gateway coming soon. Until then, payouts are processed manually within 3-5 days after final price approval and ID verification.
-                        </p>
+                        {isWaitingOnAdmin && <p className="text-sm font-medium text-amber-700">Your counter offer is with the admin. You’ll see their response here.</p>}
+                        {order.status === 'awaiting-final-approval' && <p className="text-sm font-medium text-indigo-700">You and Phoneify agreed on the amount. The admin is completing final approval.</p>}
+                        {order.status === 'completed' && <p className="text-sm font-medium text-emerald-700">Trade-in completed. Final approved amount: {formatTradeInMoney(getTradeInPrices(order).approved)}</p>}
                       </div>
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   {/* Slot Updates History */}
                   {order.tradeInDetails.slotUpdates && order.tradeInDetails.slotUpdates.length > 0 && (

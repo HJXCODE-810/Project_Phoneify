@@ -1,0 +1,10 @@
+{
+  "screen-condition": { "exclusive": ["mint-screen"] },
+  "body-condition": {
+    "exclusive": ["body-pristine"],
+    "groups": [["minor-dents", "major-dents"]]
+  },
+  "accessories": {
+    "requiredGroups": [["has-box", "missing-box"], ["has-charger", "missing-charger"]]
+  }
+}

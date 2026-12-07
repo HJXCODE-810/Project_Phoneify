@@ -1,8 +1,9 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const mongoose = require('mongoose');
 const fs = require('node:fs');
 const path = require('node:path');
-const { after, afterEach, test } = require('node:test');
+const { after, afterEach, beforeEach, test } = require('node:test');
 
 // Route imports construct PrismaClient even though this suite mocks persistence.
 // Keep Prisma validation pointed at a local-only test URL so no real database is needed.
@@ -18,19 +19,28 @@ process.env.ADMIN_NOTIFICATION_EMAIL = '';
 const Phone = require('../src/models/Phone');
 const User = require('../src/models/User');
 const Order = require('../src/models/Order');
+const BuyStockAlert = require('../src/models/BuyStockAlert');
 const phoneRoutes = require('../src/routes/phoneRoutes');
 const orderRoutes = require('../src/routes/orderRoutes');
 const phoneAdminController = require('../src/controllers/phoneAdminController');
 const orderController = require('../src/controllers/orderController');
+const adminController = require('../src/controllers/adminController');
+const executiveController = require('../src/controllers/executiveController');
 const { generateAccessToken } = require('../src/services/tokenService');
 const { buildBuyCatalog } = require('../src/services/buyCatalogService');
 const { buildSellCatalogSnapshot } = require('../src/services/sellCatalogSnapshot');
 
 const originalMethods = new Map([
-  [Phone, { find: Phone.find, findById: Phone.findById, create: Phone.create, findOneAndUpdate: Phone.findOneAndUpdate, updateOne: Phone.updateOne }],
-  [User, { findById: User.findById }],
-  [Order, { create: Order.create, findOne: Order.findOne, exists: Order.exists }],
+  [Phone, { find: Phone.find, findById: Phone.findById, create: Phone.create, findOneAndUpdate: Phone.findOneAndUpdate, updateOne: Phone.updateOne, updateMany: Phone.updateMany }],
+  [User, { findById: User.findById, find: User.find }],
+  [Order, { create: Order.create, find: Order.find, findById: Order.findById, findOne: Order.findOne, exists: Order.exists, bulkWrite: Order.bulkWrite }],
+  [BuyStockAlert, { findOne: BuyStockAlert.findOne, findOneAndUpdate: BuyStockAlert.findOneAndUpdate, create: BuyStockAlert.create, updateOne: BuyStockAlert.updateOne }],
 ]);
+
+beforeEach(() => {
+  stub(Phone, 'find', () => ({ select() { return this; }, lean: async () => [] }));
+  stub(BuyStockAlert, 'updateOne', async () => ({ acknowledged: true }));
+});
 
 afterEach(() => {
   for (const [model, methods] of originalMethods) Object.assign(model, methods);
@@ -157,6 +167,7 @@ test('anonymous users can browse, while order creation and ID status stay custom
 test('only one concurrent buyer reserves a listed phone', async () => {
   let available = true;
   let ordersCreated = 0;
+  let savedOrderData;
   const phoneId = '507f1f77bcf86cd799439011';
   const phone = { _id: 'phone-1', model: 'iPhone 14', storage: '128GB', condition: 'Good', price: 35000 };
 
@@ -171,6 +182,7 @@ test('only one concurrent buyer reserves a listed phone', async () => {
   });
   stub(Order, 'create', async (order) => {
     ordersCreated += 1;
+    savedOrderData = order;
     return { _id: 'order-1', toObject: () => ({ _id: 'order-1', ...order }) };
   });
 
@@ -185,6 +197,7 @@ test('only one concurrent buyer reserves a listed phone', async () => {
 
   assert.deepEqual(responses.map((response) => response.statusCode).sort(), [201, 404]);
   assert.equal(ordersCreated, 1);
+  assert.equal(savedOrderData.buyPriceAtOrder, 35000);
   assert.equal(available, false);
 });
 
@@ -284,6 +297,82 @@ test('admin batch stock creates one reservable unit per requested quantity with 
   assert.ok(response.body.phones.every((phone) => phone.isAvailable && phone.isListed));
 });
 
+test('restocking a storage variant inherits its single saved price', async () => {
+  const existingUnit = { _id: 'existing-64gb', model: 'Apple iPhone 11', storage: '64 GB', price: 35000, isAvailable: false };
+  const createdUnits = [];
+  stub(Phone, 'find', () => ({ select() { return this; }, lean: async () => [existingUnit] }));
+  stub(Phone, 'create', async (records) => records.map((record) => {
+    const unit = { _id: `added-${createdUnits.length + 1}`, ...record };
+    createdUnits.push(unit);
+    return unit;
+  }));
+
+  const response = await invokeController(phoneAdminController.addPhone, {
+    headers: { 'content-type': 'application/json' },
+    body: { model: 'iPhone 11', storage: '64GB', condition: 'Good', price: '42000', quantity: '2' },
+  });
+
+  assert.equal(response.statusCode, 201);
+  assert.equal(response.body.appliedPrice, 35000);
+  assert.ok(createdUnits.every((unit) => unit.price === 35000));
+});
+
+test('variant price setter updates every physical unit and snapshots historical order prices', async () => {
+  const units = [
+    { _id: 'unit-a', model: 'Apple iPhone 11', storage: '64 GB', price: 35000, isAvailable: false },
+    { _id: 'unit-b', model: 'iPhone 11', storage: '64GB', price: 35000, isAvailable: true, isListed: false },
+  ];
+  let historicalWrites;
+  let inventoryWrite;
+  stub(Phone, 'find', (filter) => {
+    assert.deepEqual(filter, { inventoryRemoved: { $ne: true } });
+    return { select() { return this; }, lean: async () => units };
+  });
+  stub(Order, 'find', (filter) => {
+    assert.deepEqual(filter.phoneId.$in, ['unit-a', 'unit-b']);
+    assert.deepEqual(filter.buyPriceAtOrder, { $exists: false });
+    return {
+      populate() { return this; },
+      select() { return this; },
+      lean: async () => [{ _id: 'old-order', phoneId: { _id: 'unit-a', price: 35000 } }],
+    };
+  });
+  stub(Order, 'bulkWrite', async (operations) => { historicalWrites = operations; });
+  stub(Phone, 'updateMany', async (...args) => {
+    inventoryWrite = args;
+    return { matchedCount: 2, modifiedCount: 2 };
+  });
+
+  const response = await invokeController(phoneAdminController.setVariantPrice, {
+    body: { model: 'iPhone 11 Apple', storage: '64GB', price: '39000' },
+  });
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.unitCount, 2);
+  assert.deepEqual(inventoryWrite[0]._id.$in, ['unit-a', 'unit-b']);
+  assert.deepEqual(inventoryWrite[1], { $set: { price: 39000 } });
+  assert.equal(historicalWrites[0].updateOne.update.$set.buyPriceAtOrder, 35000);
+});
+
+test('variant price setter rejects an empty price and per-unit price edits are blocked', async () => {
+  let writes = 0;
+  stub(Phone, 'findById', async () => ({ model: 'iPhone 11', storage: '64 GB', isAvailable: true }));
+  stub(Phone, 'updateMany', async () => { writes += 1; });
+  stub(Phone, 'findOneAndUpdate', async () => { writes += 1; });
+
+  const emptyPrice = await invokeController(phoneAdminController.setVariantPrice, {
+    body: { model: 'iPhone 11', storage: '64 GB', price: '' },
+  });
+  const unitPrice = await invokeController(phoneAdminController.updatePhone, {
+    params: { phoneId: '507f1f77bcf86cd799439011' },
+    body: { price: 39000 },
+  });
+
+  assert.equal(emptyPrice.statusCode, 400);
+  assert.equal(unitPrice.statusCode, 400);
+  assert.equal(writes, 0);
+});
+
 test('restocking an unavailable variant creates new units without reactivating unavailable units', async () => {
   const unavailableUnit = {
     _id: 'sold-512-unit',
@@ -329,6 +418,8 @@ test('admin can change the storage variant of an available physical unit', async
   const phone = {
     isAvailable: true,
     storage: '512 GB',
+    model: 'iPhone 17',
+    price: 78000,
     save: async () => {},
   };
   stub(Phone, 'findById', async () => phone);
@@ -388,16 +479,7 @@ test('stock request keys reject objects and oversized uncontrolled strings befor
   }
 });
 
-test('sell quote and negotiation preserve the negotiated amount and indicate pending ID verification', async () => {
-  const quote = orderController.calculateTradeInPrice({
-    basePrice: 100000,
-    deviceAge: '1-2-years',
-    batteryReplaced: true,
-    screenDamage: true,
-    bodyDamage: true,
-  });
-  assert.equal(quote.amount, 35000);
-
+test('sell negotiation waits for final admin approval after customer accepts', async () => {
   const proposalOrder = {
     _id: 'trade-in-1',
     status: 'awaiting-customer-approval',
@@ -405,6 +487,11 @@ test('sell quote and negotiation preserve the negotiated amount and indicate pen
       model: 'iPhone 12',
       storage: '128GB',
       verification: { revisedPrice: 35000, customerResponse: 'pending' },
+      negotiation: {
+        isActive: true,
+        status: 'admin-countered',
+        history: [{ offeredBy: 'admin', amount: 35000, response: 'pending' }],
+      },
     },
     async save() {},
   };
@@ -412,11 +499,11 @@ test('sell quote and negotiation preserve the negotiated amount and indicate pen
 
   const proposal = await invokeController(orderController.proposeNegotiation, {
     user: { id: 'test-customer' },
-    body: { orderId: 'trade-in-1', proposedAmount: 33000, notes: 'Please review my offer' },
+    body: { orderId: 'trade-in-1', proposedAmount: 33000, notes: 'Please review my offer', expectedOffer: { offerCount: 1, amount: 35000, offeredBy: 'admin' } },
   });
   assert.equal(proposal.statusCode, 200);
   assert.equal(proposalOrder.tradeInDetails.negotiation.status, 'admin-reviewing');
-  assert.equal(proposalOrder.tradeInDetails.negotiation.history[0].amount, 33000);
+  assert.equal(proposalOrder.tradeInDetails.negotiation.history[1].amount, 33000);
   assert.equal(proposalOrder.tradeInDetails.verification.customerResponse, 'negotiating');
 
   const counterOrder = {
@@ -428,6 +515,7 @@ test('sell quote and negotiation preserve the negotiated amount and indicate pen
       customerName: 'Test Customer',
       contactEmail: '',
       verification: { revisedPrice: 34000, customerResponse: 'negotiating' },
+      priceApproval: { approvalStatus: 'offer-sent' },
       negotiation: {
         isActive: true,
         status: 'admin-countered',
@@ -437,18 +525,179 @@ test('sell quote and negotiation preserve the negotiated amount and indicate pen
     async save() {},
   };
   stub(Order, 'findOne', async () => counterOrder);
-  stub(User, 'findById', async () => ({ name: 'Test Customer', email: '', idVerification: { isUploaded: false } }));
 
   const acceptance = await invokeController(orderController.acceptCounterOffer, {
     user: { id: 'test-customer' },
-    body: { orderId: 'trade-in-2' },
+    body: { orderId: 'trade-in-2', expectedOffer: { offerCount: 1, amount: 33500, offeredBy: 'admin' } },
   });
   assert.equal(acceptance.statusCode, 200);
   assert.equal(acceptance.body.finalAmount, 33500);
-  assert.equal(acceptance.body.needsIdUpload, true);
+  assert.match(acceptance.body.message, /final admin approval/i);
   assert.equal(counterOrder.tradeInDetails.negotiation.status, 'agreed');
   assert.equal(counterOrder.tradeInDetails.negotiation.isActive, false);
-  assert.equal(counterOrder.status, 'completed');
+  assert.equal(counterOrder.tradeInDetails.priceApproval.approvalStatus, 'customer-agreed');
+  assert.equal(counterOrder.status, 'awaiting-final-approval');
+});
+
+test('trade-in final approval and inspection reject invalid IDs before querying orders', async () => {
+  let queryCount = 0;
+  const rejectQuery = () => { queryCount += 1; assert.fail('Invalid IDs must not reach MongoDB'); };
+  stub(Order, 'findById', rejectQuery);
+  stub(Order, 'findOne', rejectQuery);
+  const invalidIds = [
+    undefined, null, '', false, 123, { $ne: null }, { $gt: '' },
+    { $regex: '.*' }, { _id: { $ne: null } }, [], ['000000000000000000000011'],
+    'not-an-object-id', 'g'.repeat(24), 'a'.repeat(23), 'a'.repeat(25),
+    'a'.repeat(100000), 'a'.repeat(23) + '\n',
+  ];
+  for (const orderId of invalidIds) {
+    const adminResponse = await invokeController(adminController.finalizeTradeInDeal, {
+      user: { id: 'test-admin' }, body: { orderId },
+    });
+    assert.equal(adminResponse.statusCode, 400);
+    const executiveResponse = await invokeController(executiveController.submitVerification, {
+      user: { id: 'test-executive' },
+      body: { orderId, imeiNumber: '111111111111111', actualAnswers: {} },
+    });
+    assert.equal(executiveResponse.statusCode, 400);
+  }
+  assert.equal(queryCount, 0);
+});
+
+test('validated trade-in IDs are queried as ObjectIds and preserve executive assignment scoping', async () => {
+  const orderId = 'ABCDEF000000000000000011';
+  stub(Order, 'findById', (id) => {
+    assert.ok(id instanceof mongoose.Types.ObjectId);
+    assert.equal(id.toHexString(), orderId.toLowerCase());
+    return { populate() { return this; }, then(resolve, reject) { return Promise.resolve(null).then(resolve, reject); } };
+  });
+  const adminResponse = await invokeController(adminController.finalizeTradeInDeal, {
+    user: { id: 'test-admin' }, body: { orderId },
+  });
+  assert.equal(adminResponse.statusCode, 404);
+
+  stub(Order, 'findOne', (filter) => {
+    assert.ok(filter._id instanceof mongoose.Types.ObjectId);
+    assert.equal(filter._id.toHexString(), orderId.toLowerCase());
+    assert.equal(filter.executiveId, 'assigned-executive');
+    assert.equal(filter.isTradeIn, true);
+    assert.deepEqual(filter.status, { $in: ['assigned', 'picked-up', 'in-verification'] });
+    return { populate: async () => null };
+  });
+  const executiveResponse = await invokeController(executiveController.submitVerification, {
+    user: { id: 'assigned-executive' }, body: { orderId, imeiNumber: '111111111111111' },
+  });
+  assert.equal(executiveResponse.statusCode, 404);
+});
+
+test('executive inspection uses the saved deduction rules and ignores client price input', async () => {
+  const order = {
+    _id: '000000000000000000000011',
+    executiveId: 'test-executive',
+    isTradeIn: true,
+    status: 'assigned',
+    customerId: { name: 'Test Customer', email: '' },
+    tradeInDetails: {
+      model: 'iPhone 13',
+      storage: '128 GB',
+      basePrice: 100000,
+      approxPrice: 100000,
+      calculatedPrice: 100000,
+      declaredImeiNumber: '111111111111111',
+      rawAnswers: { battery: 'healthy' },
+      conditionRuleSnapshot: [{
+        key: 'battery',
+        title: 'Battery',
+        multiSelect: false,
+        options: [
+          { key: 'healthy', label: 'Healthy', penaltyType: 'flat', penaltyValue: 0 },
+          { key: 'weak', label: 'Below 80%', penaltyType: 'percent', penaltyValue: 10 },
+        ],
+      }],
+      priceApproval: {},
+    },
+    async save() {},
+  };
+  stub(Order, 'findOne', () => ({ populate: async () => order }));
+  stub(User, 'find', async () => []);
+
+  const unexplained = await invokeController(executiveController.submitVerification, {
+    user: { id: 'test-executive' },
+    body: { orderId: order._id, imeiNumber: order.tradeInDetails.declaredImeiNumber, actualAnswers: { battery: 'weak' } },
+  });
+  assert.equal(unexplained.statusCode, 400);
+  assert.match(unexplained.body.message, /Explain/);
+
+  const response = await invokeController(executiveController.submitVerification, {
+    user: { id: 'test-executive' },
+    body: {
+      orderId: order._id,
+      imeiNumber: order.tradeInDetails.declaredImeiNumber,
+      actualAnswers: { battery: 'weak' },
+      actualConditionNotes: 'Inspection found battery health below 80%.',
+      revisedPrice: 999999,
+    },
+  });
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(order.tradeInDetails.verification.revisedPrice, 90000);
+  assert.equal(order.tradeInDetails.verification.conditionMatchesDeclared, false);
+  assert.equal(order.tradeInDetails.verification.imeiMatchesDeclared, true);
+  assert.equal(order.tradeInDetails.priceApproval.afterVisitPrice, 90000);
+  assert.equal(order.status, 'in-verification');
+});
+
+test('admin offer does not complete a trade-in; explicit final approval requires agreement', async () => {
+  const order = {
+    _id: '000000000000000000000012',
+    isTradeIn: true,
+    status: 'in-verification',
+    customerId: { name: 'Test Customer', email: '' },
+    tradeInDetails: {
+      model: 'iPhone 13',
+      storage: '128 GB',
+      calculatedPrice: 90000,
+      verification: { imeiMatchesDeclared: true, revisedPrice: 90000 },
+      priceApproval: { afterVisitPrice: 90000, approvalStatus: 'pending' },
+      negotiation: { isActive: false, status: 'none', history: [] },
+    },
+    async save() {},
+  };
+  stub(Order, 'findById', () => ({
+    populate() { return this; },
+    then(resolve, reject) { return Promise.resolve(order).then(resolve, reject); },
+  }));
+
+  const offer = await invokeController(adminController.approveFinalPrice, {
+    user: { id: 'test-admin' },
+    body: { orderId: order._id, approved: true, finalApprovedPrice: 88000 },
+  });
+  assert.equal(offer.statusCode, 200);
+  assert.equal(order.status, 'awaiting-customer-approval');
+  assert.equal(order.tradeInDetails.priceApproval.approvalStatus, 'offer-sent');
+  assert.equal(order.tradeInDetails.priceApproval.finalApprovedPrice, undefined);
+
+  const beforeAgreement = await invokeController(adminController.finalizeTradeInDeal, {
+    user: { id: 'test-admin' },
+    body: { orderId: order._id },
+  });
+  assert.equal(beforeAgreement.statusCode, 409);
+  assert.notEqual(order.status, 'completed');
+
+  order.tradeInDetails.negotiation = {
+    isActive: false,
+    status: 'agreed',
+    finalAgreedAmount: 88000,
+    history: [{ offeredBy: 'customer', amount: 88000, response: 'accepted' }],
+  };
+  order.status = 'awaiting-final-approval';
+  const finalApproval = await invokeController(adminController.finalizeTradeInDeal, {
+    user: { id: 'test-admin' },
+    body: { orderId: order._id },
+  });
+  assert.equal(finalApproval.statusCode, 200);
+  assert.equal(order.status, 'completed');
+  assert.equal(order.tradeInDetails.priceApproval.finalApprovedPrice, 88000);
 });
 
 test('guest buy route stays public while the buy action sends guests to login', () => {
@@ -483,13 +732,13 @@ test('inventory deletion protects order references and uses an atomic availabili
 });
 
 test('editing loses safely to a concurrent checkout and rejects query objects as IDs', async () => {
-  stub(Phone, 'findById', async () => ({ isAvailable: true, price: 78000 }));
+  stub(Phone, 'findById', async () => ({ isAvailable: true, price: 78000, condition: 'Good' }));
   stub(Phone, 'findOneAndUpdate', async (filter) => {
     assert.equal(filter.isAvailable, true);
     return null;
   });
   const result = await invokeController(phoneAdminController.updatePhone, {
-    params: { phoneId: '507f1f77bcf86cd799439011' }, body: { price: 70000 },
+    params: { phoneId: '507f1f77bcf86cd799439011' }, body: { condition: 'Excellent' },
   });
   assert.equal(result.statusCode, 409);
   for (const handler of [phoneAdminController.updatePhone, phoneAdminController.deletePhone]) {

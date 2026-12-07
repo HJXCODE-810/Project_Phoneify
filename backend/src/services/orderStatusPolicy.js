@@ -13,6 +13,7 @@ const VALID_ORDER_STATUSES = [
   'picked-up',
   'in-verification',
   'awaiting-customer-approval',
+  'awaiting-final-approval',
   'completed',
   'delivered',
   'cancelled',
@@ -24,7 +25,6 @@ const ADMIN_EDITABLE_TRADE_IN_STATUSES = [
   'assigned',
   'picked-up',
   'in-verification',
-  'awaiting-customer-approval',
 ];
 
 function isTerminalOrderStatus(order) {

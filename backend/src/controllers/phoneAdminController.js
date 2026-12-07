@@ -5,8 +5,9 @@ const mongoose = require('mongoose');
 const Phone = require('../models/Phone');
 const Order = require('../models/Order');
 const { createRestockBatch } = require('../services/restockService');
-const { normalizeStorageLabel } = require('../services/phoneStorage');
-const { buildBuyCatalog } = require('../services/buyCatalogService');
+const { getStorageKey, normalizeStorageLabel } = require('../services/phoneStorage');
+const { buildBuyCatalog, normalizeModelKey } = require('../services/buyCatalogService');
+const { refreshBuyStockAlert, variantKeyFor } = require('../services/buyStockAlertService');
 const {
   uploadImage: uploadToCloudinary,
   deleteImage: deleteCloudinaryImage,
@@ -29,6 +30,81 @@ const upload = multer({
     return callback(new Error('Only image files (JPEG, PNG, WebP, AVIF) are allowed'));
   },
 }).single('image');
+
+async function findBuyVariantUnits(model, storage) {
+  const modelKey = normalizeModelKey(model);
+  const storageKey = getStorageKey(storage);
+  const phones = await Phone.find({ inventoryRemoved: { $ne: true } })
+    .select('_id model storage price')
+    .lean();
+  return phones.filter((phone) => normalizeModelKey(phone.model) === modelKey && getStorageKey(phone.storage) === storageKey);
+}
+
+async function setVariantPrice(req, res, next) {
+  try {
+    const model = typeof req.body.model === 'string' ? req.body.model.trim() : '';
+    const storage = normalizeStorageLabel(req.body.storage);
+    if (req.body.price === undefined || (typeof req.body.price === 'string' && !req.body.price.trim())) {
+      return res.status(400).json({ message: 'A whole-number variant price is required' });
+    }
+    const price = Number(req.body.price);
+    if (!model || model.length > 200 || !storage || !Number.isSafeInteger(price) || price < 0) {
+      return res.status(400).json({ message: 'A valid model, storage variant, and whole-number price are required' });
+    }
+    const units = await findBuyVariantUnits(model, storage);
+    if (!units.length) return res.status(404).json({ message: 'No units exist for this model and storage variant' });
+
+    const unitIds = units.map((phone) => phone._id);
+    const historicalOrders = await Order.find({
+      phoneId: { $in: unitIds },
+      buyPriceAtOrder: { $exists: false },
+      isTradeIn: { $ne: true },
+    }).populate('phoneId', 'price').select('_id phoneId').lean();
+    if (historicalOrders.length) {
+      const snapshotOperations = historicalOrders.filter((order) => order.phoneId).map((order) => ({ updateOne: {
+          filter: { _id: order._id, buyPriceAtOrder: { $exists: false } },
+          update: { $set: { buyPriceAtOrder: Number(order.phoneId.price || 0) } },
+        } }));
+      if (snapshotOperations.length) await Order.bulkWrite(snapshotOperations);
+    }
+
+    const result = await Phone.updateMany(
+      { _id: { $in: unitIds }, inventoryRemoved: { $ne: true } },
+      { $set: { price } }
+    );
+    if (result.matchedCount !== units.length) {
+      return res.status(409).json({ message: 'Inventory changed while the variant price was saving. Refresh and try again.' });
+    }
+    return res.json({ message: 'Variant price updated for all units', model, storage, price, unitCount: result.matchedCount, changedCount: result.modifiedCount });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function setVariantListing(req, res, next) {
+  try {
+    const model = typeof req.body.model === 'string' ? req.body.model.trim() : '';
+    const storage = normalizeStorageLabel(req.body.storage);
+    const isListed = req.body.isListed;
+    if (!model || model.length > 200 || !storage || typeof isListed !== 'boolean') {
+      return res.status(400).json({ message: 'A valid model, storage variant, and listing visibility are required' });
+    }
+    const units = await findBuyVariantUnits(model, storage);
+    if (!units.length) return res.status(404).json({ message: 'No units exist for this model and storage variant' });
+
+    const result = await Phone.updateMany(
+      { _id: { $in: units.map((phone) => phone._id) }, inventoryRemoved: { $ne: true } },
+      { $set: { isListed } }
+    );
+    if (result.matchedCount !== units.length) {
+      return res.status(409).json({ message: 'Inventory changed while the listing was updating. Refresh and try again.' });
+    }
+    if (!isListed) void refreshBuyStockAlert({ model, storage });
+    return res.json({ message: isListed ? 'Variant is visible on the Buy page' : 'Variant is hidden from the Buy page', model, storage, isListed, updatedCount: result.modifiedCount });
+  } catch (error) {
+    return next(error);
+  }
+}
 
 function hasExpectedImageSignature(file) {
   const { buffer, mimetype } = file;
@@ -118,8 +194,8 @@ function addPhone(req, res, next) {
     const condition = String(req.body.condition || '').trim();
     const price = Number(req.body.price);
     const quantity = Number(req.body.quantity ?? 1);
-    if (!model || !storage || !condition || req.body.price === undefined || !Number.isFinite(price) || price < 0) {
-      return res.status(400).json({ message: 'model, valid storage, condition, and a valid non-negative price are required' });
+    if (!model || model.length > 200 || !storage || !condition || condition.length > 100 || req.body.price === undefined || !Number.isSafeInteger(price) || price < 0) {
+      return res.status(400).json({ message: 'model, valid storage, condition, and a valid whole-number price are required' });
     }
     if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 500) {
       return res.status(400).json({ message: 'quantity must be a whole number between 1 and 500' });
@@ -133,12 +209,18 @@ function addPhone(req, res, next) {
 
     let cloudinaryAsset;
     try {
+      const existingVariantUnits = await findBuyVariantUnits(model, storage);
+      const existingPrices = [...new Set(existingVariantUnits.map((phone) => Number(phone.price || 0)))];
+      if (existingPrices.length > 1) {
+        return res.status(409).json({ message: 'This variant has multiple prices. Set one variant price before adding more units.' });
+      }
+      const unitPrice = existingPrices.length ? existingPrices[0] : price;
       if (req.file) cloudinaryAsset = await uploadToCloudinary(req.file, 'phoneify/buy-catalog');
       const phoneRecords = Array.from({ length: quantity }, () => ({
         model,
         storage,
         condition,
-        price,
+        price: unitPrice,
         details: normalizedDetails.details || [],
         images: cloudinaryAsset ? [cloudinaryAsset.url] : [],
         imagePublicId: cloudinaryAsset?.publicId || '',
@@ -153,7 +235,8 @@ function addPhone(req, res, next) {
         ? await createRestockBatch(Phone, { adminId: String(req.user.id), requestKey, records: phoneRecords, fingerprint })
         : await Phone.create(phoneRecords);
       if (cloudinaryAsset?.publicId) await deleteCloudinaryAssetIfUnused(cloudinaryAsset.publicId).catch(() => {});
-      return res.status(201).json({ phone: phones[0], phones, addedCount: phones.length });
+      void refreshBuyStockAlert({ model, storage });
+      return res.status(201).json({ phone: phones[0], phones, addedCount: phones.length, appliedPrice: unitPrice });
     } catch (error) {
       if (cloudinaryAsset?.publicId) await deleteCloudinaryAssetIfUnused(cloudinaryAsset.publicId).catch(() => {});
       if (error.statusCode === 409) return res.status(409).json({ message: error.message });
@@ -169,8 +252,12 @@ async function updatePhone(req, res, next) {
     const phone = await Phone.findById(phoneId);
     if (!phone) return res.status(404).json({ message: 'Phone not found' });
     if (phone.inventoryRemoved) return res.status(404).json({ message: 'Phone removed from inventory' });
+    const previousVariant = { model: phone.model, storage: phone.storage };
 
-    const editableUnitFields = ['model', 'storage', 'condition', 'price', 'details'];
+    if (req.body.price !== undefined) {
+      return res.status(400).json({ message: 'Set one price for the whole model and storage variant from Buy Inventory Management.' });
+    }
+    const editableUnitFields = ['model', 'storage', 'condition', 'details'];
     if (phone.isAvailable === false && editableUnitFields.some((field) => req.body[field] !== undefined)) {
       return res.status(409).json({ message: 'Unavailable units are locked. Add newly procured units to restock this variant.' });
     }
@@ -179,6 +266,8 @@ async function updatePhone(req, res, next) {
       if (req.body[field] !== undefined) {
         const value = String(req.body[field]).trim();
         if (!value) return res.status(400).json({ message: `${field} cannot be empty` });
+        if (field === 'model' && value.length > 200) return res.status(400).json({ message: 'model must be 200 characters or fewer' });
+        if (field === 'condition' && value.length > 100) return res.status(400).json({ message: 'condition must be 100 characters or fewer' });
         if (field === 'storage') {
           const normalizedStorage = normalizeStorageLabel(value);
           if (!normalizedStorage) return res.status(400).json({ message: 'storage must be a positive whole number followed by GB or TB' });
@@ -187,11 +276,6 @@ async function updatePhone(req, res, next) {
           phone[field] = value;
         }
       }
-    }
-    if (req.body.price !== undefined) {
-      const price = Number(req.body.price);
-      if (!Number.isFinite(price) || price < 0) return res.status(400).json({ message: 'price must be a valid non-negative number' });
-      phone.price = price;
     }
     if (req.body.isAvailable !== undefined) {
       if (typeof req.body.isAvailable !== 'boolean') return res.status(400).json({ message: 'isAvailable must be a boolean' });
@@ -211,8 +295,18 @@ async function updatePhone(req, res, next) {
     }
 
     const changes = {};
-    for (const field of ['model', 'storage', 'condition', 'price', 'details', 'isListed', 'isAvailable']) {
+    for (const field of ['model', 'storage', 'condition', 'details', 'isListed', 'isAvailable']) {
       if (req.body[field] !== undefined) changes[field] = phone[field];
+    }
+    const variantChanged = variantKeyFor(previousVariant.model, previousVariant.storage) !== variantKeyFor(phone.model, phone.storage);
+    if (variantChanged) {
+      const destinationUnits = await findBuyVariantUnits(phone.model, phone.storage);
+      const destinationPrices = [...new Set(destinationUnits.map((unit) => Number(unit.price || 0)))];
+      if (destinationPrices.length > 1) {
+        return res.status(409).json({ message: 'The destination variant has multiple prices. Set one variant price before moving this unit.' });
+      }
+      if (destinationPrices.length === 1) phone.price = destinationPrices[0];
+      changes.price = phone.price;
     }
     const requiresAvailable = editableUnitFields.some((field) => req.body[field] !== undefined) || req.body.isAvailable !== undefined;
     const updated = await Phone.findOneAndUpdate(
@@ -220,6 +314,10 @@ async function updatePhone(req, res, next) {
       { $set: changes }, { new: true, runValidators: true }
     );
     if (!updated) return res.status(409).json({ message: 'This unit changed or was reserved. Refresh inventory before editing.' });
+    void refreshBuyStockAlert(previousVariant);
+    if (variantKeyFor(previousVariant.model, previousVariant.storage) !== variantKeyFor(updated.model, updated.storage)) {
+      void refreshBuyStockAlert({ model: updated.model, storage: updated.storage });
+    }
     return res.json({ phone: updated });
   } catch (error) {
     return next(error);
@@ -271,10 +369,11 @@ async function deletePhone(req, res, next) {
         console.error('Failed to clean up deleted buy-catalog image:', error.message);
       });
     }
+    void refreshBuyStockAlert({ model: phone.model, storage: phone.storage });
     return res.json({ message: 'Phone removed' });
   } catch (error) {
     return next(error);
   }
 }
 
-module.exports = { listPhones, addPhone, updatePhone, uploadPhoneImage, deletePhone };
+module.exports = { listPhones, addPhone, setVariantPrice, setVariantListing, updatePhone, uploadPhoneImage, deletePhone };

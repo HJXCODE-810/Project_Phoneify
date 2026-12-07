@@ -4,6 +4,7 @@ const orderSchema = new mongoose.Schema(
   {
     customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     phoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Phone' },
+    buyPriceAtOrder: { type: Number, min: 0 },
     executiveId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     isTradeIn: { type: Boolean, default: false },
     deliveryAddress: { type: String, trim: true },
@@ -28,11 +29,15 @@ const orderSchema = new mongoose.Schema(
         afterVisitPrice: { type: Number, min: 0 }, // Price after executive inspection
         finalApprovedPrice: { type: Number, min: 0 }, // Price after admin approval
         approvalStatus: { 
-          type: String, 
-          enum: ['pending', 'approved', 'rejected', 'declined'],
+          type: String,
+          enum: ['pending', 'offer-sent', 'customer-agreed', 'approved', 'rejected', 'declined'],
           default: 'pending'
         },
         submittedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // Executive who submitted afterVisitPrice
+        offerSentBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        offerSentAt: { type: Date },
+        reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        reviewedAt: { type: Date },
         approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // Admin who approved
         submittedAt: { type: Date },
         approvedAt: { type: Date },
@@ -53,6 +58,8 @@ const orderSchema = new mongoose.Schema(
       preferredSlot: { type: String, trim: true },
       notes: { type: String, trim: true },
       rawAnswers: { type: mongoose.Schema.Types.Mixed },
+      conditionRuleSnapshot: { type: [mongoose.Schema.Types.Mixed], default: [] },
+      declaredImeiNumber: { type: String, trim: true, maxlength: 15 },
       // PICKUP SLOT MANAGEMENT
       pickupSlot: {
         date: { type: Date }, // Scheduled pickup date
@@ -81,6 +88,22 @@ const orderSchema = new mongoose.Schema(
       },
       verification: {
         imeiNumber: { type: String, trim: true },
+        imeiMatchesDeclared: { type: Boolean },
+        imeiMismatchReviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        imeiMismatchReviewedAt: { type: Date },
+        conditionMatchesDeclared: { type: Boolean },
+        actualAnswers: { type: mongoose.Schema.Types.Mixed },
+        actualQuestionAnswers: [
+          {
+            questionKey: { type: String, trim: true },
+            optionKey: { type: String, trim: true },
+            questionTitle: { type: String, trim: true },
+            label: { type: String, trim: true },
+            deduction: { type: Number, min: 0 },
+            penaltyType: { type: String, enum: ['flat', 'percent'] },
+            penaltyValue: { type: Number, min: 0 },
+          },
+        ],
         verifiedAt: { type: Date },
         verifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
         actualConditionNotes: { type: String, trim: true },
@@ -126,11 +149,11 @@ const orderSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['pending', 'assigned', 'picked-up', 'in-verification', 'awaiting-customer-approval', 'completed', 'delivered', 'cancelled', 'cancelled-by-customer'],
+      enum: ['pending', 'assigned', 'picked-up', 'in-verification', 'awaiting-customer-approval', 'awaiting-final-approval', 'completed', 'delivered', 'cancelled', 'cancelled-by-customer'],
       default: 'pending',
     },
   },
-  { timestamps: true }
+  { timestamps: true, optimisticConcurrency: true }
 );
 
 module.exports = mongoose.model('Order', orderSchema);

@@ -3,8 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import Button from '../components/Button';
 import DelayedLoadingSpinner from '../components/DelayedLoadingSpinner';
 import NotesCard from '../components/NotesCard';
-import { getExecutiveTasks, updateTaskStatus, getVerificationOrders, submitVerification, updateAfterVisitPrice } from '../api/executive';
+import { getExecutiveTasks, updateTaskStatus, getVerificationOrders, submitVerification } from '../api/executive';
 import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
+import TradeInPriceSummary from '../components/TradeInPriceSummary';
+import { validateSellAnswers, toggleSellAnswer, computeConditionAdjustedLocalQuote } from '../utils/sellPricing';
 
 const buildPickupSlotCopy = (slot) => {
   if (!slot?.date) return null;
@@ -33,38 +35,11 @@ const ExecutiveVerificationPage = () => {
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [verificationForm, setVerificationForm] = useState({
     imeiNumber: '',
-    conditionMatches: 'yes',
-    bodyCondition: 'no-change',
-    screenCondition: 'no-change',
-    batteryCondition: 'no-change',
-    functionalIssues: 'no-issues',
+    actualAnswers: {},
     additionalNotes: '',
-    revisedPrice: '',
-    afterVisitPrice: '',  // NEW: Negotiated price after inspection
-    priceApprovalNotes: '',
   });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-
-  // Prevent the ₹1 rounding bug by forcing every rupee input to stay an integer before it hits the API
-  const normalizeRupeeValue = (value) => {
-    if (value === '' || value === null || value === undefined) return null;
-    const numericValue = Number(value);
-    if (!Number.isFinite(numericValue)) return null;
-    return Math.round(numericValue);
-  };
-
-  const handleAfterVisitPriceChange = (rawValue) => {
-    if (rawValue === '' || rawValue === null || rawValue === undefined) {
-      setVerificationForm((prev) => ({ ...prev, afterVisitPrice: '' }));
-      return;
-    }
-    const normalized = normalizeRupeeValue(rawValue);
-    setVerificationForm((prev) => ({
-      ...prev,
-      afterVisitPrice: normalized ?? prev.afterVisitPrice,
-    }));
-  };
 
   useEffect(() => {
     loadOrders();
@@ -111,142 +86,56 @@ const ExecutiveVerificationPage = () => {
 
   const handleVerify = (order) => {
     setSelectedOrder(order);
-    const originalPrice = order.tradeInDetails?.calculatedPrice || order.tradeInDetails?.approxPrice || 0;
+    const declaredAnswers = order.tradeInDetails?.rawAnswers || {};
+    const previousAnswers = order.tradeInDetails?.verification?.actualAnswers || declaredAnswers;
     setVerificationForm({
-      imeiNumber: '',
-      conditionMatches: 'yes',
-      bodyCondition: 'no-change',
-      screenCondition: 'no-change',
-      batteryCondition: 'no-change',
-      functionalIssues: 'no-issues',
+      imeiNumber: order.tradeInDetails?.verification?.imeiNumber || order.tradeInDetails?.declaredImeiNumber || '',
+      actualAnswers: Object.fromEntries(Object.entries(previousAnswers).map(([key, value]) => [
+        key,
+        Array.isArray(value) ? [...value] : value,
+      ])),
       additionalNotes: '',
-      revisedPrice: originalPrice,
-      afterVisitPrice: '',
-      priceApprovalNotes: '',
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Calculate revised price based on condition selections
-  const calculateRevisedPrice = () => {
-    if (!selectedOrder) return 0;
-    
-    const originalPrice = selectedOrder.tradeInDetails?.calculatedPrice || selectedOrder.tradeInDetails?.approxPrice || 0;
-    
-    // If condition matches, no deduction
-    if (verificationForm.conditionMatches === 'yes') {
-      return originalPrice;
-    }
-    
-    let deductions = 0;
-    
-    // Body condition deductions
-    if (verificationForm.bodyCondition === 'minor-scratches') deductions += originalPrice * 0.05; // 5%
-    if (verificationForm.bodyCondition === 'major-scratches') deductions += originalPrice * 0.10; // 10%
-    if (verificationForm.bodyCondition === 'dents') deductions += originalPrice * 0.15; // 15%
-    if (verificationForm.bodyCondition === 'cracked') deductions += originalPrice * 0.25; // 25%
-    
-    // Screen condition deductions
-    if (verificationForm.screenCondition === 'minor-scratches') deductions += originalPrice * 0.05; // 5%
-    if (verificationForm.screenCondition === 'visible-scratches') deductions += originalPrice * 0.10; // 10%
-    if (verificationForm.screenCondition === 'cracked') deductions += originalPrice * 0.30; // 30%
-    if (verificationForm.screenCondition === 'display-issue') deductions += originalPrice * 0.40; // 40%
-    
-    // Battery condition deductions
-    if (verificationForm.batteryCondition === 'degraded-80') deductions += originalPrice * 0.05; // 5%
-    if (verificationForm.batteryCondition === 'degraded-60') deductions += originalPrice * 0.10; // 10%
-    if (verificationForm.batteryCondition === 'degraded-below-60') deductions += originalPrice * 0.20; // 20%
-    
-    // Functional issues deductions
-    if (verificationForm.functionalIssues === 'camera-issue') deductions += originalPrice * 0.10; // 10%
-    if (verificationForm.functionalIssues === 'speaker-mic-issue') deductions += originalPrice * 0.08; // 8%
-    if (verificationForm.functionalIssues === 'button-issue') deductions += originalPrice * 0.05; // 5%
-    if (verificationForm.functionalIssues === 'multiple-issues') deductions += originalPrice * 0.25; // 25%
-    
-    const revisedPrice = Math.max(originalPrice - deductions, 500); // Minimum ₹500
-    return Math.round(revisedPrice);
-  };
-
-  // Update revised price when conditions change
-  useEffect(() => {
-    if (selectedOrder) {
-      const newPrice = calculateRevisedPrice();
-      setVerificationForm(prev => ({ ...prev, revisedPrice: newPrice }));
-    }
-  }, [
-    verificationForm.conditionMatches,
-    verificationForm.bodyCondition,
-    verificationForm.screenCondition,
-    verificationForm.batteryCondition,
-    verificationForm.functionalIssues,
-    selectedOrder
-  ]);
+  const inspectionQuestions = selectedOrder?.tradeInDetails?.conditionRuleSnapshot || [];
+  const declaredAnswers = selectedOrder?.tradeInDetails?.rawAnswers || {};
+  const inspectionQuote = selectedOrder ? computeConditionAdjustedLocalQuote({
+    basePrice: selectedOrder.tradeInDetails?.basePrice ?? selectedOrder.tradeInDetails?.approxPrice,
+    originalPrice: selectedOrder.tradeInDetails?.calculatedPrice ?? selectedOrder.tradeInDetails?.approxPrice,
+    questions: inspectionQuestions,
+    declaredAnswers,
+    actualAnswers: verificationForm.actualAnswers,
+  }) : null;
+  const inspectionIssues = validateSellAnswers(verificationForm.actualAnswers, inspectionQuestions);
+  const hasCompleteInspectionAnswers = inspectionQuestions.length > 0 && inspectionIssues.length === 0;
+  const inspectionNeedsNotes = inspectionQuote?.conditionMatches === false
+    || Boolean(selectedOrder?.tradeInDetails?.declaredImeiNumber && verificationForm.imeiNumber !== selectedOrder.tradeInDetails.declaredImeiNumber);
 
   const handleSubmitVerification = async (e) => {
     e.preventDefault();
     if (!selectedOrder) return;
+    if (!hasCompleteInspectionAnswers) { setError(inspectionIssues[0]?.message || 'Saved inspection questions are unavailable. Ask admin to review this order.'); return; }
 
     try {
       setSubmitting(true);
       setError('');
 
-      // Build condition notes from selections
-      const conditionNotes = [];
-      if (verificationForm.conditionMatches === 'no') {
-        if (verificationForm.bodyCondition !== 'no-change') {
-          conditionNotes.push(`Body: ${verificationForm.bodyCondition.replace('-', ' ')}`);
-        }
-        if (verificationForm.screenCondition !== 'no-change') {
-          conditionNotes.push(`Screen: ${verificationForm.screenCondition.replace('-', ' ')}`);
-        }
-        if (verificationForm.batteryCondition !== 'no-change') {
-          conditionNotes.push(`Battery: ${verificationForm.batteryCondition.replace('-', ' ')}`);
-        }
-        if (verificationForm.functionalIssues !== 'no-issues') {
-          conditionNotes.push(`Functional: ${verificationForm.functionalIssues.replace('-', ' ')}`);
-        }
-      }
-      
-      if (verificationForm.additionalNotes) {
-        conditionNotes.push(verificationForm.additionalNotes);
-      }
-
       await submitVerification({
         orderId: selectedOrder._id,
         imeiNumber: verificationForm.imeiNumber,
-        actualConditionNotes: conditionNotes.join('; '),
-        additionalDamages: conditionNotes,
-        revisedPrice: Number(verificationForm.revisedPrice),
+        actualAnswers: verificationForm.actualAnswers,
+        actualConditionNotes: verificationForm.additionalNotes.trim(),
+        additionalDamages: [],
       });
 
-      const hasNegotiatedValue = verificationForm.afterVisitPrice !== '' && verificationForm.afterVisitPrice !== null && verificationForm.afterVisitPrice !== undefined;
-      const shouldSendNegotiatedPrice = Boolean(
-        hasNegotiatedValue || verificationForm.priceApprovalNotes?.trim()
-      );
-
-      if (shouldSendNegotiatedPrice) {
-        const priceSource = hasNegotiatedValue ? verificationForm.afterVisitPrice : verificationForm.revisedPrice;
-        const negotiatedAmount = normalizeRupeeValue(priceSource) ?? verificationForm.revisedPrice;
-        await updateAfterVisitPrice({
-          orderId: selectedOrder._id,
-          afterVisitPrice: negotiatedAmount,
-          notes: verificationForm.priceApprovalNotes?.trim(),
-        });
-      }
-
-      alert('Verification submitted successfully! Admin has been notified.');
+      alert('Inspection submitted. Admin will review the IMEI and condition based offer.');
       setSelectedOrder(null);
       setVerificationForm({
         imeiNumber: '',
-        conditionMatches: 'yes',
-        bodyCondition: 'no-change',
-        screenCondition: 'no-change',
-        batteryCondition: 'no-change',
-        functionalIssues: 'no-issues',
+        actualAnswers: {},
         additionalNotes: '',
-        revisedPrice: '',
-        afterVisitPrice: '',
-        priceApprovalNotes: '',
       });
       loadOrders();
     } catch (err) {
@@ -262,6 +151,7 @@ const ExecutiveVerificationPage = () => {
       'picked-up': 'bg-purple-100 text-purple-700',
       'in-verification': 'bg-yellow-100 text-yellow-700',
       'awaiting-customer-approval': 'bg-orange-100 text-orange-700',
+      'awaiting-final-approval': 'bg-indigo-100 text-indigo-700',
       'completed': 'bg-green-100 text-green-700',
       'cancelled': 'bg-red-100 text-red-700',
     };
@@ -341,7 +231,7 @@ const ExecutiveVerificationPage = () => {
                         <p className="font-semibold text-gray-900">{task.taskType === 'pickup' ? 'Pickup' : 'Delivery'} · {device || 'Device'}</p>
                         <p className="mt-1 text-sm text-gray-600">Order #{order?._id?.slice(-8).toUpperCase() || 'Unavailable'}</p>
                       </div>
-                      <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold capitalize text-gray-700">{task.status.replace('-', ' ')}</span>
+                      <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold capitalize text-gray-700">{task.status.replaceAll('-', ' ')}</span>
                     </div>
                     {order && <p className="mt-3 text-sm text-gray-700">Customer: {order.customerId?.name || order.tradeInDetails?.customerName || 'Customer'}{order.customerId?.phoneNumber ? ` · ${order.customerId.phoneNumber}` : ''}</p>}
                     {address && <p className="mt-2 text-sm text-gray-700">Address: {address}</p>}
@@ -387,7 +277,7 @@ const ExecutiveVerificationPage = () => {
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-sm font-semibold text-gray-700">Order Status:</span>
                   <span className={`px-3 py-1 rounded-full text-xs font-semibold ${getStatusBadge(selectedOrder.status)}`}>
-                    {selectedOrder.status.replace('-', ' ').toUpperCase()}
+                    {selectedOrder.status.replaceAll('-', ' ').toUpperCase()}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 mt-3">
@@ -501,236 +391,110 @@ const ExecutiveVerificationPage = () => {
             </div>
 
             <form onSubmit={handleSubmitVerification} className="space-y-6">
-              {/* IMEI Number */}
+              <section className="rounded-2xl border border-blue-200 bg-blue-50 p-6">
+                <h3 className="font-bold text-gray-900">Member submission</h3>
+                <p className="mt-1 text-sm text-gray-600">Compare the member’s information with the device at pickup.</p>
+                <p className="mt-4 text-sm"><span className="font-semibold">Declared IMEI:</span> <span className="font-mono">{selectedOrder.tradeInDetails?.declaredImeiNumber || 'Not provided on this legacy order'}</span></p>
+                <div className="mt-4 space-y-2">
+                  {inspectionQuestions.map((question) => {
+                    const selected = Array.isArray(declaredAnswers[question.key]) ? declaredAnswers[question.key] : [declaredAnswers[question.key]].filter(Boolean);
+                    const labels = question.options.filter((option) => selected.includes(option.key)).map((option) => option.label);
+                    return <p key={question.key} className="rounded-lg bg-white p-3 text-sm"><span className="font-semibold">{question.title}:</span> {labels.join(', ') || 'No saved answer'}</p>;
+                  })}
+                  {!inspectionQuestions.length && <p className="rounded-lg bg-white p-3 text-sm text-amber-700">No saved questionnaire snapshot for this legacy order.</p>}
+                </div>
+              </section>
+
               <div>
-                <label className="block text-sm font-semibold text-gray-900 mb-2">
-                  IMEI Number *
-                </label>
+                <label htmlFor="verified-imei" className="mb-2 block text-sm font-semibold text-gray-900">Inspected device IMEI *</label>
                 <input
+                  id="verified-imei"
                   type="text"
-                  value={verificationForm.imeiNumber}
-                  onChange={(e) => setVerificationForm({ ...verificationForm, imeiNumber: e.target.value })}
-                  className="w-full border border-gray-300 rounded-xl px-4 py-3 text-gray-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-                  placeholder="Enter 15-digit IMEI number"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={15}
                   pattern="[0-9]{15}"
                   required
+                  value={verificationForm.imeiNumber}
+                  onChange={(event) => setVerificationForm((prev) => ({ ...prev, imeiNumber: event.target.value.replace(/[^0-9]/g, '').slice(0, 15) }))}
+                  className="w-full rounded-xl border border-gray-300 px-4 py-3 font-mono text-gray-900"
+                  placeholder="Enter the 15-digit IMEI shown on the device"
+                />
+                {selectedOrder.tradeInDetails?.declaredImeiNumber && verificationForm.imeiNumber.length === 15 && verificationForm.imeiNumber !== selectedOrder.tradeInDetails.declaredImeiNumber && (
+                  <p className="mt-2 text-sm font-medium text-amber-700">This IMEI differs from the member’s declaration. Admin review will be required.</p>
+                )}
+              </div>
+
+              <section className="space-y-4">
+                <div>
+                  <h3 className="text-lg font-bold text-gray-900">Record actual condition</h3>
+                  <p className="text-sm text-gray-600">Use the saved admin questionnaire. The server calculates any price change from these answers.</p>
+                </div>
+                {inspectionQuestions.map((question) => (
+                  <fieldset key={question.key} className="rounded-2xl border border-gray-200 p-5">
+                    <legend className="px-1 font-semibold text-gray-900">{question.title}</legend>
+                    {question.description && <p className="mb-3 text-sm text-gray-600">{question.description}</p>}
+                    <div className="space-y-2">
+                      {question.options.map((option) => {
+                        const current = verificationForm.actualAnswers[question.key];
+                        const checked = question.multiSelect ? Array.isArray(current) && current.includes(option.key) : current === option.key;
+                        return (
+                          <label key={option.key} className="flex cursor-pointer items-start gap-3 rounded-xl bg-gray-50 p-3">
+                            <input
+                              type={question.multiSelect ? 'checkbox' : 'radio'}
+                              name={'actual-' + question.key}
+                              checked={checked}
+                              onChange={(event) => setVerificationForm((prev) => {
+                                const nextValue = toggleSellAnswer(question, prev.actualAnswers[question.key], option.key);
+                                return { ...prev, actualAnswers: { ...prev.actualAnswers, [question.key]: nextValue } };
+                              })}
+                              className="mt-1 accent-emerald-600"
+                            />
+                            <span>
+                              <span className="block font-medium text-gray-900">{option.label}</span>
+                              {option.description && <span className="mt-1 block text-xs text-gray-600">{option.description}</span>}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                ))}
+              </section>
+
+              <div>
+                <label htmlFor="inspection-notes" className="mb-2 block text-sm font-semibold text-gray-900">Inspection notes {inspectionNeedsNotes ? '(required: explain differences)' : '(optional)'}</label>
+                <textarea
+                  id="inspection-notes"
+                  required={inspectionNeedsNotes}
+                  rows={3}
+                  maxLength={2000}
+                  value={verificationForm.additionalNotes}
+                  onChange={(event) => setVerificationForm((prev) => ({ ...prev, additionalNotes: event.target.value }))}
+                  className="w-full rounded-xl border border-gray-300 px-4 py-3 text-gray-900"
+                  placeholder="Add observations for admin review"
                 />
               </div>
 
-              {/* Condition Match Question */}
-              <div className="bg-blue-50 rounded-xl p-6 border border-blue-200">
-                <label className="block text-base font-semibold text-gray-900 mb-4">
-                  Does device condition match customer's reported condition? *
-                </label>
-                <div className="space-y-3">
-                  <label className="flex items-center p-4 bg-white rounded-lg border-2 border-gray-300 cursor-pointer hover:border-emerald-500 transition-colors">
-                    <input
-                      type="radio"
-                      name="conditionMatches"
-                      value="yes"
-                      checked={verificationForm.conditionMatches === 'yes'}
-                      onChange={(e) => setVerificationForm({ ...verificationForm, conditionMatches: e.target.value })}
-                      className="w-5 h-5 text-emerald-500"
-                    />
-                    <span className="ml-3 text-gray-900 font-medium">✓ Yes - Condition matches perfectly</span>
-                  </label>
-                  <label className="flex items-center p-4 bg-white rounded-lg border-2 border-gray-300 cursor-pointer hover:border-red-500 transition-colors">
-                    <input
-                      type="radio"
-                      name="conditionMatches"
-                      value="no"
-                      checked={verificationForm.conditionMatches === 'no'}
-                      onChange={(e) => setVerificationForm({ ...verificationForm, conditionMatches: e.target.value })}
-                      className="w-5 h-5 text-red-500"
-                    />
-                    <span className="ml-3 text-gray-900 font-medium">✗ No - Device has additional issues</span>
-                  </label>
-                </div>
-              </div>
-
-              {/* Detailed Condition Assessment - Only show if condition doesn't match */}
-              {verificationForm.conditionMatches === 'no' && (
-                <div className="bg-yellow-50 rounded-xl p-6 border border-yellow-200 space-y-6">
-                  <h3 className="text-lg font-bold text-gray-900 mb-4">Detailed Condition Assessment</h3>
-                  
-                  {/* Body Condition */}
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-900 mb-2">
-                      Body Condition
-                    </label>
-                    <select
-                      value={verificationForm.bodyCondition}
-                      onChange={(e) => setVerificationForm({ ...verificationForm, bodyCondition: e.target.value })}
-                      className="w-full border border-gray-300 rounded-xl px-4 py-3 text-gray-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-white"
-                    >
-                      <option value="no-change">No Additional Issues</option>
-                      <option value="minor-scratches">Minor Scratches</option>
-                      <option value="major-scratches">Major Scratches</option>
-                      <option value="dents">Dents/Bends</option>
-                      <option value="cracked">Cracked Back Panel</option>
-                    </select>
-                  </div>
-
-                  {/* Screen Condition */}
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-900 mb-2">
-                      Screen Condition
-                    </label>
-                    <select
-                      value={verificationForm.screenCondition}
-                      onChange={(e) => setVerificationForm({ ...verificationForm, screenCondition: e.target.value })}
-                      className="w-full border border-gray-300 rounded-xl px-4 py-3 text-gray-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-white"
-                    >
-                      <option value="no-change">No Additional Issues</option>
-                      <option value="minor-scratches">Minor Scratches</option>
-                      <option value="visible-scratches">Visible Scratches</option>
-                      <option value="cracked">Screen Cracked</option>
-                      <option value="display-issue">Display Issues</option>
-                    </select>
-                  </div>
-
-                  {/* Battery Condition */}
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-900 mb-2">
-                      Battery Health
-                    </label>
-                    <select
-                      value={verificationForm.batteryCondition}
-                      onChange={(e) => setVerificationForm({ ...verificationForm, batteryCondition: e.target.value })}
-                      className="w-full border border-gray-300 rounded-xl px-4 py-3 text-gray-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-white"
-                    >
-                      <option value="no-change">Good (80-100%)</option>
-                      <option value="degraded-80">Fair (70-79%)</option>
-                      <option value="degraded-60">Poor (60-69%)</option>
-                      <option value="degraded-below-60">Very Poor (&lt;60%)</option>
-                    </select>
-                  </div>
-
-                  {/* Functional Issues */}
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-900 mb-2">
-                      Functional Issues
-                    </label>
-                    <select
-                      value={verificationForm.functionalIssues}
-                      onChange={(e) => setVerificationForm({ ...verificationForm, functionalIssues: e.target.value })}
-                      className="w-full border border-gray-300 rounded-xl px-4 py-3 text-gray-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-white"
-                    >
-                      <option value="no-issues">No Functional Issues</option>
-                      <option value="camera-issue">Camera Issues</option>
-                      <option value="speaker-mic-issue">Speaker/Mic Issues</option>
-                      <option value="button-issue">Button Not Working</option>
-                      <option value="multiple-issues">Multiple Issues</option>
-                    </select>
-                  </div>
+              {inspectionQuote && (
+                <div className="rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-6">
+                  <p className="text-sm font-semibold text-gray-700">Calculated inspection value</p>
+                  <p className="text-3xl font-bold text-emerald-700">₹{inspectionQuote.finalPrice.toLocaleString('en-IN')}</p>
+                  <p className="mt-1 text-sm text-gray-600">Estimated offer: ₹{Number(selectedOrder.tradeInDetails?.calculatedPrice || 0).toLocaleString('en-IN')}</p>
+                  <p className="text-sm text-gray-600">Condition adjustment: {inspectionQuote.adjustment > 0 ? '+' : ''}₹{inspectionQuote.adjustment.toLocaleString('en-IN')}</p>
+                  <p className="mt-2 text-xs text-gray-600">This is submitted to admin for review. Executives cannot set the offer amount.</p>
                 </div>
               )}
-
-              {/* Additional Notes */}
-              <div>
-                <label className="block text-sm font-semibold text-gray-900 mb-2">
-                  Additional Notes (Optional)
-                </label>
-                <textarea
-                  rows={3}
-                  value={verificationForm.additionalNotes}
-                  onChange={(e) => setVerificationForm({ ...verificationForm, additionalNotes: e.target.value })}
-                  className="w-full border border-gray-300 rounded-xl px-4 py-3 text-gray-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-                  placeholder="Any other observations..."
-                />
-              </div>
-
-              {/* Revised Price Display */}
-              <div className="bg-gradient-to-r from-emerald-50 to-blue-50 rounded-xl p-6 border-2 border-emerald-300">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-1">
-                      System Calculated Price (After-Visit Offer)
-                    </label>
-                    <p className="text-3xl font-bold text-emerald-600">
-                      ₹{verificationForm.revisedPrice.toLocaleString()}
-                    </p>
-                    <p className="text-xs text-gray-600 mt-1">
-                      Original: ₹{(selectedOrder.tradeInDetails?.calculatedPrice || 0).toLocaleString()}
-                      {verificationForm.conditionMatches === 'no' && verificationForm.revisedPrice < (selectedOrder.tradeInDetails?.calculatedPrice || 0) && (
-                        <span className="ml-2 text-red-600 font-medium">
-                          (-₹{((selectedOrder.tradeInDetails?.calculatedPrice || 0) - verificationForm.revisedPrice).toLocaleString()})
-                        </span>
-                      )}
-                    </p>
-                    {(selectedOrder.tradeInDetails?.calculatedPrice || 0) > verificationForm.revisedPrice && (
-                      <p className="text-xs text-red-500 font-semibold">
-                        Deduction Applied: ₹{((selectedOrder.tradeInDetails?.calculatedPrice || 0) - verificationForm.revisedPrice).toLocaleString()}
-                      </p>
-                    )}
-                  </div>
-                  {verificationForm.conditionMatches === 'yes' ? (
-                    <span className="px-4 py-2 bg-green-100 text-green-700 rounded-full text-sm font-semibold">
-                      ✓ No Deduction
-                    </span>
-                  ) : (
-                    <span className="px-4 py-2 bg-yellow-100 text-yellow-700 rounded-full text-sm font-semibold">
-                      ⚠ Price Adjusted
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* After-Visit Price Negotiation Field */}
-              <div className="bg-purple-50 rounded-xl p-6 border-2 border-purple-300">
-                <label className="block text-sm font-semibold text-gray-900 mb-3">
-                  📋 After-Visit Negotiated Price (Optional)
-                </label>
-                <p className="text-xs text-gray-600 mb-3">
-                  If customer negotiated a different price during inspection, enter it here. This will be sent to admin for final approval before customer sees it.
-                </p>
-                <div className="flex gap-2">
-                  <div className="flex-1">
-                    <div className="relative">
-                      <span className="absolute left-4 top-3 text-2xl font-bold text-purple-600">₹</span>
-                      <input
-                        type="number"
-                        value={verificationForm.afterVisitPrice === '' ? '' : verificationForm.afterVisitPrice}
-                        onChange={(e) => handleAfterVisitPriceChange(e.target.value)}
-                        className="w-full border border-gray-300 rounded-xl pl-12 pr-4 py-3 text-gray-900 focus:ring-2 focus:ring-purple-500 focus:outline-none"
-                        placeholder={`Leave blank to use system price (₹${verificationForm.revisedPrice.toLocaleString()})`}
-                        min="500"
-                        step="1"
-                      />
-                    </div>
-                  </div>
-                </div>
-                {verificationForm.afterVisitPrice && verificationForm.afterVisitPrice !== verificationForm.revisedPrice && (
-                  <p className={`text-xs mt-2 ${verificationForm.afterVisitPrice > verificationForm.revisedPrice ? 'text-green-600' : 'text-orange-600'}`}>
-                    {verificationForm.afterVisitPrice > verificationForm.revisedPrice 
-                      ? `✓ Increased by ₹${(verificationForm.afterVisitPrice - verificationForm.revisedPrice).toLocaleString()}`
-                      : `⚠ Reduced by ₹${(verificationForm.revisedPrice - verificationForm.afterVisitPrice).toLocaleString()}`
-                    }
-                  </p>
-                )}
-
-                <div className="mt-4">
-                  <label className="block text-sm font-semibold text-gray-900 mb-2">
-                    Executive Notes to Admin
-                  </label>
-                  <textarea
-                    value={verificationForm.priceApprovalNotes}
-                    onChange={(e) => setVerificationForm({ ...verificationForm, priceApprovalNotes: e.target.value })}
-                    rows={3}
-                    className="w-full border border-purple-200 rounded-xl px-4 py-3 text-gray-900 focus:ring-2 focus:ring-purple-500 focus:outline-none bg-white"
-                    placeholder="Share negotiation context, device observations, or customer promises for admin review"
-                  />
-                </div>
-              </div>
-
+              <p className="text-sm text-gray-600">Submit findings to admin. The customer accepts or counters the admin offer in their account; final admin approval completes the deal.</p>
+              {inspectionIssues.length > 0 && <p role="alert" className="text-sm text-amber-800">{inspectionIssues[0].message}</p>}
               {/* Submit Buttons */}
               <div className="flex gap-4">
                 <Button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || !verificationForm.imeiNumber || !hasCompleteInspectionAnswers}
                   className="flex-1 bg-emerald-500 hover:bg-emerald-600"
                 >
-                  {submitting ? 'Submitting...' : '✓ Submit Verification & Send to Admin'}
+                  {submitting ? 'Submitting...' : 'Submit inspection for admin review'}
                 </Button>
                 <Button
                   type="button"
@@ -780,7 +544,7 @@ const ExecutiveVerificationPage = () => {
                           {order.tradeInDetails?.model}
                         </h3>
                         <span className={`px-3 py-1 rounded-full text-xs font-semibold ${getStatusBadge(order.status)}`}>
-                          {order.status.replace('-', ' ').toUpperCase()}
+                          {order.status.replaceAll('-', ' ').toUpperCase()}
                         </span>
                       </div>
                       <div className="flex items-center gap-4 text-xs text-gray-600">
@@ -795,6 +559,7 @@ const ExecutiveVerificationPage = () => {
                     </div>
                   </div>
 
+                  <div className="mb-4"><TradeInPriceSummary order={order} compact /></div>
                   {/* Order Information Grid */}
                   <div className="bg-gray-50 rounded-lg p-4 mb-4">
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
@@ -868,7 +633,7 @@ const ExecutiveVerificationPage = () => {
                   {order.tradeInDetails?.verification?.imeiNumber && (
                     <div className="bg-blue-50 rounded-lg p-4 mb-4">
                       <h4 className="font-semibold text-blue-900 text-sm mb-3 flex items-center gap-2">
-                        <span>✓</span> Verification Completed
+                        <span>✓</span> Inspection submitted
                       </h4>
                       <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
                         <div>
@@ -876,7 +641,7 @@ const ExecutiveVerificationPage = () => {
                           <p className="font-mono font-medium text-blue-900">{order.tradeInDetails.verification.imeiNumber}</p>
                         </div>
                         <div>
-                          <span className="text-blue-600 text-xs">Revised Price</span>
+                          <span className="text-blue-600 text-xs">Inspection value</span>
                           <p className="font-medium text-blue-900 text-lg">
                             ₹{order.tradeInDetails.verification.revisedPrice?.toLocaleString()}
                           </p>
@@ -913,7 +678,7 @@ const ExecutiveVerificationPage = () => {
                           <div className="col-span-2 md:col-span-3 bg-white border border-orange-200 rounded-xl p-4">
                             <div className="flex flex-wrap items-center justify-between gap-3">
                               <div>
-                                <span className="text-xs text-orange-600 font-semibold uppercase tracking-wide">Executive Proposed Price</span>
+                                <span className="text-xs text-orange-600 font-semibold uppercase tracking-wide">Calculated inspection value</span>
                                 <p className="text-lg font-semibold text-gray-900">
                                   ₹{proposedPrice.toLocaleString()}
                                 </p>
@@ -969,7 +734,11 @@ const ExecutiveVerificationPage = () => {
                       </div>
                     ) : order.status === 'awaiting-customer-approval' ? (
                       <div className="flex-1 text-center py-2 bg-yellow-50 text-yellow-700 rounded-xl font-semibold">
-                        Awaiting admin review · Customer will be notified automatically
+                        Customer is reviewing or negotiating the admin offer
+                      </div>
+                    ) : order.status === 'awaiting-final-approval' ? (
+                      <div className="flex-1 text-center py-2 bg-indigo-50 text-indigo-700 rounded-xl font-semibold">
+                        Both sides agreed · Awaiting final admin approval
                       </div>
                     ) : (
                       <Button

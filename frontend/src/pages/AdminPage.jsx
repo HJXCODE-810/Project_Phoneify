@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api, { getUser } from '../api/client';
 import { 
@@ -13,9 +13,10 @@ import {
   toggleDailySummary,
   sendTestSummary,
   approveFinalPrice,
+  respondToNegotiation,
+  finalizeTradeInDeal,
   approveCancellationRequest,
   rejectCancellationRequest,
-  updateSellQuestionOption,
   getIdDocumentDownloadUrl,
   getIdDocumentByUserId,
   markIdDocumentVerified,
@@ -30,7 +31,8 @@ import {
   deleteSellVariant,
   uploadDeviceImage,
 } from '../api/sellAdmin';
-import { fetchSellQuestions } from '../api/sell';
+import { expectedTradeInOffer } from '../utils/tradeInPresentation';
+import TradeInManagement from '../components/TradeInManagement';
 import Button from '../components/Button';
 import DelayedLoadingSpinner from '../components/DelayedLoadingSpinner';
 import NotesCard from '../components/NotesCard';
@@ -43,6 +45,7 @@ const ADMIN_ORDER_STATUS_OPTIONS = [
   ['picked-up', 'Picked Up'],
   ['in-verification', 'In Verification'],
   ['awaiting-customer-approval', 'Awaiting Approval'],
+  ['awaiting-final-approval', 'Awaiting Final Approval'],
   ['completed', 'Completed'],
   ['delivered', 'Delivered'],
   ['cancelled', 'Cancelled'],
@@ -50,13 +53,14 @@ const ADMIN_ORDER_STATUS_OPTIONS = [
 ];
 
 const ADMIN_TRADE_IN_STATUS_OPTIONS = ADMIN_ORDER_STATUS_OPTIONS.filter(([status]) => (
-  ['pending', 'assigned', 'picked-up', 'in-verification', 'awaiting-customer-approval'].includes(status)
+  ['pending', 'assigned', 'picked-up', 'in-verification'].includes(status)
 ));
 
 function getOrderStatusLockReason(order) {
   if (['cancelled', 'cancelled-by-customer'].includes(order.status)) return 'Cancelled status is locked';
   if (order.status === 'completed') return 'Completed status is locked';
   if (order.status === 'delivered') return 'Delivered status is locked';
+  if (order.isTradeIn && order.status === 'awaiting-final-approval') return 'The agreed trade-in amount is waiting for final admin approval';
   if (order.isTradeIn && order.tradeInDetails?.cancellationRequest?.status === 'requested') {
     return 'Review the pending cancellation request first';
   }
@@ -186,6 +190,13 @@ const AdminPage = () => {
   const [executives, setExecutives] = useState([]);
   const [sellDevices, setSellDevices] = useState([]);
   const [loading, setLoading] = useState(true);
+  const resetScrollAfterLoad = useRef(true);
+  useEffect(() => {
+    if (!loading && resetScrollAfterLoad.current) {
+      resetScrollAfterLoad.current = false;
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    }
+  }, [loading]);
   const [activeTab, setActiveTab] = useState('orders'); // 'orders', 'executives', or 'sell-devices'
   const [error, setError] = useState('');
   const [loadTimeout, setLoadTimeout] = useState(false);
@@ -255,9 +266,6 @@ const AdminPage = () => {
   const [imageFile, setImageFile] = useState(null);
   const [imagePreview, setImagePreview] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
-  const [deviceAgeQuestion, setDeviceAgeQuestion] = useState(null);
-  const [deviceAgeDrafts, setDeviceAgeDrafts] = useState({});
-  const [savingDeviceAgeKey, setSavingDeviceAgeKey] = useState('');
   
   // Storage options for variants
   const storageOptions = ['32 GB', '64 GB', '128 GB', '256 GB', '512 GB', '1 TB'];
@@ -296,9 +304,6 @@ const AdminPage = () => {
     return () => clearTimeout(timeoutId);
   }, [navigate]);
 
-  useEffect(() => {
-    loadDeviceAgeQuestion();
-  }, []);
 
   const loadData = async () => {
     console.log('🔄 AdminPage: Starting to load data...');
@@ -339,6 +344,11 @@ const AdminPage = () => {
     }
   };
 
+  const handleRefresh = () => {
+    resetScrollAfterLoad.current = true;
+    return loadData();
+  };
+
   const refreshSellDevices = async () => {
     try {
       const response = await getAllSellDevices();
@@ -360,28 +370,6 @@ const AdminPage = () => {
     };
   }, [activeTab]);
 
-  const loadDeviceAgeQuestion = async () => {
-    try {
-      const response = await fetchSellQuestions();
-      const question = response?.questions?.find((q) => q.key === 'device-age');
-      if (question) {
-        setDeviceAgeQuestion(question);
-        const drafts = {};
-        question.options?.forEach((option) => {
-          drafts[option.key] = option.penaltyValue ?? 0;
-        });
-        setDeviceAgeDrafts(drafts);
-      } else {
-        setDeviceAgeQuestion(false);
-        setDeviceAgeDrafts({});
-      }
-    } catch (err) {
-      console.error('❌ Failed to load device age question:', err);
-      setDeviceAgeQuestion(false);
-      setDeviceAgeDrafts({});
-    }
-  };
-
   // Calculate statistics
   const stats = {
     total: orders.length,
@@ -390,6 +378,7 @@ const AdminPage = () => {
     pickedUp: orders.filter(o => o.status === 'picked-up').length,
     inVerification: orders.filter(o => o.status === 'in-verification').length,
     awaitingApproval: orders.filter(o => o.status === 'awaiting-customer-approval').length,
+    awaitingFinalApproval: orders.filter(o => o.status === 'awaiting-final-approval').length,
     completed: orders.filter(o => o.status === 'completed').length,
     delivered: orders.filter(o => o.status === 'delivered').length,
     cancelled: orders.filter(o => ['cancelled', 'cancelled-by-customer'].includes(o.status)).length,
@@ -440,7 +429,7 @@ const AdminPage = () => {
       await assignTask({
         orderId: selectedOrder._id,
         executiveId: selectedExecutive,
-        taskType
+        taskType: selectedOrder.isTradeIn ? 'pickup' : taskType
       });
       setShowAssignModal(false);
       setSelectedOrder(null);
@@ -511,40 +500,6 @@ const AdminPage = () => {
     }
   };
 
-  const handleDeviceAgeValueChange = (optionKey, value) => {
-    setDeviceAgeDrafts((prev) => ({
-      ...prev,
-      [optionKey]: value,
-    }));
-  };
-
-  const handleDeviceAgeSave = async (optionKey) => {
-    if (!deviceAgeQuestion || !deviceAgeQuestion.options) return;
-    const targetOption = deviceAgeQuestion.options.find((option) => option.key === optionKey);
-    if (!targetOption) return;
-
-    const parsedValue = Number(deviceAgeDrafts[optionKey]);
-    if (!Number.isFinite(parsedValue) || parsedValue < 0) {
-      alert('Please enter a valid deduction value');
-      return;
-    }
-
-    try {
-      setSavingDeviceAgeKey(optionKey);
-      await updateSellQuestionOption(deviceAgeQuestion._id, optionKey, {
-        penaltyType: targetOption.penaltyType || 'flat',
-        penaltyValue: parsedValue,
-      });
-      await loadDeviceAgeQuestion();
-      alert('✅ Device age deduction updated');
-    } catch (err) {
-      console.error('❌ Failed to update device age deduction:', err);
-      alert(err.response?.data?.message || 'Failed to update deduction');
-    } finally {
-      setSavingDeviceAgeKey('');
-    }
-  };
-
   // NEW: Handle price approval (admin approves/rejects final negotiated price)
   const handleApproveFinalPrice = async (approved) => {
     if (!priceApprovalOrder) return;
@@ -562,10 +517,12 @@ const AdminPage = () => {
     }
 
     const confirmMessage = approved
-      ? `Approve final price of ₹${normalizedFinalPrice.toLocaleString()}? Customer will be notified.`
-      : 'Decline this negotiated price? Order will stay in verification.';
+      ? `Send Phoneify's ₹${normalizedFinalPrice.toLocaleString()} offer to the member? This does not complete the deal.`
+      : 'Decline this proposed offer and keep the order in verification?';
 
     if (!confirm(confirmMessage)) return;
+    const hasImeiMismatch = priceApprovalOrder.tradeInDetails?.verification?.imeiMatchesDeclared === false;
+    if (approved && hasImeiMismatch && !confirm('The inspected IMEI differs from the member declaration. Confirm that you reviewed this mismatch and want to continue?')) return;
 
     try {
       setApprovingPrice(true);
@@ -573,10 +530,11 @@ const AdminPage = () => {
         orderId: priceApprovalOrder._id,
         approved,
         finalApprovedPrice: approved ? normalizedFinalPrice : undefined,
-        rejectionNotes: !approved ? rejectionNotes : undefined
+        rejectionNotes: !approved ? rejectionNotes : undefined,
+        confirmImeiMismatch: approved && hasImeiMismatch,
       });
 
-      alert(approved ? '✅ Price approved! Customer notified.' : '⚠️ Price declined. Order remains under verification.');
+      alert(approved ? '✅ Offer sent. The member can accept or counter; final admin approval will still be required.' : '⚠️ Offer declined. Order remains under verification.');
       setShowPriceApprovalModal(false);
       setPriceApprovalOrder(null);
       setFinalApprovedPrice('');
@@ -586,6 +544,42 @@ const AdminPage = () => {
       alert(err.response?.data?.message || 'Failed to process price approval');
     } finally {
       setApprovingPrice(false);
+    }
+  };
+
+  const handleNegotiationResponse = async (order, action) => {
+    const latestOffer = order.tradeInDetails?.negotiation?.history?.slice(-1)[0];
+    if (!latestOffer || latestOffer.offeredBy !== 'customer') return;
+    let counterAmount;
+    let notes = '';
+    if (action === 'counter') {
+      const input = window.prompt('Enter Phoneify counter offer in rupees (minimum ₹500):', String(order.tradeInDetails?.verification?.revisedPrice || ''));
+      if (input === null) return;
+      counterAmount = Number(input);
+      if (!Number.isFinite(counterAmount) || counterAmount < 500) {
+        alert('Enter a valid counter offer of at least ₹500.');
+        return;
+      }
+      notes = window.prompt('Optional note for the member:', '') || '';
+    }
+    const actionLabel = action === 'accept' ? 'accept the member’s amount' : action === 'counter' ? 'send this counter offer' : 'decline and close this trade-in request';
+    if (!window.confirm(`Are you sure you want to ${actionLabel}?`)) return;
+    try {
+      await respondToNegotiation({ orderId: order._id, action, counterAmount, notes, expectedOffer: expectedTradeInOffer(order) });
+      await loadData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to respond to negotiation');
+    }
+  };
+
+  const handleFinalizeTradeIn = async (order) => {
+    const amount = Number(order.tradeInDetails?.negotiation?.finalAgreedAmount || 0);
+    if (!window.confirm(`Give final admin approval for ₹${amount.toLocaleString('en-IN')} and complete this trade-in?`)) return;
+    try {
+      await finalizeTradeInDeal(order._id);
+      await loadData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to complete the trade-in');
     }
   };
 
@@ -643,14 +637,15 @@ const AdminPage = () => {
       'picked-up': 'bg-purple-100 text-purple-800',
       'in-verification': 'bg-indigo-100 text-indigo-800',
       'awaiting-customer-approval': 'bg-orange-100 text-orange-800',
+      'awaiting-final-approval': 'bg-violet-100 text-violet-800',
       completed: 'bg-green-100 text-green-800',
       delivered: 'bg-green-100 text-green-800',
       cancelled: 'bg-red-100 text-red-800',
       'cancelled-by-customer': 'bg-red-100 text-red-800'
     };
     return (
-      <span className={`px-3 py-1 rounded-full text-xs font-semibold ${styles[status] || 'bg-gray-100 text-gray-800'}`}>
-        {status.replace('-', ' ').toUpperCase()}
+      <span className={`inline-flex whitespace-nowrap items-center rounded-full px-3 py-1.5 text-xs font-semibold leading-4 ${styles[status] || 'bg-gray-100 text-gray-800'}`}>
+        {ADMIN_ORDER_STATUS_OPTIONS.find(([value]) => value === status)?.[1] || status.replaceAll('-', ' ')}
       </span>
     );
   };
@@ -691,11 +686,11 @@ const AdminPage = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen min-w-0 bg-gray-50">
       {/* Header */}
       <div className="bg-white border-b border-gray-200">
         <div className="container mx-auto px-6 py-6">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="text-3xl font-bold text-gray-900">Admin Dashboard</h1>
               <p className="text-gray-600 mt-1">Manage orders, executives, and inventory</p>
@@ -713,23 +708,6 @@ const AdminPage = () => {
         </div>
       </div>
 
-        <div className="container mx-auto px-6 mt-6">
-          <div className="bg-white border border-emerald-100 rounded-2xl p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4 shadow-sm">
-            <div>
-              <p className="text-sm uppercase tracking-[0.4em] text-emerald-500">Sell phone pricing</p>
-              <h2 className="text-2xl font-bold text-gray-900 mt-1">Control refurbished prices & deductions</h2>
-              <p className="text-gray-600 text-sm mt-1">Open the Cashify-style console to tweak variant pricing and questionnaire cost cutting.</p>
-            </div>
-            <Button
-              type="button"
-              className="bg-emerald-500 hover:bg-emerald-600"
-              onClick={() => navigate('/admin/sell-pricing')}
-            >
-              Manage Sell Pricing →
-            </Button>
-          </div>
-        </div>
-
       {error && (
         <div className="container mx-auto px-6 mt-4">
           <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-600">
@@ -741,7 +719,7 @@ const AdminPage = () => {
       {/* Email Notification Settings */}
       <div className="container mx-auto px-6 pt-8">
         <div className="bg-gradient-to-r from-purple-500 to-indigo-600 rounded-xl shadow-lg p-6 text-white">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex-1">
               <div className="flex items-center gap-3 mb-2">
                 <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -796,7 +774,7 @@ const AdminPage = () => {
       <div className="container mx-auto px-6 py-8">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
           <div className="bg-white rounded-xl shadow-sm p-6 border border-gray-200 hover:shadow-md transition-shadow">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-sm text-gray-500 mb-1">Total Orders</p>
                 <p className="text-3xl font-bold text-gray-900">{stats.total}</p>
@@ -813,7 +791,7 @@ const AdminPage = () => {
           </div>
 
           <div className="bg-white rounded-xl shadow-sm p-6 border border-gray-200 hover:shadow-md transition-shadow">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-sm text-gray-500 mb-1">Pending</p>
                 <p className="text-3xl font-bold text-yellow-600">{stats.pending}</p>
@@ -830,10 +808,10 @@ const AdminPage = () => {
           </div>
 
           <div className="bg-white rounded-xl shadow-sm p-6 border border-gray-200 hover:shadow-md transition-shadow">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-sm text-gray-500 mb-1">Completed</p>
-                <p className="text-3xl font-bold text-green-600">{stats.delivered}</p>
+                <p className="text-3xl font-bold text-green-600">{stats.completed + stats.delivered}</p>
                 <p className="text-xs text-gray-400 mt-1">
                   {stats.cancelled} cancelled
                 </p>
@@ -847,7 +825,7 @@ const AdminPage = () => {
           </div>
 
           <div className="bg-white rounded-xl shadow-sm p-6 border border-gray-200 hover:shadow-md transition-shadow">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-sm text-gray-500 mb-1">Executives</p>
                 <p className="text-3xl font-bold text-purple-600">{executives.length}</p>
@@ -934,10 +912,10 @@ const AdminPage = () => {
         )}
 
         {/* Tabs */}
-        <div className="flex gap-2 mb-6">
+        <div className="mb-6 grid grid-cols-2 gap-2 lg:grid-cols-4">
           <button
             onClick={() => setActiveTab('orders')}
-            className={`px-6 py-3 rounded-lg font-semibold transition-colors ${
+            className={`min-w-0 px-3 py-3 rounded-lg text-sm font-semibold transition-colors ${
               activeTab === 'orders'
                 ? 'bg-emerald-500 text-white'
                 : 'bg-white text-gray-600 hover:bg-gray-100'
@@ -947,7 +925,7 @@ const AdminPage = () => {
           </button>
           <button
             onClick={() => setActiveTab('executives')}
-            className={`px-6 py-3 rounded-lg font-semibold transition-colors ${
+            className={`min-w-0 px-3 py-3 rounded-lg text-sm font-semibold transition-colors ${
               activeTab === 'executives'
                 ? 'bg-emerald-500 text-white'
                 : 'bg-white text-gray-600 hover:bg-gray-100'
@@ -957,23 +935,23 @@ const AdminPage = () => {
           </button>
           <button
             onClick={() => setActiveTab('sell-devices')}
-            className={`px-6 py-3 rounded-lg font-semibold transition-colors ${
+            className={`min-w-0 px-3 py-3 rounded-lg text-sm font-semibold transition-colors ${
               activeTab === 'sell-devices'
                 ? 'bg-emerald-500 text-white'
                 : 'bg-white text-gray-600 hover:bg-gray-100'
             }`}
           >
-            Sell Devices Management
+            Trade-in Management
           </button>
           <button
             onClick={() => setActiveTab('buy-inventory')}
-            className={`px-6 py-3 rounded-lg font-semibold transition-colors ${
+            className={`min-w-0 px-3 py-3 rounded-lg text-sm font-semibold transition-colors ${
               activeTab === 'buy-inventory'
                 ? 'bg-emerald-500 text-white'
                 : 'bg-white text-gray-600 hover:bg-gray-100'
             }`}
           >
-            Buy Inventory Management
+            Buy Inventory
           </button>
         </div>
 
@@ -1000,7 +978,7 @@ const AdminPage = () => {
                       <span>Orders update in real-time</span>
                     </div>
                     <button 
-                      onClick={loadData}
+                      onClick={handleRefresh}
                       className="flex items-center gap-2 text-sm text-emerald-600 hover:text-emerald-700 font-medium"
                     >
                       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1057,7 +1035,7 @@ const AdminPage = () => {
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full">
+                    <table className="w-full min-w-[1200px]">
                       <thead className="bg-gray-50 border-b border-gray-200">
                         <tr>
                           <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Order ID</th>
@@ -1066,7 +1044,7 @@ const AdminPage = () => {
                           <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">IMEI</th>
                           <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Original Price</th>
                           <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Deducted Price</th>
-                          <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Negotiated Price</th>
+                          <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Trade-in offer</th>
                           <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Executive</th>
                           <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">ID Uploaded</th>
                           <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Status</th>
@@ -1170,7 +1148,7 @@ const AdminPage = () => {
                         )}
                       </td>
                       
-                      {/* Negotiated Price Column */}
+                      {/* Trade-in offer and approval actions */}
                       <td className="px-6 py-4">
                         {order.isTradeIn && order.tradeInDetails?.priceApproval?.afterVisitPrice ? (
                           <div className="text-sm">
@@ -1183,7 +1161,7 @@ const AdminPage = () => {
                             >
                               ₹{order.tradeInDetails.priceApproval.afterVisitPrice.toLocaleString()}
                             </button>
-                            <p className="text-xs text-gray-500">Executive Negotiated</p>
+                            <p className="text-xs text-gray-500">System calculated after inspection</p>
                             
                             {/* Show price approval status and button */}
                             <div className="mt-2">
@@ -1206,12 +1184,20 @@ const AdminPage = () => {
                                   }}
                                   className="px-3 py-1 bg-orange-500 text-white rounded-md text-xs font-semibold hover:bg-orange-600"
                                 >
-                                  ⚠️ Approve Price
+                                  ⚠️ Review & send offer
                                 </button>
                                 )
                               ) : order.tradeInDetails.priceApproval.approvalStatus === 'approved' ? (
                                 <span className="px-2 py-1 bg-green-100 text-green-700 rounded-md text-xs font-semibold">
                                   ✓ Approved: ₹{order.tradeInDetails.priceApproval.finalApprovedPrice?.toLocaleString()}
+                                </span>
+                              ) : order.tradeInDetails.priceApproval.approvalStatus === 'offer-sent' ? (
+                                <span className="px-2 py-1 bg-blue-100 text-blue-700 rounded-md text-xs font-semibold">
+                                  Offer sent · waiting on member
+                                </span>
+                              ) : order.tradeInDetails.priceApproval.approvalStatus === 'customer-agreed' ? (
+                                <span className="px-2 py-1 bg-indigo-100 text-indigo-700 rounded-md text-xs font-semibold">
+                                  Both sides agreed · final approval needed
                                 </span>
                               ) : (
                                 <span className="px-2 py-1 bg-red-100 text-red-700 rounded-md text-xs font-semibold">
@@ -1226,6 +1212,31 @@ const AdminPage = () => {
                           <span className="text-sm text-gray-400 italic">
                             {order.isTradeIn && order.tradeInDetails?.verification?.revisedPrice ? 'No Negotiation' : 'N/A'}
                           </span>
+                        )}
+                        {order.isTradeIn && order.status === 'awaiting-customer-approval' && (() => {
+                          const negotiation = order.tradeInDetails?.negotiation;
+                          const latestOffer = negotiation?.history?.slice(-1)[0];
+                          if (!negotiation?.isActive || latestOffer?.offeredBy !== 'customer') return null;
+                          return (
+                            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                              <p className="text-xs font-semibold text-amber-900">Member counter: ₹{Number(latestOffer.amount).toLocaleString('en-IN')}</p>
+                              {latestOffer.notes && <p className="mt-1 text-xs text-gray-600">{latestOffer.notes}</p>}
+                              <div className="mt-2 flex flex-wrap gap-2">
+                                <button onClick={() => handleNegotiationResponse(order, 'accept')} className="rounded-md bg-emerald-600 px-2 py-1 text-xs font-semibold text-white">Accept</button>
+                                <button onClick={() => handleNegotiationResponse(order, 'counter')} className="rounded-md border border-blue-600 px-2 py-1 text-xs font-semibold text-blue-700">Counter</button>
+                                <button onClick={() => handleNegotiationResponse(order, 'reject')} className="rounded-md border border-red-300 px-2 py-1 text-xs font-semibold text-red-700">Decline request</button>
+                              </div>
+                            </div>
+                          );
+                        })()}
+                        {order.isTradeIn && order.status === 'awaiting-final-approval' && (
+                          <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 p-3">
+                            <p className="text-xs font-semibold text-indigo-900">Agreed amount: ₹{Number(order.tradeInDetails?.negotiation?.finalAgreedAmount || 0).toLocaleString('en-IN')}</p>
+                            {order.tradeInDetails?.verification?.imeiMatchesDeclared === false && (
+                              <p className="mt-1 text-xs font-semibold text-amber-800">IMEI mismatch reviewed by admin.</p>
+                            )}
+                            <button onClick={() => handleFinalizeTradeIn(order)} className="mt-2 rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white">Final approve & complete</button>
+                          </div>
                         )}
                       </td>
                       <td className="px-6 py-4">
@@ -1333,16 +1344,16 @@ const AdminPage = () => {
                             </button>
                           </div>
                         ) : order.status === 'cancelled-by-customer' ? (
-                          <div className="flex items-center gap-2">
-                            <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-red-100 text-red-800">
-                              ✖ Cancelled by Customer
+                          <div className="flex min-w-[12rem] flex-col items-start gap-2">
+                            <span className="inline-flex whitespace-nowrap items-center rounded-full bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-800">
+                              Cancelled by customer
                             </span>
                             <button
                               onClick={() => {
                                 setCustomerCancelFeedbackOrder(order);
                                 setShowCustomerCancelFeedbackModal(true);
                               }}
-                              className="text-xs text-red-600 hover:text-red-700 font-medium underline"
+                              className="whitespace-nowrap rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50"
                             >
                               View feedback
                             </button>
@@ -1407,7 +1418,7 @@ const AdminPage = () => {
             ) : (
               <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
                 <div className="overflow-x-auto">
-                  <table className="w-full">
+                  <table className="w-full min-w-[1200px]">
                     <thead className="bg-gray-50 border-b border-gray-200">
                       <tr>
                         <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Name</th>
@@ -1473,263 +1484,29 @@ const AdminPage = () => {
         )}
       </div>
 
-      {/* Sell Devices Tab */}
       {activeTab === 'sell-devices' && (
-        <div>
-          <div className="flex justify-between items-center mb-4 px-4">
-            <h2 className="text-2xl font-bold text-gray-900">Sell Devices Management</h2>
-            <div className="flex gap-3">
-              <Button
-                onClick={refreshSellDevices}
-                className="bg-blue-500 hover:bg-blue-600"
-              >
-                🔄 Refresh Live Counts
-              </Button>
-              <Button
-                onClick={() => setShowAddDevice(true)}
-                className="bg-emerald-500 hover:bg-emerald-600"
-              >
-                + Add Trade-in Model
-              </Button>
-            </div>
-          </div>
-          <p className="mx-4 mb-4 text-sm text-gray-600">
-            Live trade-in order counts and resale stock from Buy Inventory. Add, edit, or remove refurbished resale units in Buy Inventory; trade-in catalog actions below affect eligibility and quote models only.
-          </p>
-          <div className="px-4 mb-6">
-            <div className="rounded-3xl border border-amber-200 bg-gradient-to-r from-amber-50 to-orange-50 p-6 shadow-sm">
-              <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                <div>
-                  <p className="text-sm uppercase tracking-[0.4em] text-amber-500">Device age penalties</p>
-                  <h3 className="text-2xl font-bold text-gray-900 mt-1">Control depreciation cuts</h3>
-                  <p className="text-sm text-amber-900/80 mt-1">
-                    Change how much value we deduct for each age bucket. Updates flow directly into order calculations.
-                  </p>
-                </div>
-                <div className="flex gap-3">
-                  <Button
-                    type="button"
-                    className="bg-white/80 text-amber-700 border border-amber-200 hover:bg-white"
-                    onClick={loadDeviceAgeQuestion}
-                  >
-                    Refresh values
-                  </Button>
-                  <Button
-                    type="button"
-                    className="bg-emerald-500 hover:bg-emerald-600"
-                    onClick={() => navigate('/admin/sell-pricing')}
-                  >
-                    Full pricing console
-                  </Button>
-                </div>
-              </div>
-              <div className="mt-6">
-                {deviceAgeQuestion === null ? (
-                  <p className="text-sm text-amber-800">Loading current device age deductions...</p>
-                ) : deviceAgeQuestion === false ? (
-                  <p className="text-sm text-red-700">Unable to load the device age question. Try refreshing the values.</p>
-                ) : (
-                  <div className="grid gap-4 md:grid-cols-3">
-                    {deviceAgeQuestion.options?.map((option) => {
-                      const value = deviceAgeDrafts[option.key] ?? option.penaltyValue ?? 0;
-                      const isPercent = (option.penaltyType || 'flat') === 'percent';
-                      return (
-                        <div key={option.key} className="bg-white border border-amber-100 rounded-2xl p-5 shadow-sm">
-                          <p className="text-sm font-semibold text-gray-900">{option.label}</p>
-                          {option.description && (
-                            <p className="text-xs text-gray-500 mt-1">{option.description}</p>
-                          )}
-                          <p className="text-xs text-amber-700 mt-3">
-                            {isPercent ? 'Percentage of base price' : 'Flat rupee deduction'}
-                          </p>
-                          <div className="flex items-end gap-3 mt-4">
-                            <div className="flex-1">
-                              <label className="text-xs text-gray-500 uppercase tracking-wide">Penalty value</label>
-                              <div className="relative mt-1">
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="1"
-                                  value={value}
-                                  onChange={(e) => handleDeviceAgeValueChange(option.key, e.target.value)}
-                                  className="w-full border border-amber-200 rounded-2xl px-4 py-2 pr-10 text-gray-900"
-                                />
-                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">
-                                  {isPercent ? '%' : '₹'}
-                                </span>
-                              </div>
-                            </div>
-                            <Button
-                              type="button"
-                              disabled={savingDeviceAgeKey === option.key}
-                              className="bg-amber-500 hover:bg-amber-600"
-                              onClick={() => handleDeviceAgeSave(option.key)}
-                            >
-                              {savingDeviceAgeKey === option.key ? 'Saving...' : 'Save'}
-                            </Button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-          {sellDevices.length === 0 ? (
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-12">
-              <div className="text-center">
-                <div className="inline-flex items-center justify-center w-20 h-20 bg-gray-100 rounded-full mb-4">
-                  <svg className="w-10 h-10 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
-                  </svg>
-                </div>
-                <h3 className="text-xl font-bold text-gray-900 mb-2">No Devices</h3>
-                <p className="text-gray-600 mb-6">Start by adding iPhone models to your catalog</p>
-                <Button
-                  onClick={() => setShowAddDevice(true)}
-                  className="bg-emerald-500 hover:bg-emerald-600"
-                >
-                  + Add Your First Device
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden mx-4">
-              <div className="overflow-x-auto p-4">
-                <table className="w-full border-collapse">
-                  <thead className="bg-gray-50 border-b border-gray-200">
-                    <tr>
-                      <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900 border-r border-gray-200">Image</th>
-                      <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900 border-r border-gray-200">Model</th>
-                      <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900 border-r border-gray-200">Display Name</th>
-                      <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900 border-r border-gray-200">Variants</th>
-                      <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900 border-r border-gray-200">Trade-in Orders</th>
-                      <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900 border-r border-gray-200">Buy Page Stock</th>
-                      <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900 border-r border-gray-200">Completed Trade-ins</th>
-                      <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900 border-r border-gray-200">Sort Order</th>
-                      <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-200">
-                    {sellDevices.map((device) => (
-                      <tr key={device._id} className="hover:bg-gray-50">
-                        <td className="px-6 py-4 border-r border-gray-200">
-                          {(device.inventory?.image || device.coverImage) ? (
-                            <div className="relative group">
-                              <img
-                                src={getOptimizedCloudinaryUrl(device.inventory?.image || device.coverImage, 192)}
-                                alt={device.displayName}
-                                className="w-12 h-16 object-contain rounded"
-                                onError={(e) => {
-                                  e.target.src = `https://via.placeholder.com/48x64/3B82F6/FFFFFF?text=${device.model.charAt(0)}`;
-                                }}
-                              />
-                              <span className="absolute top-0 right-0 w-3 h-3 bg-green-500 border-2 border-white rounded-full" 
-                                    title="Image available"></span>
-                            </div>
-                          ) : (
-                            <div className="relative group">
-                              <div className="w-12 h-16 bg-gray-100 rounded flex items-center justify-center">
-                                <svg className="w-6 h-6 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                                </svg>
-                              </div>
-                              <span className="absolute top-0 right-0 w-3 h-3 bg-red-500 border-2 border-white rounded-full" 
-                                    title="No image"></span>
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-6 py-4 border-r border-gray-200">
-                          <span className="text-sm font-mono text-gray-900">{device.model}</span>
-                        </td>
-                        <td className="px-6 py-4 border-r border-gray-200">
-                          <span className="text-sm font-medium text-gray-900">{device.displayName}</span>
-                          {device.tagline && (
-                            <p className="text-xs text-gray-500 mt-1">{device.tagline}</p>
-                          )}
-                        </td>
-                        <td className="px-6 py-4 border-r border-gray-200">
-                          <span className="text-sm text-gray-700">{device.variants?.length || 0} options</span>
-                        </td>
-                        <td className="px-6 py-4 border-r border-gray-200">
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800">
-                            {device.tradeInOrderCount || 0}
-                          </span>
-                        </td>
-                        <td className="px-6 py-4 border-r border-gray-200">
-                          <span className="block text-sm font-medium text-gray-900">
-                            {device.inventory?.availableUnits || 0} / {device.inventory?.totalUnits || 0} available
-                          </span>
-                          <span className={`mt-1 inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${device.inventory?.isAvailable ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
-                            {device.inventory?.isAvailable ? 'In stock' : device.inventory?.totalUnits ? 'Out of stock' : device.inventory?.procuredUnits ? 'Hidden from Buy page' : 'Not in Buy Inventory'}
-                          </span>
-                          {device.inventory?.hiddenUnits > 0 && (
-                            <p className="mt-1 text-xs text-gray-500">{device.inventory.hiddenUnits} hidden listing(s)</p>
-                          )}
-                          {device.inventory?.variants?.length > 0 && (
-                            <p className="mt-1 text-xs text-gray-500">
-                              {device.inventory.variants.map((variant) => `${variant.storageLabel}: ${variant.inventory?.availableUnits || 0}/${variant.inventory?.totalUnits || 0}`).join(' · ')}
-                            </p>
-                          )}
-                        </td>
-                        <td className="px-6 py-4 border-r border-gray-200">
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800">
-                            {device.soldCount || 0}
-                          </span>
-                        </td>
-                        <td className="px-6 py-4 border-r border-gray-200">
-                          <span className="text-sm text-gray-700">{device.sortOrder || 0}</span>
-                        </td>
-                        <td className="px-6 py-4">
-                          <div className="flex gap-2">
-                            {device.hasSellCatalogEntry ? <>
-                            <button
-                              onClick={() => {
-                                setEditDevice(device);
-                                setDeviceForm(createSellDeviceForm(device));
-                                setVariants(device.variants || []);
-                                setImagePreview(device.coverImage || '');
-                                setShowEditDevice(true);
-                              }}
-                              className="text-blue-600 hover:text-blue-800 text-sm font-medium"
-                            >
-                              Edit trade-in
-                            </button>
-                            <button
-                              onClick={async () => {
-                                if (window.confirm(`Delete ${device.displayName}? This cannot be undone.`)) {
-                                  try {
-                                    await deleteSellDevice(device._id);
-                                    await loadData();
-                                  } catch (error) {
-                                    console.error('Failed to delete device:', error);
-                                    alert('Failed to delete device');
-                                  }
-                                }
-                              }}
-                              className="text-red-600 hover:text-red-800 text-sm font-medium"
-                            >
-                              Remove trade-in
-                            </button>
-                            </> : (
-                              <button
-                                onClick={() => setActiveTab('buy-inventory')}
-                                className="text-emerald-700 hover:text-emerald-900 text-sm font-medium"
-                              >
-                                Manage in Buy Inventory
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
+        <TradeInManagement
+          devices={sellDevices}
+          orders={orders}
+          onRefresh={handleRefresh}
+          onAdd={() => setShowAddDevice(true)}
+          onEdit={(device) => {
+            setEditDevice(device);
+            setDeviceForm(createSellDeviceForm(device));
+            setVariants(device.variants || []);
+            setImagePreview(device.coverImage || '');
+            setShowEditDevice(true);
+          }}
+          onRemove={async (device) => {
+            if (!window.confirm(`Remove ${device.displayName || device.model} from trade-in eligibility?`)) return;
+            try {
+              await deleteSellDevice(device._id);
+              await loadData();
+            } catch (err) {
+              setError(err.response?.data?.message || 'Could not remove trade-in model');
+            }
+          }}
+        />
       )}
 
       {activeTab === 'buy-inventory' && <AdminPhoneInventory />}
@@ -1880,11 +1657,16 @@ const AdminPage = () => {
                 <label className="block text-sm font-semibold text-gray-900 mb-2">Task Type</label>
                 <select
                   className="w-full px-4 py-2 text-gray-900 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
-                  value={taskType}
+                  value={selectedOrder?.isTradeIn ? 'pickup' : taskType}
+                  disabled={Boolean(selectedOrder?.isTradeIn)}
                   onChange={(e) => setTaskType(e.target.value)}
                 >
-                  <option value="pickup">Pickup</option>
-                  <option value="delivery">Delivery</option>
+                  {selectedOrder?.isTradeIn ? <option value="pickup">Pickup & inspection</option> : (
+                    <>
+                      <option value="pickup">Pickup</option>
+                      <option value="delivery">Delivery</option>
+                    </>
+                  )}
                 </select>
               </div>
               <div className="flex gap-3 mt-6">
@@ -2069,7 +1851,7 @@ const AdminPage = () => {
                       )}
 
                       <div className="pt-3 mt-3 border-t border-orange-300">
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
                           <span className="text-sm font-semibold text-red-700">Total Deduction Applied:</span>
                           <div className="text-right">
                             <p className="text-lg font-bold text-red-600">-₹{deduction.toLocaleString()}</p>
@@ -2672,9 +2454,9 @@ const AdminPage = () => {
             <div className="sticky top-0 bg-gradient-to-r from-purple-500 to-indigo-600 p-6 rounded-t-2xl">
               <div className="flex items-center justify-between text-white">
                 <div>
-                  <h2 className="text-2xl font-bold">Price Approval Required</h2>
+                  <h2 className="text-2xl font-bold">Review Trade-in Offer</h2>
                   <p className="text-purple-100 text-sm mt-1">
-                    Review and approve final negotiated price
+                    Review the inspection, then send the member an offer
                   </p>
                 </div>
                 <button
@@ -2712,10 +2494,15 @@ const AdminPage = () => {
                       {priceApprovalOrder.tradeInDetails?.model} ({priceApprovalOrder.tradeInDetails?.storage})
                     </p>
                   </div>
-                  {priceApprovalOrder.tradeInDetails?.verification?.imeiNumber && (
+                  {(priceApprovalOrder.tradeInDetails?.verification?.imeiNumber || priceApprovalOrder.tradeInDetails?.declaredImeiNumber) && (
                     <div>
-                      <span className="text-gray-600">IMEI:</span>
-                      <p className="font-mono font-medium text-gray-900">{priceApprovalOrder.tradeInDetails.verification.imeiNumber}</p>
+                      <span className="text-gray-600">Member IMEI:</span>
+                      <p className="font-mono font-medium text-gray-900">{priceApprovalOrder.tradeInDetails.declaredImeiNumber || 'Not provided'}</p>
+                      <span className="mt-2 block text-gray-600">Inspected IMEI:</span>
+                      <p className="font-mono font-medium text-gray-900">{priceApprovalOrder.tradeInDetails.verification?.imeiNumber || 'Not inspected'}</p>
+                      {priceApprovalOrder.tradeInDetails.verification?.imeiMatchesDeclared === false && (
+                        <p className="mt-1 text-xs font-semibold text-amber-700">Mismatch · sending an offer requires explicit admin confirmation.</p>
+                      )}
                     </div>
                   )}
                 </div>
@@ -2732,7 +2519,7 @@ const AdminPage = () => {
                 <div className="space-y-3">
                   {/* Before Visit Price */}
                   <div className="bg-white rounded-lg p-4">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <p className="text-sm font-semibold text-gray-700">Original Quoted Price</p>
                         <p className="text-xs text-gray-600 mt-1">Before executive visit</p>
@@ -2745,13 +2532,13 @@ const AdminPage = () => {
 
                   {/* After Visit Price */}
                   <div className="bg-orange-50 rounded-lg p-4 border-2 border-orange-300">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <p className="text-xs text-orange-700 uppercase tracking-wide font-semibold">2. After Visit Price (Proposed)</p>
+                        <p className="text-xs text-orange-700 uppercase tracking-wide font-semibold">2. System calculated inspection value</p>
                         <p className="text-2xl font-bold text-orange-600 mt-1">
                           ₹{(priceApprovalOrder.tradeInDetails?.priceApproval?.afterVisitPrice || 0).toLocaleString()}
                         </p>
-                        <p className="text-xs text-gray-600">Executive negotiated price</p>
+                        <p className="text-xs text-gray-600">Calculated using the saved questionnaire rules</p>
                         {priceApprovalOrder.tradeInDetails?.verification?.actualConditionNotes && (
                           <div className="mt-3">
                             <NotesCard
@@ -2765,7 +2552,7 @@ const AdminPage = () => {
                         {priceApprovalOrder.tradeInDetails?.priceApproval?.executiveNotes && (
                           <div className="mt-3">
                             <NotesCard
-                              title="Executive Note (On Behalf of Customer)"
+                              title="Executive note to admin"
                               note={priceApprovalOrder.tradeInDetails.priceApproval.executiveNotes}
                               source="👤 Executive"
                               containerClassName="bg-yellow-50 border border-yellow-100"
@@ -2792,7 +2579,10 @@ const AdminPage = () => {
                              priceApprovalOrder.tradeInDetails.approxPrice || 0)
                           ).toLocaleString()}
                         </span>
-                      ) : (
+                      ) : priceApprovalOrder.tradeInDetails.priceApproval.afterVisitPrice <
+                        (priceApprovalOrder.tradeInDetails.priceApproval.beforeVisitPrice ||
+                         priceApprovalOrder.tradeInDetails.calculatedPrice ||
+                         priceApprovalOrder.tradeInDetails.approxPrice || 0) ? (
                         <span className="text-red-600 font-semibold">
                           ↘ Reduced by ₹{(
                             (priceApprovalOrder.tradeInDetails.priceApproval.beforeVisitPrice || 
@@ -2801,8 +2591,33 @@ const AdminPage = () => {
                             priceApprovalOrder.tradeInDetails.priceApproval.afterVisitPrice
                           ).toLocaleString()}
                         </span>
+                      ) : (
+                        <span className="text-gray-600 font-semibold">No condition price change</span>
                       )}
                     </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-gray-200 bg-gray-50 p-5">
+                <h3 className="font-bold text-gray-900">Member and inspection condition</h3>
+                <div className="mt-3 space-y-3">
+                  {(priceApprovalOrder.tradeInDetails?.conditionRuleSnapshot || []).map((question) => {
+                    const formatAnswer = (answers) => {
+                      const raw = answers?.[question.key];
+                      const selected = Array.isArray(raw) ? raw : raw ? [raw] : [];
+                      return question.options.filter((option) => selected.includes(option.key)).map((option) => option.label).join(', ') || 'No saved answer';
+                    };
+                    return (
+                      <div key={question.key} className="rounded-lg bg-white p-3">
+                        <p className="text-sm font-semibold text-gray-900">{question.title}</p>
+                        <p className="text-sm text-gray-600">Member: {formatAnswer(priceApprovalOrder.tradeInDetails?.rawAnswers)}</p>
+                        <p className="text-sm text-gray-600">Inspection: {formatAnswer(priceApprovalOrder.tradeInDetails?.verification?.actualAnswers)}</p>
+                      </div>
+                    );
+                  })}
+                  {!(priceApprovalOrder.tradeInDetails?.conditionRuleSnapshot || []).length && (
+                    <p className="text-sm text-gray-600">This legacy order has no saved questionnaire snapshot.</p>
                   )}
                 </div>
               </div>
@@ -2810,7 +2625,7 @@ const AdminPage = () => {
               {/* Final Approved Price Input */}
               <div className="bg-green-50 rounded-xl p-5 border-2 border-green-300">
                 <label className="block text-sm font-bold text-gray-900 mb-3">
-                  3. Final Approved Price (Your Decision)
+                  3. Offer to the member
                 </label>
                 <div className="relative">
                   <span className="absolute left-4 top-4 text-2xl font-bold text-green-600">₹</span>
@@ -2819,13 +2634,13 @@ const AdminPage = () => {
                     value={finalApprovedPrice}
                     onChange={(e) => setFinalApprovedPrice(normalizeRupeeInputValue(e.target.value))}
                     className="w-full border-2 border-green-300 rounded-xl pl-12 pr-4 py-3 text-2xl font-bold text-gray-900 focus:ring-2 focus:ring-green-500 focus:outline-none"
-                    placeholder="Enter final price"
+                  placeholder="Enter the offer amount"
                     min="500"
                     step="1"
                   />
                 </div>
                 <p className="text-xs text-gray-600 mt-2">
-                  You can accept the proposed price or enter a different amount
+                  The member can accept or counter. An agreed amount still needs final admin approval.
                 </p>
               </div>
 
@@ -2850,14 +2665,14 @@ const AdminPage = () => {
                   disabled={approvingPrice}
                   className="flex-1 px-6 py-3 bg-red-500 text-white rounded-xl hover:bg-red-600 font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
-                  ✗ Reject & Cancel Order
+                  ✗ Decline Offer & Keep in Review
                 </button>
                 <button
                   onClick={() => handleApproveFinalPrice(true)}
                   disabled={approvingPrice || !finalApprovedPrice}
                   className="flex-1 px-6 py-3 bg-green-500 text-white rounded-xl hover:bg-green-600 font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
-                  {approvingPrice ? 'Processing...' : '✓ Approve & Notify Customer'}
+                  {approvingPrice ? 'Processing...' : '✓ Send Offer to Member'}
                 </button>
               </div>
             </div>

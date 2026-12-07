@@ -282,7 +282,7 @@ function getTradeInCustomerConfirmationHtml(order) {
             <td style="padding: 8px 0; color: #1f2937; font-size: 14px;">${tradeInDetails.storage}</td>
           </tr>
           <tr>
-            <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">Quoted Price:</td>
+            <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">Estimated trade-in offer:</td>
             <td style="padding: 8px 0; color: #10b981; font-size: 20px; font-weight: bold;">₹${finalPrice.toLocaleString()}</td>
           </tr>
         </table>
@@ -1027,7 +1027,7 @@ function getPriceApprovalApprovedHtml(order, finalPrice) {
         
         <table style="width: 100%; border-collapse: collapse;">
           <tr style="border-bottom: 1px solid #fed7aa;">
-            <td style="padding: 12px 0; color: #6b7280; font-size: 14px;">Original Quoted Price</td>
+            <td style="padding: 12px 0; color: #6b7280; font-size: 14px;">Original estimated offer</td>
             <td style="padding: 12px 0; text-align: right; color: #1f2937; font-size: 16px; font-weight: 600;">₹${originalPrice.toLocaleString()}</td>
           </tr>
           

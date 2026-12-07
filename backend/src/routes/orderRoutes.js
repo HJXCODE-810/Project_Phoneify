@@ -4,8 +4,6 @@ const { authenticate, authorize } = require('../middlewares/authMiddleware');
 const {
 	createOrder,
 	getMyOrders,
-	getTradeInQuote,
-	acceptTradeInDeal,
 	cancelOrder,
 	proposeNegotiation,
 	getNegotiationStatus,
@@ -20,8 +18,6 @@ const {
 
 router.post('/', authenticate, authorize('customer'), createOrder);
 router.get('/my', authenticate, authorize('customer'), getMyOrders);
-router.post('/trade-in/quote', authenticate, authorize('customer'), getTradeInQuote);
-router.post('/trade-in/accept', authenticate, authorize('customer'), acceptTradeInDeal);
 router.post('/cancel', authenticate, authorize('customer'), cancelOrder);
 
 // Negotiation endpoints

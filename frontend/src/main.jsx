@@ -7,6 +7,12 @@ import './styles.css';
 
 const client = new QueryClient();
 
+// Start full page loads at the top instead of restoring a stale scroll offset.
+if ('scrollRestoration' in window.history) {
+  window.history.scrollRestoration = 'manual';
+}
+window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <QueryClientProvider client={client}>

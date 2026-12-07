@@ -5,17 +5,6 @@ export async function createOrder(payload) {
   return data;
 }
 
-// Trade-in functionality removed - using sell page instead
-// export async function tradeInQuote(payload) {
-//   const { data } = await api.post('/api/orders/trade-in/quote', payload);
-//   return data;
-// }
-
-// export async function tradeInAccept(payload) {
-//   const { data } = await api.post('/api/orders/trade-in/accept', payload);
-//   return data;
-// }
-
 export async function getMyOrders() {
   const { data } = await api.get('/api/orders/my');
   return data;
@@ -27,10 +16,11 @@ export async function cancelOrder(orderId) {
 }
 
 // Negotiation functions
-export async function proposeNegotiation(orderId, proposedAmount, notes) {
+export async function proposeNegotiation(orderId, proposedAmount, notes, expectedOffer) {
   const { data } = await api.post('/api/orders/negotiation/propose', {
     orderId,
     proposedAmount,
+    expectedOffer,
     notes
   });
   return data;
@@ -41,8 +31,8 @@ export async function getNegotiationStatus(orderId) {
   return data;
 }
 
-export async function acceptCounterOffer(orderId) {
-  const { data } = await api.post('/api/orders/negotiation/accept-counter', { orderId });
+export async function acceptCounterOffer(orderId, expectedOffer) {
+  const { data } = await api.post('/api/orders/negotiation/accept-counter', { orderId, expectedOffer });
   return data;
 }
 
