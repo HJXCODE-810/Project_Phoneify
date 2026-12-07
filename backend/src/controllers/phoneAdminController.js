@@ -311,7 +311,7 @@ async function updatePhone(req, res, next) {
     const requiresAvailable = editableUnitFields.some((field) => req.body[field] !== undefined) || req.body.isAvailable !== undefined;
     const updated = await Phone.findOneAndUpdate(
       { _id: new mongoose.Types.ObjectId(phoneId), inventoryRemoved: { $ne: true }, ...(requiresAvailable ? { isAvailable: true } : {}) },
-      { $set: changes }, { new: true, runValidators: true }
+      { $set: changes }, { returnDocument: 'after', runValidators: true }
     );
     if (!updated) return res.status(409).json({ message: 'This unit changed or was reserved. Refresh inventory before editing.' });
     void refreshBuyStockAlert(previousVariant);
@@ -361,7 +361,7 @@ async function deletePhone(req, res, next) {
     const phone = await Phone.findOneAndUpdate(
       { _id: id, isAvailable: true, inventoryRemoved: { $ne: true } },
       { $set: { inventoryRemoved: true, isAvailable: false, isListed: false } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!phone) return res.status(409).json({ message: 'Only available units without orders can be deleted. Hide the listing instead.' });
     if (phone.imagePublicId) {

@@ -71,7 +71,7 @@ async function verifyOtp(phoneNumber, email, code) {
   const attemptRecord = await Otp.findOneAndUpdate(
     { _id: record._id, attempts: { $lt: OTP_MAX_ATTEMPTS }, expiresAt: { $gt: new Date() } },
     { $inc: { attempts: 1 } },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!attemptRecord) {
     await Otp.deleteMany(query);

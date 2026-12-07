@@ -145,7 +145,7 @@ async function triggerDailySummaries(req, res, next) {
     try {
       job = await Job.findOneAndUpdate({ jobId: { $eq: jobId } }, { $setOnInsert: {
         jobId, type: 'daily-summary', payload: { force }, status: 'pending',
-      } }, { new: true, upsert: true, setDefaultsOnInsert: true });
+      } }, { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true });
     } catch (error) {
       if (error.code !== 11000) throw error;
       job = await Job.findOne({ jobId: { $eq: jobId } });

@@ -175,7 +175,7 @@ test('only one concurrent buyer reserves a listed phone', async () => {
   stub(Phone, 'findOneAndUpdate', async (filter, update, options) => {
     assert.deepEqual({ ...filter, _id: filter._id.toString() }, { _id: phoneId, isAvailable: true, isListed: { $ne: false } });
     assert.deepEqual(update, { $set: { isAvailable: false } });
-    assert.deepEqual(options, { new: true });
+    assert.deepEqual(options, { returnDocument: 'after' });
     if (!available) return null;
     available = false;
     return phone;

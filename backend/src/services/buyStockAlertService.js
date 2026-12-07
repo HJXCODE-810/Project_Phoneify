@@ -71,7 +71,7 @@ async function claimOutOfStockAlert(AlertModel, data) {
       const claimed = await AlertModel.findOneAndUpdate(
         { variantKey: data.variantKey, isActive: false },
         { $set: { ...data, isActive: true, lastNotifiedAt: new Date(), resolvedAt: undefined, notificationError: '' } },
-        { new: true }
+        { returnDocument: 'after' }
       );
       return Boolean(claimed);
     }
@@ -81,14 +81,14 @@ async function claimOutOfStockAlert(AlertModel, data) {
     const retry = await AlertModel.findOneAndUpdate(
       { variantKey: data.variantKey, isActive: true, notificationError: { $ne: '' } },
       { $set: { ...data, lastNotifiedAt: new Date(), notificationError: '' } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     return Boolean(retry);
   }
   const claimed = await AlertModel.findOneAndUpdate(
     { variantKey: data.variantKey, isActive: false },
     { $set: { ...data, isActive: true, lastNotifiedAt: new Date(), resolvedAt: undefined, notificationError: '' } },
-    { new: true }
+    { returnDocument: 'after' }
   );
   return Boolean(claimed);
 }

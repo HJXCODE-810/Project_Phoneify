@@ -40,7 +40,7 @@ async function createOrder(req, res, next) {
     const phone = await Phone.findOneAndUpdate(
       { _id: new mongoose.Types.ObjectId(phoneId), isAvailable: true, isListed: { $ne: false } },
       { $set: { isAvailable: false } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!phone) {
       return res.status(404).json({ message: 'Phone not available' });
