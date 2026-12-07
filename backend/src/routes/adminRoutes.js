@@ -23,8 +23,8 @@ const {
   syncSellDeviceSoldCounts,
   getPendingNegotiations,
   respondToNegotiation,
-  sendAfterVerificationPrice,
   approveFinalPrice,
+  finalizeTradeInDeal,
   approveCancellationRequest,
   rejectCancellationRequest,
   sendDailySalesSummary,
@@ -44,6 +44,8 @@ const {
 const {
   listPhones,
   addPhone: addBuyPhone,
+  setVariantPrice,
+  setVariantListing,
   updatePhone,
   uploadPhoneImage,
   deletePhone,
@@ -85,6 +87,8 @@ router.post('/add-phone', addPhone);
 router.delete('/remove-phone', removePhone);
 router.get('/phones', listPhones);
 router.post('/phones', addBuyPhone);
+router.patch('/phones/variant-price', setVariantPrice);
+router.patch('/phones/variant-listing', setVariantListing);
 router.patch('/phones/:phoneId', updatePhone);
 router.post('/phones/:phoneId/upload-image', uploadPhoneImage);
 router.delete('/phones/:phoneId', deletePhone);
@@ -119,11 +123,9 @@ router.post('/email-notifications/daily-sales-summary', sendDailySalesSummary);
 router.get('/negotiations/pending', getPendingNegotiations);
 router.post('/negotiations/respond', respondToNegotiation);
 
-// Verification workflow
-router.post('/send-after-verification-price', sendAfterVerificationPrice);
-
-// Price approval flow (admin must approve final price)
+// Inspection offer and final trade-in approval
 router.post('/approve-final-price', approveFinalPrice);
+router.post('/finalize-trade-in', finalizeTradeInDeal);
 
 // Cancellation request management
 router.post('/cancellation/:orderId/approve', approveCancellationRequest);

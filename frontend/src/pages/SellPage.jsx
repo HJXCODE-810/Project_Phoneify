@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Button from '../components/Button';
 import { getUser } from '../api/client';
 import { fetchSellCatalog, fetchSellQuestions, requestSellQuote, submitSellRequest, fetchAvailableSlots } from '../api/sell';
-import { computeLocalSellQuote } from '../utils/sellPricing';
+import { computeLocalSellQuote, validateSellAnswers, toggleSellAnswer } from '../utils/sellPricing';
 import androidIcon from '../assets/images/android.png';
 import appleIcon from '../assets/images/apple.png';
 import { getIphoneImage, getDefaultPhoneImage } from '../config/phoneImages';
@@ -18,14 +18,36 @@ const SellPage = () => {
   const [selectedVariantId, setSelectedVariantId] = useState(null);
   const [answers, setAnswers] = useState({});
   const [lockedQuote, setLockedQuote] = useState(null);
-  const [step, setStep] = useState('selectOS'); // selectOS -> selectModel -> selectVariant -> evaluate -> quote -> details -> selectSlot -> success
+  const [step, setStep] = useState('selectOS'); // Device -> condition -> estimate -> pickup details -> review -> success
   const [loading, setLoading] = useState({ catalog: true, quote: false, submit: false, slots: false });
   const [error, setError] = useState('');
+  const [questionIssues, setQuestionIssues] = useState([]);
+  const stepRef = useRef(null);
+  const submittingRef = useRef(false);
+  useEffect(() => {
+    if (step === 'selectOS') return;
+    const frame = window.requestAnimationFrame(() => {
+      stepRef.current?.focus({ preventScroll: true });
+      stepRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [step]);
+
+  const showAnswerIssues = (issues) => {
+    setQuestionIssues(issues);
+    setError('Please complete the highlighted condition sections.');
+    window.requestAnimationFrame(() => {
+      const field = document.getElementById(`condition-${issues[0].questionKey}`);
+      field?.focus({ preventScroll: true });
+      field?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    });
+  };
   const [availableDates, setAvailableDates] = useState([]);
   const [selectedDate, setSelectedDate] = useState('');
   const [form, setForm] = useState({
     // Do not use signup `address` — require user to enter pickup address during sell flow
     pickupAddress: '',
+    declaredImeiNumber: '',
     notes: '',
   });
   const [useAlternateEmail, setUseAlternateEmail] = useState(false);
@@ -71,7 +93,6 @@ const SellPage = () => {
       }
     } else {
       setStep('selectModel');
-      // Removed window.scrollTo - preserve current scroll position
     }
   };
 
@@ -87,7 +108,6 @@ const SellPage = () => {
     setLockedQuote(null);
     setStep('selectVariant');
     setError('');
-    // Removed window.scrollTo - preserve current scroll position
   };
 
   const handleVariantSelect = (variantId) => {
@@ -101,23 +121,20 @@ const SellPage = () => {
       return;
     }
     setStep('evaluate');
-    // Removed window.scrollTo - preserve current scroll position
   };
 
   const handleAnswerToggle = (question, optionKey) => {
-    setAnswers((prev) => {
-      if (question.multiSelect) {
-        const current = Array.isArray(prev[question.key]) ? prev[question.key] : [];
-        const exists = current.includes(optionKey);
-        const cleaned = exists ? current.filter((item) => item !== optionKey) : [...current, optionKey];
-        return { ...prev, [question.key]: cleaned };
-      }
-      return { ...prev, [question.key]: optionKey };
-    });
+    setAnswers((prev) => ({ ...prev, [question.key]: toggleSellAnswer(question, prev[question.key], optionKey) }));
+    setQuestionIssues((prev) => prev.filter((issue) => issue.questionKey !== question.key));
+    setLockedQuote(null);
+    setError('');
   };
 
   const handleLockQuote = async () => {
     if (!selectedDevice || !selectedVariant) return;
+    const issues = validateSellAnswers(answers, questions);
+    if (issues.length) { showAnswerIssues(issues); return; }
+    if (!questions.length) { setError('Condition questions are unavailable. Please reload and try again.'); return; }
     try {
       setError('');
       setLoading((state) => ({ ...state, quote: true }));
@@ -129,7 +146,9 @@ const SellPage = () => {
       setLockedQuote(quote);
       setStep('quote');
     } catch (err) {
-      setError(err.response?.data?.message || 'Unable to lock quote');
+      const issues = err.response?.data?.issues;
+      if (issues?.length) showAnswerIssues(issues);
+      else setError(err.response?.data?.message || 'Unable to calculate estimate');
     } finally {
       setLoading((state) => ({ ...state, quote: false }));
     }
@@ -139,6 +158,11 @@ const SellPage = () => {
     e.preventDefault();
     if (!selectedDevice || !selectedVariant) return;
     setError('');
+    if (step !== 'review') return;
+    if (submittingRef.current) return;
+    const issues = validateSellAnswers(answers, questions);
+    if (issues.length) { setStep('evaluate'); showAnswerIssues(issues); return; }
+    submittingRef.current = true;
     try {
       setLoading((state) => ({ ...state, submit: true }));
       const accessoriesArray = Array.isArray(answers.accessories)
@@ -160,8 +184,10 @@ const SellPage = () => {
         deviceId: selectedDevice._id,
         variantId: selectedVariant._id,
         answers,
+        expectedEstimate: { basePrice: lockedQuote?.basePrice, calculatedPrice: lockedQuote?.calculatedPrice },
         customerName: user?.name || 'Customer',
         pickupAddress: form.pickupAddress,
+        declaredImeiNumber: form.declaredImeiNumber.trim(),
         contactEmail: useAlternateEmail ? alternateEmail : (user?.email || ''),
         payoutMethod: 'UPI (manual payout)',
         preferredSlot: selectedSlot?.dayName || 'Flexible window',
@@ -172,10 +198,12 @@ const SellPage = () => {
       const response = await submitSellRequest(payload);
       setLockedQuote(response.quote || lockedQuote);
       setStep('success');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to submit request');
+      if (err.response?.status === 409) { setLockedQuote(null); setStep('evaluate'); }
     } finally {
+      submittingRef.current = false;
       setLoading((state) => ({ ...state, submit: false }));
     }
   };
@@ -183,13 +211,15 @@ const SellPage = () => {
   const renderQuestion = (question) => {
     const value = answers[question.key];
     return (
-      <div key={question._id} className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm">
+      <fieldset key={question.key} id={`condition-${question.key}`} tabIndex={-1} aria-describedby={`condition-error-${question.key}`} className="scroll-mt-24 bg-white border border-gray-200 rounded-2xl p-6 shadow-sm focus:outline-emerald-600">
         <div className="flex items-start justify-between mb-6">
           <div>
             <h4 className="text-xl font-semibold text-gray-900">{question.title}</h4>
             {question.description && <p className="text-gray-600 text-sm mt-1">{question.description}</p>}
           </div>
         </div>
+        <p className="mb-3 text-xs text-gray-600">{question.multiSelect ? 'Select all that apply; explicitly confirm no issues or accessory availability.' : 'Choose one answer.'}</p>
+        <p id={`condition-error-${question.key}`} className="mb-3 text-sm font-medium text-red-700">{questionIssues.find((issue) => issue.questionKey === question.key)?.message}</p>
         <div className="grid gap-3 md:grid-cols-2">
           {question.options.map((option) => {
             const isSelected = question.multiSelect
@@ -199,6 +229,7 @@ const SellPage = () => {
               <button
                 key={option.key}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => handleAnswerToggle(question, option.key)}
                 className={`text-left rounded-2xl border px-5 py-4 transition-all duration-200 ${
                   isSelected
@@ -219,7 +250,7 @@ const SellPage = () => {
             );
           })}
         </div>
-      </div>
+      </fieldset>
     );
   };
 
@@ -229,11 +260,11 @@ const SellPage = () => {
         <div className="max-w-5xl mx-auto text-center">
           <p className="uppercase tracking-[0.4em] text-sm text-emerald-300 mb-6">Sell Phone</p>
           <h1 className="text-5xl md:text-6xl font-bold leading-tight mb-6">
-            Sell your iPhone in minutes. Cash hits before the cab does.
+            Trade in your phone with a clear estimate.
           </h1>
           <p className="text-lg md:text-xl text-white/80 max-w-3xl mx-auto">
             Get the best value for your iPhone with our concierge-style pickup service.
-            Start with a base price, answer a few condition questions, and get your final offer locked instantly.
+            Answer condition questions for an estimated offer. The final amount follows inspection, agreement and admin approval.
           </p>
         </div>
       </section>
@@ -241,20 +272,20 @@ const SellPage = () => {
       <section className="container mx-auto px-6 py-16">
         <div className="text-center mb-12">
           <h2 className="text-4xl font-bold text-gray-900 mb-4">How Phoneify Sell Flow Works</h2>
-          <p className="text-lg text-gray-600">Three checkpoints. Zero surprises.</p>
+          <p className="text-lg text-gray-600">Estimate, inspection and approval.</p>
         </div>
         <div className="grid gap-8 md:grid-cols-3">
           {[{
             title: 'Check approximate price',
-            text: 'Tap your iPhone model to see the refurbished selling price we use as a starting point.',
+            text: 'Choose your model and storage to see the base trade-in offer.',
             icon: '💸',
           }, {
             title: 'Tell us the condition',
             text: 'Pick quick toggles for screen, body, functional issues, and accessories. Price adjusts instantly.',
             icon: '📋',
           }, {
-            title: 'Lock quote & book pickup',
-            text: 'Get your exact payout locked and schedule a doorstep pickup slot.',
+            title: 'Review estimate & book pickup',
+            text: 'Book an inspection. You can accept or negotiate the admin offer afterward.',
             icon: '🚀',
           }].map((item) => (
             <div key={item.title} className="text-center">
@@ -266,6 +297,8 @@ const SellPage = () => {
         </div>
       </section>
 
+      <div ref={stepRef} tabIndex={-1} aria-label="Trade-in step" className="scroll-mt-20 focus:outline-none">
+      {error && step !== 'selectOS' && <p role="alert" className="mx-auto max-w-4xl rounded-xl bg-red-50 p-4 text-red-800">{error}</p>}
       {/* Step 0: Select OS */}
       {step === 'selectOS' && (
         <section className="bg-gray-50 py-16 px-6">
@@ -479,7 +512,7 @@ const SellPage = () => {
                     </div>
                     {selectedVariantId === variant._id && (
                       <>
-                        <p className="text-gray-600 text-sm mb-4">Approximate refurbished selling price</p>
+                        <p className="text-gray-600 text-sm mb-4">Base trade-in offer</p>
                         <div className="flex items-center justify-between">
                           <p className="text-3xl font-bold text-emerald-600">
                             ₹{variant.approxPrice.toLocaleString('en-IN')}
@@ -498,7 +531,7 @@ const SellPage = () => {
                 className="w-full bg-emerald-500 hover:bg-emerald-600 disabled:bg-gray-300"
                 onClick={handleProceedToEvaluate}
               >
-                Get Actual Price →
+                Describe condition →
               </Button>
             </div>
           </div>
@@ -518,7 +551,7 @@ const SellPage = () => {
           
           <div className="max-w-7xl mx-auto">
             <div className="mb-10 text-center">
-              <p className="uppercase text-sm tracking-[0.3em] text-emerald-500 mb-2">Step 3</p>
+              <p className="uppercase text-sm tracking-[0.3em] text-emerald-500 mb-2">Condition</p>
               <h3 className="text-3xl md:text-4xl font-bold text-gray-900 mb-3">Tell us about the condition</h3>
               <p className="text-gray-600">Answer a few questions about your device condition to get accurate pricing.</p>
             </div>
@@ -526,113 +559,25 @@ const SellPage = () => {
             <div className="grid lg:grid-cols-3 gap-8">
               {/* Left Side - Form Sections */}
               <div className="lg:col-span-2 space-y-6">
-                {/* Debug Info */}
-                {questions.length === 0 && (
-                  <div className="bg-yellow-50 border-2 border-yellow-200 rounded-xl p-6 text-center">
-                    <p className="text-yellow-800 font-semibold mb-2">⚠️ No questions loaded</p>
-                    <p className="text-yellow-700 text-sm">Questions array is empty. Check console for errors.</p>
-                    <p className="text-xs text-yellow-600 mt-2">Questions count: {questions.length}</p>
-                  </div>
-                )}
-                
-                {/* Group questions by category */}
-                {(() => {
-                  const categories = [
-                    { id: 'basics', title: 'Device Basics', description: 'Tell us about your device basics' },
-                    { id: 'screen', title: 'Screen & Touch Condition', description: 'Be honest about cracks, replacements, or touch issues' },
-                    { id: 'body', title: 'Body & Frame Defects', description: 'Share dents, bends, or panel gaps' },
-                    { id: 'functional', title: 'Functional or Physical Problems', description: 'Select all that apply to get the most accurate quote' },
-                    { id: 'age', title: 'Device Age', description: 'How old is your device? This affects pricing.' },
-                    { id: 'accessories', title: 'Accessories & Box', description: 'What comes with your device?' }
-                  ];
-
-                  console.log('🔍 Rendering categories, questions available:', questions.length);
-                  console.log('🔑 Question keys:', questions.map(q => q.key));
-
-                  return categories.map((category) => {
-                    const categoryQuestions = questions.filter(q => {
-                      if (category.id === 'basics') return q.key === 'connectivity';
-                      if (category.id === 'screen') return q.key === 'screen-condition';
-                      if (category.id === 'body') return q.key === 'body-condition';
-                      if (category.id === 'functional') return q.key === 'functional-issues';
-                      if (category.id === 'age') return q.key === 'device-age';
-                      if (category.id === 'accessories') return q.key === 'accessories';
-                      return false;
-                    });
-
-                    console.log(`📋 Category ${category.id}: ${categoryQuestions.length} questions`);
-
-                    if (categoryQuestions.length === 0) return null;
-
-                    return (
-                      <div key={category.id} className="bg-white border-2 border-gray-200 rounded-3xl p-8 shadow-sm">
-                        <div className="mb-6">
-                          <h4 className="text-2xl font-bold text-gray-900 mb-2">{category.title}</h4>
-                          <p className="text-gray-600 text-sm">{category.description}</p>
-                        </div>
-                        
-                        <div className="space-y-6">
-                          {categoryQuestions.map((question) => {
-                            const value = answers[question.key];
-                            return (
-                              <div key={question._id}>
-                                <h5 className="text-lg font-semibold text-gray-900 mb-4">{question.title}</h5>
-                                <div className="grid gap-3 md:grid-cols-2">
-                                  {question.options.map((option) => {
-                                    const isSelected = question.multiSelect
-                                      ? Array.isArray(value) && value.includes(option.key)
-                                      : value === option.key;
-                                    return (
-                                      <button
-                                        key={option.key}
-                                        type="button"
-                                        onClick={() => handleAnswerToggle(question, option.key)}
-                                        className={`text-left rounded-xl border-2 px-4 py-3 transition-all duration-200 ${
-                                          isSelected
-                                            ? 'border-emerald-500 bg-emerald-50 shadow-sm'
-                                            : 'border-gray-200 bg-white hover:border-emerald-300 hover:bg-emerald-50/30'
-                                        }`}
-                                      >
-                                        <div className="flex items-center justify-between">
-                                          <p className="font-semibold text-gray-900 text-sm">{option.label}</p>
-                                          {isSelected && (
-                                            <svg className="w-5 h-5 text-emerald-600" fill="currentColor" viewBox="0 0 20 20">
-                                              <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
-                                            </svg>
-                                          )}
-                                        </div>
-                                        {option.description && (
-                                          <p className="text-gray-600 text-xs mt-1">{option.description}</p>
-                                        )}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  });
-                })()}
+                {!questions.length && <p role="alert" className="rounded-xl bg-amber-50 p-4 text-amber-900">Condition questions are unavailable. Please reload before continuing.</p>}
+                {questions.map(renderQuestion)}
 
                 {/* Action Buttons */}
                 <div className="flex flex-col sm:flex-row gap-4 sticky bottom-4 bg-white p-4 rounded-2xl border-2 border-gray-200 shadow-lg">
                   <Button
                     type="button"
                     className="flex-1 bg-gray-200 text-gray-900 hover:bg-gray-300"
-                    onClick={() => setAnswers({})}
+                    onClick={() => { setAnswers({}); setQuestionIssues([]); setError(''); setLockedQuote(null); }}
                   >
                     Reset All Answers
                   </Button>
                   <Button
                     type="button"
-                    disabled={loading.quote}
+                    disabled={loading.quote || !questions.length}
                     className="flex-1 bg-emerald-500 hover:bg-emerald-600 disabled:bg-gray-400"
                     onClick={handleLockQuote}
                   >
-                    {loading.quote ? 'Locking quote...' : 'Lock Quote & Continue →'}
+                    {loading.quote ? 'Calculating…' : 'Get estimated offer →'}
                   </Button>
                 </div>
               </div>
@@ -650,7 +595,7 @@ const SellPage = () => {
                     <p className="text-emerald-100 text-xs uppercase tracking-wider mb-2">Base Price</p>
                     <p className="text-3xl font-black">₹{selectedVariant.approxPrice.toLocaleString('en-IN')}</p>
                     <p className="text-emerald-100 text-xs mt-2">
-                      Final price calculated after evaluation
+                      Estimated offer follows your answers; final approval follows inspection.
                     </p>
                   </div>
 
@@ -691,7 +636,7 @@ const SellPage = () => {
 
                   <div className="mt-6 pt-6 border-t border-white/20">
                     <p className="text-emerald-100 text-xs">
-                      💡 The final quote will be revealed after you complete the form
+                      💡 Your estimate will be calculated after all condition answers are complete.
                     </p>
                   </div>
                 </div>
@@ -705,45 +650,40 @@ const SellPage = () => {
       {lockedQuote && step === 'quote' && (
         <section className="bg-emerald-50 py-16 px-6">
           <div className="max-w-4xl mx-auto bg-white rounded-3xl shadow-xl border border-emerald-100 p-10 text-center">
-            <p className="text-sm uppercase tracking-[0.4em] text-emerald-500">Step 5</p>
-            <h3 className="text-4xl font-bold text-gray-900 mt-4 mb-6">Exact value locked</h3>
-            <p className="text-gray-600 mb-6">Share pickup details to schedule a doorstep inspection.</p>
+            <p className="text-sm uppercase tracking-[0.4em] text-emerald-500">Estimate</p>
+            <h3 className="text-4xl font-bold text-gray-900 mt-4 mb-6">Your estimated trade-in offer</h3>
+            <p className="text-gray-600 mb-6">Subject to inspection, customer agreement and final admin approval.</p>
             <div className="text-6xl font-black text-emerald-600 mb-6">₹{lockedQuote.calculatedPrice.toLocaleString('en-IN')}</div>
+            <dl className="mb-6 space-y-2 text-left text-sm text-gray-900"><div className="flex justify-between"><dt>Base trade-in offer</dt><dd>₹{lockedQuote.basePrice.toLocaleString('en-IN')}</dd></div>{lockedQuote.breakdown.map((item, index) => <div key={index} className="flex justify-between gap-3"><dt>{item.label}</dt><dd>−₹{item.deduction.toLocaleString('en-IN')}</dd></div>)}</dl>
+            <button type="button" onClick={() => setStep('evaluate')} className="mb-4 block text-emerald-800 underline">Edit condition answers</button>
             <Button
               type="button"
               className="bg-emerald-500 hover:bg-emerald-600"
-              onClick={() => setStep('selectSlot')}
+              onClick={() => setStep('details')}
             >
-              Continue to pickup form
+              Continue to pickup details
             </Button>
           </div>
         </section>
       )}
 
-      {/* Step 5.5: Select Pickup Slot */}
-      {step === 'selectSlot' && (
+      {/* Step 6: Pickup Details */}
+      {step === 'details' && (
         <section className="container mx-auto px-6 py-16">
-          <div className="max-w-4xl mx-auto">
+          <div className="max-w-3xl mx-auto">
             <button
               type="button"
               onClick={() => setStep('quote')}
               className="mb-8 text-emerald-600 hover:text-emerald-700 font-medium flex items-center gap-2"
             >
-              ← Back
+              ← Back to estimate
             </button>
             <div className="mb-10 text-center">
-              <p className="text-sm uppercase tracking-[0.4em] text-emerald-500">Step 5.5</p>
-              <h3 className="text-3xl font-bold text-gray-900 mt-2">Schedule your pickup</h3>
-              <p className="text-gray-600 mt-2">Choose a date and time within the next 2 days</p>
+              <p className="text-sm uppercase tracking-[0.4em] text-emerald-500">Pickup details</p>
+              <h3 className="text-3xl font-bold text-gray-900 mt-2">Pickup details</h3>
+              <p className="text-gray-600 mt-2">Choose a pickup date and provide the device IMEI and address. Review everything before submitting.</p>
             </div>
-
-            {error && (
-              <div className="mb-6 rounded-2xl border border-red-200 bg-red-50 px-6 py-4 text-red-700">
-                {error}
-              </div>
-            )}
-
-            <div className="bg-white border border-gray-200 rounded-3xl p-10 shadow-lg">
+            <form onSubmit={(event) => { event.preventDefault(); if (!selectedDate) { setError('Choose a pickup date.'); return; } setStep('review'); }} className="bg-white border border-gray-200 rounded-3xl p-10 shadow-lg space-y-6">
               {/* Date Selection */}
               <div className="mb-8">
                 <label className="block text-lg font-semibold text-gray-900 mb-4">
@@ -771,61 +711,6 @@ const SellPage = () => {
                 </div>
               </div>
 
-              {/* Selected Slot Summary */}
-              {selectedDate && (
-                <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-6 mb-8">
-                  <p className="text-sm font-semibold text-emerald-800 mb-2">✓ Date Confirmed</p>
-                  <p className="text-gray-900 font-semibold">
-                    {availableDates.find(d => d.date === selectedDate)?.dayName}
-                  </p>
-                  <p className="text-sm text-emerald-700 mt-2">Our executive will visit on this date. You can change the date later if needed.</p>
-                </div>
-              )}
-
-              {/* Action Buttons */}
-              <div className="flex flex-col sm:flex-row gap-4">
-                <button
-                  type="button"
-                  onClick={() => setStep('quote')}
-                  className="flex-1 rounded-2xl border-2 border-gray-200 bg-white px-6 py-3 font-semibold text-gray-900 transition-all hover:border-gray-300"
-                >
-                  Back
-                </button>
-                <button
-                  type="button"
-                  disabled={!selectedDate}
-                  onClick={() => setStep('details')}
-                  className={`flex-1 rounded-2xl px-6 py-3 font-semibold transition-all ${
-                    selectedDate
-                      ? 'bg-emerald-500 text-white hover:bg-emerald-600'
-                      : 'bg-gray-200 text-gray-400 cursor-not-allowed'
-                  }`}
-                >
-                  Continue to pickup details →
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* Step 6: Pickup Details */}
-      {step === 'details' && (
-        <section className="container mx-auto px-6 py-16">
-          <div className="max-w-3xl mx-auto">
-            <button
-              type="button"
-              onClick={() => setStep('selectSlot')}
-              className="mb-8 text-emerald-600 hover:text-emerald-700 font-medium flex items-center gap-2"
-            >
-              ← Back to slot selection
-            </button>
-            <div className="mb-10 text-center">
-              <p className="text-sm uppercase tracking-[0.4em] text-emerald-500">Step 6</p>
-              <h3 className="text-3xl font-bold text-gray-900 mt-2">Pickup details</h3>
-              <p className="text-gray-600 mt-2">We only need contact info. Everything else is ready.</p>
-            </div>
-            <form onSubmit={handleSubmit} className="bg-white border border-gray-200 rounded-3xl p-10 shadow-lg space-y-6">
               {/* Selected Date Display */}
               {selectedDate && (
                 <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4">
@@ -835,6 +720,44 @@ const SellPage = () => {
                   </p>
                 </div>
               )}
+
+              <div>
+                <label className="block text-sm font-semibold text-gray-900 mb-2" htmlFor="trade-in-imei">
+                  Device IMEI number
+                </label>
+                <input
+                  id="trade-in-imei"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  pattern="[0-9]{15}"
+                  maxLength={15}
+                  minLength={15}
+                  value={form.declaredImeiNumber}
+                  onChange={(event) => setForm((prev) => ({
+                    ...prev,
+                    declaredImeiNumber: event.target.value.replace(/[^0-9]/g, '').slice(0, 15),
+                  }))}
+                  className="w-full border border-gray-200 rounded-2xl px-4 py-3 text-gray-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  placeholder="Enter the 15-digit IMEI"
+                  required
+                />
+                <p className="mt-2 text-xs text-gray-600">The assigned executive will compare this number with the device during pickup.</p>
+                <details className="mt-3 rounded-xl border border-gray-200 bg-gray-50 p-4">
+                  <summary className="cursor-pointer text-sm font-semibold text-gray-800">How to find your IMEI</summary>
+                  <div className="mt-3 space-y-3 text-sm text-gray-700">
+                    <p><strong>iPhone:</strong> Open Settings → General → About, then scroll to IMEI.</p>
+                    <p><strong>Android:</strong> Open Settings → About phone and look for IMEI. On supported phones, open the Phone app and dial <span className="font-mono font-semibold">*#06#</span>.</p>
+                    <p>If two IMEIs are shown, enter <strong>IMEI 1</strong>. Enter the 15-digit IMEI, not the serial number or EID. If the phone cannot be opened, check its original box label.</p>
+                    <p className="text-xs text-gray-600">The assigned executive and admin use this number to confirm the device at pickup.</p>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                      <a href="https://support.apple.com/en-us/108037" target="_blank" rel="noreferrer" className="text-emerald-700 underline">Apple instructions</a>
+                      <a href="https://support.google.com/store/answer/3333000?hl=en" target="_blank" rel="noreferrer" className="text-emerald-700 underline">Google / Android instructions</a>
+                      <a href="https://www.samsung.com/in/support/mobile-devices/where-can-i-check-imei-model-code-serial-number-in-samsung-mobile/" target="_blank" rel="noreferrer" className="text-emerald-700 underline">Samsung instructions</a>
+                    </div>
+                  </div>
+                </details>
+              </div>
 
               {/* Pickup Address */}
               <div>
@@ -901,10 +824,31 @@ const SellPage = () => {
               </div>
 
               <Button type="submit" disabled={loading.submit} className="w-full bg-emerald-500 hover:bg-emerald-600">
-                {loading.submit ? 'Placing order...' : 'Place order'}
+                Review trade-in request →
               </Button>
             </form>
           </div>
+        </section>
+      )}
+
+      {step === 'review' && lockedQuote && (
+        <section className="mx-auto max-w-3xl px-4 py-10 text-gray-900">
+          <h2 className="text-3xl font-bold">Review your trade-in request</h2>
+          <p className="mt-2 text-gray-600">Confirm the details below. The estimated offer may change after inspection and agreement.</p>
+          <dl className="my-6 space-y-3 rounded-2xl border bg-white p-6">
+            <div><dt className="text-sm text-gray-500">Device</dt><dd>{selectedDevice.displayName || selectedDevice.model} · {selectedVariant.storageLabel}</dd></div>
+            <div><dt className="text-sm text-gray-500">Estimated offer</dt><dd className="text-xl font-bold text-emerald-700">₹{lockedQuote.calculatedPrice.toLocaleString('en-IN')}</dd></div>
+            <div><dt className="text-sm text-gray-500">Pickup date</dt><dd>{availableDates.find((date) => date.date === selectedDate)?.dayName || selectedDate}</dd></div>
+            <div><dt className="text-sm text-gray-500">Pickup address</dt><dd className="whitespace-pre-wrap">{form.pickupAddress}</dd></div>
+            <div><dt className="text-sm text-gray-500">Device IMEI</dt><dd className="font-mono">{form.declaredImeiNumber}</dd></div>
+            <div><dt className="text-sm text-gray-500">Notification email</dt><dd>{useAlternateEmail ? alternateEmail : user?.email}</dd></div>
+            {questions.map((question) => {
+              const selected = Array.isArray(answers[question.key]) ? answers[question.key] : [answers[question.key]];
+              return <div key={question.key}><dt className="text-sm text-gray-500">{question.title}</dt><dd>{question.options.filter((option) => selected.includes(option.key)).map((option) => option.label).join(', ')}</dd></div>;
+            })}
+            {form.notes && <div><dt className="text-sm text-gray-500">Pickup notes</dt><dd>{form.notes}</dd></div>}
+          </dl>
+          <div className="flex flex-wrap gap-3"><Button type="button" disabled={loading.submit} onClick={() => setStep('details')} className="bg-gray-100 text-gray-900">Edit pickup details</Button><Button type="button" disabled={loading.submit} onClick={handleSubmit} className="bg-emerald-600 text-white">{loading.submit ? 'Submitting…' : 'Submit trade-in request'}</Button></div>
         </section>
       )}
 
@@ -918,13 +862,14 @@ const SellPage = () => {
               Your order has been placed successfully. You'll receive a confirmation email and our executive will contact you shortly.
             </p>
             <div className="bg-white/10 rounded-3xl p-8">
-              <p className="uppercase text-xs tracking-[0.4em] text-emerald-300">Order value</p>
+              <p className="uppercase text-xs tracking-[0.4em] text-emerald-300">Estimated trade-in offer</p>
               <p className="text-5xl font-black mt-4">₹{lockedQuote.calculatedPrice.toLocaleString('en-IN')}</p>
               <p className="text-white/70 mt-2">{selectedDevice.displayName || selectedDevice.model} · {selectedVariant.storageLabel}</p>
             </div>
           </div>
         </section>
       )}
+      </div>
     </div>
   );
 };

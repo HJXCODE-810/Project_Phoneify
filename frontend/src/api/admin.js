@@ -66,6 +66,16 @@ export async function approveFinalPrice(payload) {
   return data;
 }
 
+export async function respondToNegotiation(payload) {
+  const { data } = await api.post('/api/admin/negotiations/respond', payload);
+  return data;
+}
+
+export async function finalizeTradeInDeal(orderId) {
+  const { data } = await api.post('/api/admin/finalize-trade-in', { orderId });
+  return data;
+}
+
 // NEW: Cancellation request management
 export async function approveCancellationRequest(orderId) {
   const { data } = await api.post(`/api/admin/cancellation/${orderId}/approve`);

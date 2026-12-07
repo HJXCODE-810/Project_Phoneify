@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { getUser } from '../api/client';
 import { getMyOrders, cancelOrder, cancelByCustomer, updatePickupSlot, uploadIdDocument, getIdVerificationStatus, deleteIdDocument } from '../api/orders';
 import { fetchAvailableSlots } from '../api/sell';
+import TradeInPriceSummary from '../components/TradeInPriceSummary';
+import { getIdVerificationLabel } from '../utils/tradeInPresentation';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
 
@@ -11,6 +13,7 @@ const DashboardPage = () => {
   const [user, setUser] = useState(null);
   const [orders, setOrders] = useState([]);
   const [loadingOrders, setLoadingOrders] = useState(true);
+  const [ordersError, setOrdersError] = useState('');
   const [cancellingOrderId, setCancellingOrderId] = useState(null);
   const [idVerification, setIdVerification] = useState({});
   const [showIdModal, setShowIdModal] = useState(false);
@@ -128,11 +131,13 @@ const DashboardPage = () => {
       setLoadingOrders(true);
       const data = await getMyOrders();
       setOrders(data.orders || []);
+      setOrdersError('');
     } catch (error) {
       const errorMessage = error.code === 'ECONNABORTED'
         ? 'Server is waking up. Please wait...'
         : 'Failed to fetch orders';
       console.error(errorMessage, error);
+      setOrdersError(error.response?.status === 429 ? 'Too many requests. Please wait before refreshing your orders.' : errorMessage);
       // Show user-friendly error but don't crash the page
       if (error.code !== 'ECONNABORTED') {
         alert(`⚠️ ${errorMessage}`);
@@ -299,7 +304,7 @@ const DashboardPage = () => {
                   </svg>
                 </div>
                 <h3 className="text-2xl font-bold text-gray-900 mb-2">Sell Phone</h3>
-                <p className="text-gray-600 mb-4 flex-grow">Lock a quote using the new Sell Phone flow inspired by Cashify and schedule a pickup in seconds</p>
+                <p className="text-gray-600 mb-4 flex-grow">Get an estimated trade-in offer, book an inspection, and review the final offer with Phoneify.</p>
                 <div className="text-emerald-500 font-medium group-hover:text-emerald-600 flex items-center justify-center">
                   Sell Your Phone
                   <svg className="w-5 h-5 ml-2 group-hover:translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -341,7 +346,7 @@ const DashboardPage = () => {
                 <div className="flex items-center gap-3">
                   <span className="text-2xl">✅</span>
                   <div>
-                    <p className="text-lg font-bold text-emerald-900">ID Uploaded</p>
+                    <p className="text-lg font-bold text-emerald-900">{getIdVerificationLabel(idVerification)}</p>
                     <p className="text-sm text-emerald-700">
                       {idVerification.verifiedByAdmin ? 'Verified by admin. Thanks!' : 'Pending admin verification. We will notify you once approved.'}
                     </p>
@@ -380,6 +385,8 @@ const DashboardPage = () => {
             <div className="flex justify-center py-12">
               <LoadingSpinner />
             </div>
+          ) : ordersError ? (
+            <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-5 text-red-800"><p>{ordersError}</p><button onClick={fetchOrders} className="mt-3 rounded-lg border border-red-300 px-3 py-2 font-semibold">Retry loading orders</button></div>
           ) : orders.length === 0 ? (
             <div className="bg-white rounded-2xl shadow-lg p-12 border border-gray-200 text-center">
               <svg className="w-16 h-16 text-gray-400 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -431,7 +438,7 @@ const DashboardPage = () => {
                             
                             <div className="space-y-1">
                               <p className="text-sm text-gray-900">
-                                <span className="font-medium">Price:</span> ₹{order.phoneId?.price || 0}
+                                <span className="font-medium">Price:</span> ₹{order.buyPriceAtOrder ?? order.phoneId?.price ?? 0}
                               </p>
                               <p className="text-sm text-gray-900">
                                 <span className="font-medium">Delivery:</span> {order.deliveryAddress || 'Not provided'}
@@ -500,9 +507,8 @@ const DashboardPage = () => {
                             </h3>
                             
                             <div className="space-y-1">
-                              <p className="text-sm text-gray-900">
-                                <span className="font-medium">Offer:</span> ₹{order.tradeInDetails?.calculatedPrice || 0}
-                              </p>
+                              <TradeInPriceSummary order={order} compact />
+                              <Link to="/my-sell-orders" className="inline-block text-sm font-semibold text-emerald-800 underline">View trade-in details and offers</Link>
                               <p className="text-sm text-gray-900">
                                 <span className="font-medium">Pickup:</span> {order.tradeInDetails?.pickupAddress || 'Not provided'}
                               </p>

@@ -1,77 +1,20 @@
+const { matchesExpectedOffer } = require('../services/tradeInOfferPolicy');
 const Phone = require('../models/Phone');
 const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const User = require('../models/User');
 const { sendEmail } = require('../services/emailService');
-const { getOrderConfirmationHtml, getOrderCancellationHtml, getTradeInInvoiceHtml, getFinalBillWithIdUploadHtml } = require('../services/emailTemplates');
+const { getOrderConfirmationHtml, getOrderCancellationHtml } = require('../services/emailTemplates');
 const { validateDateSelection, formatDateInfo } = require('../utils/slotUtils');
 const { getSupabaseAdmin, getBucketName } = require('../services/supabaseService');
 const { prisma } = require('../services/prisma');
 const { releasePurchaseReservation } = require('../services/inventoryService');
 const { hasPendingCancellationRequest, isTerminalOrderStatus } = require('../services/orderStatusPolicy');
+const { refreshBuyStockAlert } = require('../services/buyStockAlertService');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const { v4: uuidv4 } = require('uuid');
-
-function calculateTradeInPrice({ basePrice, deviceAge, batteryReplaced, screenDamage, bodyDamage }) {
-  const safeBase = Math.max(Number(basePrice || 0), 0);
-  let offer = safeBase;
-  const breakdown = [];
-
-  // Age-based depreciation
-  if (deviceAge) {
-    let ageDeduction = 0;
-    let ageLabel = '';
-    
-    switch(deviceAge) {
-      case 'less-than-6-months':
-        ageDeduction = 0;
-        ageLabel = 'Less than 6 months old (0%)';
-        break;
-      case '6-12-months':
-        ageDeduction = Math.round(safeBase * 0.10);
-        ageLabel = '6-12 months old';
-        break;
-      case '1-2-years':
-        ageDeduction = Math.round(safeBase * 0.15);
-        ageLabel = '1-2 years old';
-        break;
-      case '2-3-years':
-        ageDeduction = Math.round(safeBase * 0.25);
-        ageLabel = '2-3 years old';
-        break;
-      case '3-plus-years':
-        ageDeduction = Math.round(safeBase * 0.35);
-        ageLabel = '3+ years old';
-        break;
-    }
-    
-    offer -= ageDeduction;
-    breakdown.push({ reason: ageLabel, deduction: ageDeduction });
-  }
-
-  if (batteryReplaced) {
-    const deduction = Math.round(safeBase * 0.1);
-    offer -= deduction;
-    breakdown.push({ reason: 'Battery replaced', deduction });
-  }
-
-  if (screenDamage) {
-    const deduction = Math.round(safeBase * 0.25);
-    offer -= deduction;
-    breakdown.push({ reason: 'Screen damage', deduction });
-  }
-
-  if (bodyDamage) {
-    const deduction = Math.round(safeBase * 0.15);
-    offer -= deduction;
-    breakdown.push({ reason: 'Body damage', deduction });
-  }
-
-  const finalAmount = Math.max(Math.round(offer), 0);
-  return { amount: finalAmount, breakdown, basePrice: safeBase };
-}
 
 async function createOrder(req, res, next) {
   try {
@@ -108,6 +51,7 @@ async function createOrder(req, res, next) {
       order = await Order.create({
         customerId: req.user.id,
         phoneId: phone._id,
+        buyPriceAtOrder: Number(phone.price || 0),
         deliveryAddress: deliveryAddress.trim(),
         status: 'pending',
       });
@@ -116,6 +60,10 @@ async function createOrder(req, res, next) {
       await Phone.updateOne({ _id: phone._id, isAvailable: false }, { $set: { isAvailable: true } }).catch(() => {});
       throw error;
     }
+
+    // Keep checkout responsive; the stock notification runs as a best-effort
+    // side effect after the reservation and order have both succeeded.
+    void refreshBuyStockAlert({ model: phone.model, storage: phone.storage });
 
     // Send order confirmation email to customer
     if (user.email) {
@@ -169,123 +117,6 @@ async function getMyOrders(req, res, next) {
       .populate('executiveId')
       .sort({ createdAt: -1 });
     return res.json({ orders });
-  } catch (err) {
-    return next(err);
-  }
-}
-
-async function getTradeInQuote(req, res, next) {
-  try {
-    const { model, storage, basePrice, deviceAge, batteryReplaced = false, screenDamage = false, bodyDamage = false } = req.body;
-
-    if (!model || !storage || basePrice === undefined) {
-      return res.status(400).json({ message: 'model, storage and basePrice are required' });
-    }
-
-    const quote = calculateTradeInPrice({ basePrice, deviceAge, batteryReplaced, screenDamage, bodyDamage });
-
-    return res.json({
-      quote: {
-        model: model.trim(),
-        storage: storage.trim(),
-        basePrice: quote.basePrice,
-        calculatedPrice: quote.amount,
-        breakdown: quote.breakdown,
-      },
-    });
-  } catch (err) {
-    return next(err);
-  }
-}
-
-async function acceptTradeInDeal(req, res, next) {
-  try {
-    const {
-      model,
-      storage,
-      basePrice,
-      deviceAge,
-      batteryReplaced = false,
-      screenDamage = false,
-      bodyDamage = false,
-      customerName,
-      pickupAddress,
-      contactEmail,
-    } = req.body;
-
-    if (!model || !storage || basePrice === undefined) {
-      return res.status(400).json({ message: 'model, storage and basePrice are required' });
-    }
-
-    const quote = calculateTradeInPrice({ basePrice, deviceAge, batteryReplaced, screenDamage, bodyDamage });
-
-    const user = await User.findById(req.user.id);
-    if (!user) {
-      return res.status(404).json({ message: 'User not found' });
-    }
-
-    // Use contactEmail if provided, otherwise use user's primary email
-    const emailForNotification = contactEmail ? contactEmail.trim().toLowerCase() : user.email;
-
-    const order = await Order.create({
-      customerId: req.user.id,
-      isTradeIn: true,
-      tradeInDetails: {
-        model: model.trim(),
-        storage: storage.trim(),
-        batteryReplaced: !!batteryReplaced,
-        screenDamage: !!screenDamage,
-        bodyDamage: !!bodyDamage,
-        basePrice: quote.basePrice,
-        calculatedPrice: quote.amount,
-        customerName: customerName ? customerName.trim() : undefined,
-        pickupAddress: pickupAddress ? pickupAddress.trim() : undefined,
-        contactEmail: emailForNotification,
-      },
-      status: 'pending',
-      quoteStatus: 'accepted',
-    });
-
-    const summaryLines = [
-      `Customer: ${customerName || 'Not provided'}`,
-      `Phone: ${model} (${storage})`,
-      `Battery replaced: ${!!batteryReplaced}`,
-      `Screen damage: ${!!screenDamage}`,
-      `Body damage: ${!!bodyDamage}`,
-      `Offer price: ${quote.amount}`,
-      `Pickup address: ${pickupAddress || 'Not provided'}`,
-      `Contact email: ${emailForNotification || 'Not provided'}`,
-      `Contact number: ${user.phoneNumber || 'Not provided'}`,
-    ].join('\n');
-
-    const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL;
-    const invoiceText =
-      `Hi ${customerName || 'there'},\n\n` +
-      `Thanks for sharing your device details.\n` +
-      `We have locked your trade-in offer at ${quote.amount}.\n` +
-      `Model: ${model} (${storage})\n` +
-      `Battery replaced: ${!!batteryReplaced}\n` +
-      `Screen damage: ${!!screenDamage}\n` +
-      `Body damage: ${!!bodyDamage}\n` +
-      `Pickup address: ${pickupAddress || 'Not provided'}\n\n` +
-      `We will reach out shortly to schedule pickup.\n\n` +
-      `- Team Phoneify`;
-
-    const sendActions = [];
-    if (emailForNotification) {
-      const htmlContent = getTradeInInvoiceHtml(order);
-      sendActions.push(sendEmail(emailForNotification, 'Phoneify Trade-in Request Received', invoiceText, htmlContent));
-    }
-    if (adminEmail) {
-      const adminHtmlContent = getTradeInInvoiceHtml(order);
-      sendActions.push(sendEmail(adminEmail, `New trade-in deal #${order._id.toString().slice(-8).toUpperCase()}`, summaryLines, adminHtmlContent));
-    }
-
-    if (sendActions.length) {
-      await Promise.all(sendActions);
-    }
-
-    return res.status(201).json({ order, calculatedPrice: quote.amount });
   } catch (err) {
     return next(err);
   }
@@ -357,9 +188,13 @@ async function cancelOrder(req, res, next) {
 async function proposeNegotiation(req, res, next) {
   try {
     const { orderId, proposedAmount, notes } = req.body;
-    
-    if (!orderId || !proposedAmount) {
+
+    const normalizedAmount = Number(proposedAmount);
+    if (!orderId || !Number.isFinite(normalizedAmount) || normalizedAmount < 500) {
       return res.status(400).json({ message: 'orderId and proposedAmount are required' });
+    }
+    if (typeof notes !== 'undefined' && (typeof notes !== 'string' || notes.length > 1000)) {
+      return res.status(400).json({ message: 'notes must be 1000 characters or fewer' });
     }
 
     const order = await Order.findOne({
@@ -379,26 +214,31 @@ async function proposeNegotiation(req, res, next) {
       return res.status(409).json({ message: 'Resolve the pending cancellation request before proposing a new price' });
     }
 
-    // Initialize negotiation if not exists
-    if (!order.tradeInDetails.negotiation) {
-      order.tradeInDetails.negotiation = {
-        isActive: true,
-        status: 'customer-proposed',
-        history: [],
-      };
+    const negotiation = order.tradeInDetails.negotiation;
+    const latestOffer = negotiation?.history?.[negotiation.history.length - 1];
+    if (!matchesExpectedOffer(negotiation, req.body.expectedOffer)) {
+      return res.status(409).json({ message: 'The offer changed. Refresh and review the latest amount before responding.' });
+    }
+    if (!negotiation?.isActive || latestOffer?.offeredBy !== 'admin') {
+      return res.status(409).json({ message: 'Wait for an active Phoneify offer before proposing a different amount' });
+    }
+    if (negotiation.history.length >= 12) {
+      return res.status(409).json({ message: 'This trade-in has reached the negotiation limit. Contact support to continue.' });
     }
 
     // Add customer's proposal to history
-    order.tradeInDetails.negotiation.history.push({
+    negotiation.history.push({
       offeredBy: 'customer',
-      amount: Math.max(Number(proposedAmount), 0),
+      amount: Math.round(normalizedAmount),
       notes: notes?.trim() || '',
       offeredAt: new Date(),
       response: 'pending',
     });
+    latestOffer.response = 'countered';
+    latestOffer.respondedAt = new Date();
 
-    order.tradeInDetails.negotiation.isActive = true;
-    order.tradeInDetails.negotiation.status = 'admin-reviewing';
+    negotiation.isActive = true;
+    negotiation.status = 'admin-reviewing';
     order.tradeInDetails.verification.customerResponse = 'negotiating';
     order.status = 'awaiting-customer-approval';
 
@@ -412,7 +252,7 @@ async function proposeNegotiation(req, res, next) {
         `Order ID: #${order._id.toString().slice(-8).toUpperCase()}\n` +
         `Customer: ${order.tradeInDetails.customerName}\n` +
         `Device: ${order.tradeInDetails.model} (${order.tradeInDetails.storage})\n` +
-        `IMEI: ${order.tradeInDetails.verification?.imeiNumber}\n\n` +
+        `IMEI: ••••${String(order.tradeInDetails.verification?.imeiNumber || '').slice(-4)}\n\n` +
         `Executive's Revised Price: ₹${order.tradeInDetails.verification?.revisedPrice?.toLocaleString()}\n` +
         `Customer's Proposed Price: ₹${proposedAmount.toLocaleString()}\n\n` +
         `${notes ? `Customer Notes: ${notes}\n\n` : ''}` +
@@ -485,6 +325,9 @@ async function acceptCounterOffer(req, res, next) {
     if (isTerminalOrderStatus(order)) {
       return res.status(409).json({ message: 'This order is already closed' });
     }
+    if (order.status !== 'awaiting-customer-approval') {
+      return res.status(409).json({ message: 'There is no customer-facing offer to accept' });
+    }
     if (hasPendingCancellationRequest(order)) {
       return res.status(409).json({ message: 'Resolve the pending cancellation request before accepting the offer' });
     }
@@ -500,6 +343,9 @@ async function acceptCounterOffer(req, res, next) {
     }
 
     const latestOffer = negotiation.history[negotiation.history.length - 1];
+    if (!matchesExpectedOffer(negotiation, req.body.expectedOffer)) {
+      return res.status(409).json({ message: 'The offer changed. Refresh and review the latest amount before responding.' });
+    }
     
     if (latestOffer.offeredBy !== 'admin') {
       return res.status(400).json({ message: 'Latest offer is not from admin' });
@@ -512,38 +358,17 @@ async function acceptCounterOffer(req, res, next) {
     negotiation.finalAgreedAmount = latestOffer.amount;
     negotiation.agreedAt = new Date();
     negotiation.isActive = false;
+    if (!order.tradeInDetails?.verification) {
+      return res.status(409).json({ message: 'Trade-in inspection data is missing' });
+    }
+    order.tradeInDetails.priceApproval = order.tradeInDetails.priceApproval || {};
     order.tradeInDetails.verification.revisedPrice = latestOffer.amount;
     order.tradeInDetails.verification.customerResponse = 'accepted';
-    order.status = 'completed';
+    order.tradeInDetails.priceApproval.approvalStatus = 'customer-agreed';
+    order.status = 'awaiting-final-approval';
 
     await order.save();
 
-    // Check if customer needs to upload ID
-    const customer = await User.findById(req.user.id);
-    const needsIdUpload = !customer?.idVerification?.isUploaded;
-
-    // Send final bill email with ID upload link if needed
-    const customerEmail = order.tradeInDetails.contactEmail || customer?.email;
-    const customerName = order.tradeInDetails.customerName || customer?.name;
-    
-    if (customerEmail) {
-      const finalBillHtml = getFinalBillWithIdUploadHtml(order, latestOffer.amount, needsIdUpload);
-      const emailText = 
-        `Hi ${customerName},\n\n` +
-        `Great news! Deal finalized at ₹${latestOffer.amount.toLocaleString()}\n\n` +
-        `Device: ${order.tradeInDetails.model} (${order.tradeInDetails.storage})\n` +
-        `IMEI: ${order.tradeInDetails.verification?.imeiNumber}\n\n` +
-        (needsIdUpload ? 
-          `IMPORTANT: Please upload your Aadhar card to complete the payment process.\n` +
-          `Visit: ${process.env.FRONTEND_URL}/dashboard?tab=id-verification\n\n` : 
-        `Your payout will be processed within 3-5 days after final price approval and ID verification.\n\n`) +
-        `Thank you for choosing Phoneify!`;
-
-      await sendEmail(customerEmail, '🎉 Final Bill - Phoneify', emailText, finalBillHtml)
-        .catch(() => console.error('Failed to send final bill email'));
-    }
-
-    // Notify admin
     const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL;
     if (adminEmail) {
       const emailText = 
@@ -551,10 +376,9 @@ async function acceptCounterOffer(req, res, next) {
         `Order ID: #${order._id.toString().slice(-8).toUpperCase()}\n` +
         `Customer: ${order.tradeInDetails.customerName}\n` +
         `Device: ${order.tradeInDetails.model} (${order.tradeInDetails.storage})\n` +
-        `IMEI: ${order.tradeInDetails.verification?.imeiNumber}\n\n` +
+        `IMEI: ••••${String(order.tradeInDetails.verification?.imeiNumber || '').slice(-4)}\n\n` +
         `Agreed Amount: ₹${latestOffer.amount.toLocaleString()}\n\n` +
-        `${needsIdUpload ? 'Customer needs to upload ID document.\n\n' : ''}` +
-        `Order is now completed and ready for payment processing.`;
+        `Both parties agree. Admin final approval is required to complete the deal.`;
 
       await sendEmail(
         adminEmail,
@@ -564,10 +388,9 @@ async function acceptCounterOffer(req, res, next) {
     }
 
     return res.json({
-      message: 'Counter offer accepted successfully',
       order,
       finalAmount: latestOffer.amount,
-      needsIdUpload
+      message: 'You accepted the offer. The trade-in is awaiting final admin approval.'
     });
   } catch (err) {
     return next(err);
@@ -1157,9 +980,6 @@ async function cancelByCustomer(req, res, next) {
 module.exports = {
   createOrder,
   getMyOrders,
-  calculateTradeInPrice,
-  getTradeInQuote,
-  acceptTradeInDeal,
   cancelOrder,
   proposeNegotiation,
   getNegotiationStatus,

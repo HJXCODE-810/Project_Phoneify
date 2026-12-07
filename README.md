@@ -8,7 +8,9 @@ Phoneify is a comprehensive phone marketplace platform that connects buyers, sel
 
 Contest lifecycle and Codex evidence index: [CODEX_EVIDENCE_PACK.md](CODEX_EVIDENCE_PACK.md). Attach the original Codex session evidence and complete the model/reasoning-effort ledger before submitting.
 
-**Live URLs:**
+**Challenge build status (as of December 7, 2026):** The challenge work documented in the evidence pack was built locally and had not been deployed to production by this date. The project URL below is not evidence that this challenge build was live; production rollout and a live release check remain pending.
+
+**Project URL noted in deployment documentation:**
 - Frontend: https://phoneify.vercel.app
 - Backend API: Set `VITE_API_BASE` in frontend Vercel and `BACKEND_URL` in email-service Vercel to the backend URL shown by Render.
 
@@ -328,15 +330,9 @@ Import `backend/postman/Phoneify.postman_collection.json` into Postman.
 - Connection status indicator
 - Enhanced loading states
 
-### Trade-in Pricing Algorithm
-```javascript
-Base Price
-- Device Age (0-35% deduction)
-- Battery Replaced (-10%)
-- Screen Damage (-25%)
-- Body Damage (-15%)
-= Final Offer
-```
+### Trade-in Pricing and Approval
+
+Admins configure starting prices per enabled model/storage variant and set flat-rupee or percentage deductions for questionnaire answers. Each request saves the rules used for its quote. At pickup, an executive records the inspected IMEI and answers; the backend calculates only the difference from the member's quote. Admin sends the offer, the member accepts or counters, and the deal is completed only after both sides agree and an admin gives final approval. See [ADMIN_DEVICE_MANAGEMENT.md](ADMIN_DEVICE_MANAGEMENT.md) for the workflow.
 
 ### Role-Based Access
 - **Public**: Home page and phone catalog/details; login is required to place an order

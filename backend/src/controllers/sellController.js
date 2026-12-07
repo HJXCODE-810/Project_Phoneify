@@ -58,7 +58,7 @@ async function getSellQuote(req, res, next) {
     });
   } catch (error) {
     if (error.statusCode) {
-      return res.status(error.statusCode).json({ message: error.message });
+      return res.status(error.statusCode).json({ message: error.message, issues: error.issues });
     }
     return next(error);
   }
@@ -78,6 +78,8 @@ async function submitSellRequest(req, res, next) {
       pickupDate,
       accessories = [],
       notes,
+      declaredImeiNumber,
+      expectedEstimate,
     } = req.body;
 
     if (!deviceId || !variantId) {
@@ -86,8 +88,15 @@ async function submitSellRequest(req, res, next) {
     if (!customerName || !pickupAddress) {
       return res.status(400).json({ message: 'customerName and pickupAddress are required' });
     }
+    const normalizedDeclaredImei = String(declaredImeiNumber || '').trim();
+    if (!/^[0-9]{15}$/.test(normalizedDeclaredImei)) {
+      return res.status(400).json({ message: 'A valid 15-digit IMEI number is required' });
+    }
     
-    // Validate pickup date if provided
+    if (!pickupDate || typeof pickupAddress !== 'string' || !pickupAddress.trim()) {
+      return res.status(400).json({ message: 'A pickup date and address are required' });
+    }
+    // Validate pickup date
     if (pickupDate) {
       const validation = validateDateSelection(pickupDate);
       if (!validation.valid) {
@@ -101,6 +110,9 @@ async function submitSellRequest(req, res, next) {
     }
 
     const quote = await calculateSellQuote({ deviceId, variantId, answers });
+    if (!expectedEstimate || expectedEstimate.basePrice !== quote.basePrice || expectedEstimate.calculatedPrice !== quote.finalPrice) {
+      return res.status(409).json({ message: 'Pricing changed while you were reviewing this request. Recalculate and review the estimate before submitting.' });
+    }
     const sanitizedEmail = (contactEmail || user.email || '').trim().toLowerCase() || undefined;
     const slotInfo = pickupDate ? formatDateInfo(pickupDate) : null;
 
@@ -121,20 +133,23 @@ async function submitSellRequest(req, res, next) {
         storage: quote.variant.storageLabel,
         deviceId,
         variantId,
+        declaredImeiNumber: normalizedDeclaredImei,
         approxPrice: quote.basePrice,
         basePrice: quote.basePrice,
         calculatedPrice: quote.finalPrice,
+        priceApproval: { beforeVisitPrice: quote.finalPrice, approvalStatus: 'pending' },
         customerName: customerName.trim(),
         pickupAddress: pickupAddress.trim(),
         contactEmail: sanitizedEmail,
         questionAnswers: quote.breakdown,
+        conditionRuleSnapshot: quote.ruleSnapshot,
         accessories: Array.isArray(accessories)
           ? accessories.filter(Boolean).map((item) => item.toString().trim())
           : [],
         payoutMethod: payoutMethod?.trim(),
         preferredSlot: preferredSlot?.trim() || slotInfo?.dayName,
         notes: notes?.trim(),
-        rawAnswers: answers,
+        rawAnswers: quote.answers,
         pickupSlot: pickupSlotObj,
       },
       status: 'pending',
@@ -149,7 +164,7 @@ async function submitSellRequest(req, res, next) {
       `Customer: ${customerName}`,
       `Phone: ${quote.device.displayName || quote.device.model} (${quote.variant.storageLabel})`,
       `Approx price: ₹${quote.basePrice}`,
-      `Final locked price: ₹${quote.finalPrice}`,
+      `Estimated trade-in offer: ₹${quote.finalPrice}`,
       `Pickup: ${pickupAddress}`,
       `Payout: ${payoutMethod || 'Not specified'}`,
     ];
@@ -228,7 +243,7 @@ async function submitSellRequest(req, res, next) {
     });
   } catch (error) {
     if (error.statusCode) {
-      return res.status(error.statusCode).json({ message: error.message });
+      return res.status(error.statusCode).json({ message: error.message, issues: error.issues });
     }
     return next(error);
   }

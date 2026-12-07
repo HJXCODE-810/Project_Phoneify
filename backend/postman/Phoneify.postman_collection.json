@@ -81,26 +81,28 @@
       }
     },
     {
-      "name": "Orders - Trade-in Quote",
+      "name": "Sell - Get Unified Trade-in Quote",
       "request": {
         "method": "POST",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] },
         "header": [ { "key": "Content-Type", "value": "application/json" } ],
-        "url": { "raw": "{{base}}/api/orders/trade-in/quote", "host": ["{{base}}"], "path": ["api","orders","trade-in","quote"] },
+        "url": { "raw": "{{base}}/api/sell/quote", "host": ["{{base}}"], "path": ["api","sell","quote"] },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"model\": \"iPhone 12\",\n  \"storage\": \"128GB\",\n  \"basePrice\": 42000,\n  \"batteryReplaced\": false,\n  \"screenDamage\": true,\n  \"bodyDamage\": false\n}"
+          "raw": "{\n  \"deviceId\": \"{{sellDeviceId}}\",\n  \"variantId\": \"{{sellVariantId}}\",\n  \"answers\": {\n    \"connectivity\": \"all-good\",\n    \"screen-condition\": \"mint-screen\",\n    \"body-condition\": \"body-pristine\",\n    \"functional-issues\": \"everything-ok\",\n    \"device-age\": \"less-6months\",\n    \"accessories\": [\"has-box\", \"has-charger\"]\n  }\n}"
         }
       }
     },
     {
-      "name": "Orders - Trade-in Accept",
+      "name": "Sell - Submit Trade-in Request",
       "request": {
         "method": "POST",
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] },
         "header": [ { "key": "Content-Type", "value": "application/json" } ],
-        "url": { "raw": "{{base}}/api/orders/trade-in/accept", "host": ["{{base}}"], "path": ["api","orders","trade-in","accept"] },
+        "url": { "raw": "{{base}}/api/sell/submit", "host": ["{{base}}"], "path": ["api","sell","submit"] },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"model\": \"iPhone 12\",\n  \"storage\": \"128GB\",\n  \"basePrice\": 42000,\n  \"batteryReplaced\": false,\n  \"screenDamage\": true,\n  \"bodyDamage\": false,\n  \"customerName\": \"Test User\",\n  \"pickupAddress\": \"221B Baker Street\",\n  \"contactEmail\": \"customer@example.com\"\n}"
+          "raw": "{\n  \"deviceId\": \"{{sellDeviceId}}\",\n  \"variantId\": \"{{sellVariantId}}\",\n  \"answers\": {\n    \"connectivity\": \"all-good\",\n    \"screen-condition\": \"mint-screen\",\n    \"body-condition\": \"body-pristine\",\n    \"functional-issues\": \"everything-ok\",\n    \"device-age\": \"less-6months\",\n    \"accessories\": [\"has-box\", \"has-charger\"]\n  },\n  \"customerName\": \"Test User\",\n  \"pickupAddress\": \"Test pickup address\",\n  \"declaredImeiNumber\": \"123456789012345\"\n}"
         }
       }
     }

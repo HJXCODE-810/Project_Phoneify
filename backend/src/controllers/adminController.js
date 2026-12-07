@@ -1,3 +1,4 @@
+const { matchesExpectedOffer } = require('../services/tradeInOfferPolicy');
 const User = require('../models/User');
 const Phone = require('../models/Phone');
 const Order = require('../models/Order');
@@ -12,7 +13,7 @@ const {
   VALID_ORDER_STATUSES,
 } = require('../services/orderStatusPolicy');
 const { sendEmail } = require('../services/emailService');
-const { getExecutiveAssignmentHtml, getExecutiveTaskHtml, getExecutiveOnboardingHtml, getFinalBillWithIdUploadHtml, getPriceApprovalApprovedHtml, getPriceApprovalDeclinedHtml } = require('../services/emailTemplates');
+const { getExecutiveAssignmentHtml, getExecutiveTaskHtml, getExecutiveOnboardingHtml, getFinalBillWithIdUploadHtml } = require('../services/emailTemplates');
 const {
   sendDailySummaryEmail,
   sendDailySummariesToAllAdmins,
@@ -241,7 +242,6 @@ async function updateOrderStatus(req, res, next) {
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
     }
-
     if (isTerminalOrderStatus(order)) {
       return res.status(409).json({ message: 'Completed, delivered, and cancelled orders are locked' });
     }
@@ -392,6 +392,13 @@ async function assignTask(req, res, next) {
       return res.status(404).json({ message: 'Order not found' });
     }
 
+    if (order.isTradeIn && taskType !== 'pickup') {
+      return res.status(400).json({ message: 'Trade-in orders can only be assigned for pickup and inspection' });
+    }
+    if (order.isTradeIn && !['pending', 'assigned'].includes(order.status)) {
+      return res.status(409).json({ message: 'A trade-in executive can only be assigned or changed before pickup' });
+    }
+
     if (isTerminalOrderStatus(order)) {
       return res.status(409).json({ message: 'Cannot assign an executive to a completed, delivered, or cancelled order' });
     }
@@ -402,6 +409,14 @@ async function assignTask(req, res, next) {
     const exec = await User.findById(executiveId);
     if (!exec || exec.role !== 'executive') {
       return res.status(404).json({ message: 'Executive not found' });
+    }
+
+    if (order.isTradeIn) {
+      await Task.updateMany({
+        orderId: order._id,
+        taskType: 'pickup',
+        status: { $in: ['pending', 'in-progress'] },
+      }, { $set: { status: 'cancelled' } });
     }
 
     order.executiveId = exec._id;
@@ -426,7 +441,7 @@ async function assignTask(req, res, next) {
         ? (order.tradeInDetails?.pickupAddress || 'Not provided')
         : (order.deliveryAddress || order.customerId?.address || 'Not provided');
       const phoneDetails = order.phoneId 
-        ? `${order.phoneId.model} (${order.phoneId.storage}) - ₹${order.phoneId.price}` 
+        ? `${order.phoneId.model} (${order.phoneId.storage}) - ₹${order.buyPriceAtOrder ?? order.phoneId.price}`
         : order.tradeInDetails?.model || 'Details not available';
       
       const execEmailText = 
@@ -638,7 +653,7 @@ async function getPendingNegotiations(req, res, next) {
 async function respondToNegotiation(req, res, next) {
   try {
     const { orderId, action, counterAmount, notes } = req.body;
-    
+
     if (!orderId || !action) {
       return res.status(400).json({ message: 'orderId and action are required' });
     }
@@ -647,8 +662,12 @@ async function respondToNegotiation(req, res, next) {
       return res.status(400).json({ message: 'Invalid action. Must be: accept, counter, or reject' });
     }
 
-    if (action === 'counter' && !counterAmount) {
-      return res.status(400).json({ message: 'counterAmount is required for counter action' });
+    const normalizedCounter = action === 'counter' ? sanitizeRupee(counterAmount, 500) : null;
+    if (action === 'counter' && normalizedCounter === null) {
+      return res.status(400).json({ message: 'counterAmount must be at least ₹500' });
+    }
+    if (typeof notes !== 'undefined' && (typeof notes !== 'string' || notes.length > 1000)) {
+      return res.status(400).json({ message: 'notes must be 1000 characters or fewer' });
     }
 
     const order = await Order.findById(orderId)
@@ -668,9 +687,13 @@ async function respondToNegotiation(req, res, next) {
     if (!order.tradeInDetails.negotiation || !order.tradeInDetails.negotiation.isActive) {
       return res.status(400).json({ message: 'No active negotiation for this order' });
     }
+    order.tradeInDetails.priceApproval = order.tradeInDetails.priceApproval || {};
 
     const negotiation = order.tradeInDetails.negotiation;
     const latestOffer = negotiation.history[negotiation.history.length - 1];
+    if (!matchesExpectedOffer(negotiation, req.body.expectedOffer)) {
+      return res.status(409).json({ message: 'The offer changed. Refresh and review the latest amount before responding.' });
+    }
 
     const customerEmail = order.tradeInDetails.contactEmail || order.customerId?.email;
     const customerName = order.tradeInDetails.customerName || order.customerId?.name;
@@ -679,61 +702,37 @@ async function respondToNegotiation(req, res, next) {
       return res.status(400).json({ message: 'No customer offer to respond to' });
     }
 
-    // Update the latest offer response
     latestOffer.response = action === 'accept' ? 'accepted' : action === 'counter' ? 'countered' : 'rejected';
     latestOffer.respondedAt = new Date();
 
     if (action === 'accept') {
-      // Do not allow admin accept to complete an order already cancelled
       if (isCancelledStatus(order.status)) {
         return res.status(400).json({ message: 'Cannot accept negotiation: order is cancelled' });
       }
-      // Accept customer's proposal
       negotiation.status = 'agreed';
       negotiation.finalAgreedAmount = latestOffer.amount;
       negotiation.agreedAt = new Date();
       negotiation.isActive = false;
       order.tradeInDetails.verification.revisedPrice = latestOffer.amount;
       order.tradeInDetails.verification.customerResponse = 'accepted';
-      order.status = 'completed';
-
-      // Check if customer needs to upload ID
-      const customer = await User.findById(order.customerId);
-      const needsIdUpload = !customer?.idVerification?.isUploaded;
-
-      // Send final bill email with ID upload link if needed
-      if (customerEmail) {
-        const finalBillHtml = getFinalBillWithIdUploadHtml(order, latestOffer.amount, needsIdUpload);
-        const emailText = 
-          `Hi ${customerName},\n\n` +
-          `Great news! We've accepted your proposed price.\n\n` +
-          `Agreed Amount: ₹${latestOffer.amount.toLocaleString()}\n` +
-          `Device: ${order.tradeInDetails.model} (${order.tradeInDetails.storage})\n` +
-          `IMEI: ${order.tradeInDetails.verification?.imeiNumber}\n\n` +
-          (needsIdUpload ? 
-            `IMPORTANT: Please upload your Aadhar card to complete the payment process.\n` +
-            `Visit: ${process.env.FRONTEND_URL}/dashboard?tab=id-verification\n\n` : 
-            `Your order is now being processed for payment.\n\n`) +
-          `Thank you for choosing Phoneify!\n` +
-          `- Team Phoneify`;
-
-        await sendEmail(customerEmail, '🎉 Final Bill - Phoneify', emailText, finalBillHtml)
-          .catch(() => console.error('Failed to send final bill email'));
-      }
+      order.tradeInDetails.priceApproval.approvalStatus = 'customer-agreed';
+      order.status = 'awaiting-final-approval';
 
     } else if (action === 'counter') {
-      // Admin counter-offers
       negotiation.history.push({
         offeredBy: 'admin',
-        amount: Math.max(Number(counterAmount), 0),
+        amount: normalizedCounter,
         notes: notes?.trim() || '',
         offeredAt: new Date(),
         response: 'pending',
       });
       negotiation.status = 'admin-countered';
+      negotiation.isActive = true;
+      order.tradeInDetails.priceApproval.afterVisitPrice = normalizedCounter;
+      order.tradeInDetails.priceApproval.approvalStatus = 'offer-sent';
+      order.status = 'awaiting-customer-approval';
 
     } else if (action === 'reject') {
-      // Reject negotiation
       negotiation.status = 'rejected';
       negotiation.isActive = false;
       order.tradeInDetails.verification.customerResponse = 'rejected';
@@ -750,12 +749,9 @@ async function respondToNegotiation(req, res, next) {
         emailSubject = '✅ Negotiation Accepted - Phoneify';
         emailText = 
           `Hi ${customerName},\n\n` +
-          `Great news! We've accepted your proposed price.\n\n` +
-          `Agreed Amount: ₹${latestOffer.amount.toLocaleString()}\n` +
+          `Your proposed amount is agreed at ₹${latestOffer.amount.toLocaleString()}.\n\n` +
           `Device: ${order.tradeInDetails.model} (${order.tradeInDetails.storage})\n` +
-          `IMEI: ${order.tradeInDetails.verification?.imeiNumber}\n\n` +
-          `Your order is now being processed for payment.\n\n` +
-          `Thank you for choosing Phoneify!\n` +
+          `An admin will complete the final approval before this trade-in is confirmed.\n\n` +
           `- Team Phoneify`;
 
       } else if (action === 'counter') {
@@ -764,10 +760,9 @@ async function respondToNegotiation(req, res, next) {
           `Hi ${customerName},\n\n` +
           `We've reviewed your negotiation request.\n\n` +
           `Your Proposed Price: ₹${latestOffer.amount.toLocaleString()}\n` +
-          `Our Counter Offer: ₹${counterAmount.toLocaleString()}\n\n` +
+          `Our Counter Offer: ₹${normalizedCounter.toLocaleString()}\n\n` +
           `${notes ? `Admin Notes: ${notes}\n\n` : ''}` +
           `Device: ${order.tradeInDetails.model} (${order.tradeInDetails.storage})\n` +
-          `IMEI: ${order.tradeInDetails.verification?.imeiNumber}\n\n` +
           `You can accept our counter offer or propose another amount.\n\n` +
           `- Team Phoneify`;
 
@@ -779,7 +774,7 @@ async function respondToNegotiation(req, res, next) {
           `Your Proposed Price: ₹${latestOffer.amount.toLocaleString()}\n` +
           `Device: ${order.tradeInDetails.model} (${order.tradeInDetails.storage})\n\n` +
           `${notes ? `Reason: ${notes}\n\n` : ''}` +
-          `This order has been cancelled. You may submit a new request in the future.\n\n` +
+          `This trade-in request has been closed. You may submit a new request in the future.\n\n` +
           `Thank you for your understanding.\n` +
           `- Team Phoneify`;
       }
@@ -791,154 +786,20 @@ async function respondToNegotiation(req, res, next) {
     return res.json({
       message: `Negotiation ${action}ed successfully`,
       order,
-      negotiationStatus: negotiation.status
+      negotiationStatus: negotiation.status,
+      orderStatus: order.status,
     });
   } catch (err) {
     return next(err);
   }
 }
 
-// Customer accepts admin's counter offer
-async function acceptCounterOffer(req, res, next) {
-  try {
-    const { orderId } = req.body;
-    
-    if (!orderId) {
-      return res.status(400).json({ message: 'orderId is required' });
-    }
-
-    const order = await Order.findOne({
-      _id: orderId,
-      customerId: req.user.id,
-      isTradeIn: true,
-    });
-
-    if (!order) {
-      return res.status(404).json({ message: 'Order not found' });
-    }
-
-    if (isTerminalOrderStatus(order)) {
-      return res.status(409).json({ message: 'This order is already closed' });
-    }
-    if (hasPendingCancellationRequest(order)) {
-      return res.status(409).json({ message: 'Resolve the pending cancellation request before accepting the offer' });
-    }
-
-    const negotiation = order.tradeInDetails.negotiation;
-    
-    if (!negotiation || !negotiation.isActive) {
-      return res.status(400).json({ message: 'No active negotiation' });
-    }
-
-    if (negotiation.status !== 'admin-countered') {
-      return res.status(400).json({ message: 'No admin counter offer to accept' });
-    }
-
-    const latestOffer = negotiation.history[negotiation.history.length - 1];
-    
-    if (latestOffer.offeredBy !== 'admin') {
-      return res.status(400).json({ message: 'Latest offer is not from admin' });
-    }
-
-    // Accept admin's counter offer
-    latestOffer.response = 'accepted';
-    latestOffer.respondedAt = new Date();
-    negotiation.status = 'agreed';
-    negotiation.finalAgreedAmount = latestOffer.amount;
-    negotiation.agreedAt = new Date();
-    negotiation.isActive = false;
-    order.tradeInDetails.verification.revisedPrice = latestOffer.amount;
-    order.tradeInDetails.verification.customerResponse = 'accepted';
-    order.status = 'completed';
-
-    await order.save();
-
-    // Notify admin
-    const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL;
-    if (adminEmail) {
-      const emailText = 
-        `Customer Accepted Counter Offer!\n\n` +
-        `Order ID: #${order._id.toString().slice(-8).toUpperCase()}\n` +
-        `Customer: ${order.tradeInDetails.customerName}\n` +
-        `Device: ${order.tradeInDetails.model} (${order.tradeInDetails.storage})\n` +
-        `IMEI: ${order.tradeInDetails.verification?.imeiNumber}\n\n` +
-        `Agreed Amount: ₹${latestOffer.amount.toLocaleString()}\n\n` +
-        `Order is now completed and ready for payment processing.`;
-
-      await sendEmail(
-        adminEmail,
-        `✅ Counter Offer Accepted - Order #${order._id.toString().slice(-8).toUpperCase()}`,
-        emailText
-      ).catch(() => console.error('Failed to send admin notification'));
-    }
-
-    return res.json({
-      message: 'Counter offer accepted successfully',
-      order,
-      finalAmount: latestOffer.amount
-    });
-  } catch (err) {
-    return next(err);
-  }
-}
-
-// NEW: Send After-Verification Price to Customer (Step in new workflow)
-async function sendAfterVerificationPrice(req, res, next) {
-  try {
-    const { orderId, finalPrice } = req.body;
-
-    if (!orderId || finalPrice === undefined) {
-      return res.status(400).json({ message: 'orderId and finalPrice are required' });
-    }
-
-    const order = await Order.findOne({
-      _id: orderId,
-      isTradeIn: true,
-      status: 'in-verification'
-    }).populate('customerId', 'name email phoneNumber');
-
-    if (!order) {
-      return res.status(404).json({ message: 'Order not found or not in verification status' });
-    }
-
-    if (!order.tradeInDetails?.verification) {
-      return res.status(400).json({ message: 'No verification data found' });
-    }
-
-    if (isTerminalOrderStatus(order)) {
-      return res.status(409).json({ message: 'Cannot update a closed order' });
-    }
-    if (hasPendingCancellationRequest(order)) {
-      return res.status(409).json({ message: 'Resolve the pending cancellation request before updating the price' });
-    }
-
-    const priceToSend = sanitizeRupee(finalPrice, 500);
-    if (priceToSend === null) {
-      return res.status(400).json({ message: 'Invalid final price amount' });
-    }
-    // Update verification with admin-approved price
-    order.tradeInDetails.verification.revisedPrice = priceToSend;
-    order.status = 'awaiting-customer-approval';
-    await order.save();
-
-    // Customer communication happens only after admin final approval to avoid conflicting prices
-
-    return res.json({
-      message: 'After-verification price recorded. Awaiting final admin approval.',
-      order,
-      sentPrice: priceToSend
-    });
-  } catch (err) {
-    return next(err);
-  }
-}
-
-// NEW: Admin approves/rejects the final negotiated price
+// Admin reviews the inspected quote and sends the first binding offer to the customer.
 async function approveFinalPrice(req, res, next) {
   try {
     const { orderId, approved, finalApprovedPrice, rejectionNotes } = req.body;
 
-    if (!orderId || approved === undefined) {
+    if (!orderId || typeof approved !== 'boolean') {
       return res.status(400).json({ message: 'orderId and approved are required' });
     }
 
@@ -953,9 +814,10 @@ async function approveFinalPrice(req, res, next) {
       return res.status(404).json({ message: 'Order not found' });
     }
 
-    if (!order.isTradeIn || !order.tradeInDetails.priceApproval) {
+    if (!order.isTradeIn || !order.tradeInDetails?.verification) {
       return res.status(400).json({ message: 'Order does not have price approval pending' });
     }
+    order.tradeInDetails.priceApproval = order.tradeInDetails.priceApproval || {};
 
     if (isTerminalOrderStatus(order)) {
       return res.status(409).json({ message: 'Cannot change price approval on a closed order' });
@@ -964,111 +826,85 @@ async function approveFinalPrice(req, res, next) {
       return res.status(409).json({ message: 'Resolve the pending cancellation request before approving the final price' });
     }
 
-    // Initialize priceApproval if needed
-    if (!order.tradeInDetails.priceApproval) {
-      order.tradeInDetails.priceApproval = {};
-    }
-
     if (approved) {
       const normalizedFinalPrice = sanitizeRupee(finalApprovedPrice, 500);
       if (normalizedFinalPrice === null) {
         return res.status(400).json({ message: 'Invalid finalApprovedPrice' });
       }
+      if (order.status !== 'in-verification') {
+        return res.status(409).json({ message: 'Send the initial offer only after executive inspection is submitted' });
+      }
+      if (order.tradeInDetails.verification.imeiMatchesDeclared === false) {
+        if (req.body.confirmImeiMismatch !== true) {
+          return res.status(409).json({ message: 'The inspected IMEI differs from the member declaration. Admin confirmation is required to continue.' });
+        }
+        order.tradeInDetails.verification.imeiMismatchReviewedBy = req.user.id;
+        order.tradeInDetails.verification.imeiMismatchReviewedAt = new Date();
+      }
 
-      // ADMIN APPROVES - This is when order is officially "placed/confirmed"
-      order.tradeInDetails.priceApproval.finalApprovedPrice = normalizedFinalPrice;
-      order.tradeInDetails.priceApproval.approvalStatus = 'approved';
-      order.tradeInDetails.priceApproval.approvedBy = req.user.id;
-      order.tradeInDetails.priceApproval.approvedAt = new Date();
-      
-      // CRITICAL: After admin approval, order is complete
-      order.status = 'completed';
+      const negotiation = order.tradeInDetails.negotiation || { history: [] };
+      if (negotiation.isActive) {
+        return res.status(409).json({ message: 'A trade-in offer is already awaiting a response' });
+      }
+      negotiation.history = negotiation.history || [];
+      negotiation.history.push({
+        offeredBy: 'admin',
+        amount: normalizedFinalPrice,
+        notes: 'Initial offer after executive inspection',
+        offeredAt: new Date(),
+        response: 'pending',
+      });
+      negotiation.isActive = true;
+      negotiation.status = 'admin-countered';
+      order.tradeInDetails.negotiation = negotiation;
+      order.tradeInDetails.verification.revisedPrice = normalizedFinalPrice;
+      order.tradeInDetails.verification.customerResponse = 'pending';
+      order.tradeInDetails.priceApproval.afterVisitPrice = normalizedFinalPrice;
+      order.tradeInDetails.priceApproval.approvalStatus = 'offer-sent';
+      order.tradeInDetails.priceApproval.offerSentBy = req.user.id;
+      order.tradeInDetails.priceApproval.offerSentAt = new Date();
+      order.tradeInDetails.priceApproval.reviewedBy = req.user.id;
+      order.tradeInDetails.priceApproval.reviewedAt = new Date();
+      order.status = 'awaiting-customer-approval';
 
-      const finalBillHtml = getPriceApprovalApprovedHtml(order, normalizedFinalPrice);
-
-      // Send customer the final bill with complete breakdown
       if (order.tradeInDetails.contactEmail || order.customerId?.email) {
         const customerEmail = order.tradeInDetails.contactEmail || order.customerId.email;
         const customerName = order.tradeInDetails.customerName || order.customerId.name;
-        
-        const emailText = 
+
+        const emailText =
           `Hi ${customerName},\n\n` +
-          `Great news! Your deal has been confirmed.\n\n` +
-          `Final Approved Amount: ₹${normalizedFinalPrice.toLocaleString()}\n` +
+          `We inspected your device and reviewed the condition you provided. Phoneify's offer is ₹${normalizedFinalPrice.toLocaleString()}.\n\n` +
           `Device: ${order.tradeInDetails.model} ${order.tradeInDetails.storage || ''}\n` +
-          `Order ID: #${order._id.toString().slice(-8).toUpperCase()}\n\n` +
-          `Your payout will be processed within 3-5 days after final price approval and ID verification. Online payout gateway coming soon; payouts are currently processed manually.\n\n` +
-          `Thank you for choosing Phoneify!\n` +
+          `Open your trade-in orders to accept this offer or propose a different amount. The deal is confirmed only after you and Phoneify agree and an admin gives final approval.\n\n` +
           `- Team Phoneify`;
-        
+
         await sendEmail(
           customerEmail,
-          `📄 Final Bill - Deal Confirmed | Phoneify #${order._id.toString().slice(-8).toUpperCase()}`,
-          emailText,
-          finalBillHtml
+          `Trade-in offer ready - Phoneify #${order._id.toString().slice(-8).toUpperCase()}`,
+          emailText
         ).catch(() => console.error('Customer email failed'));
       }
-
-      // Notify executive
-      if (order.executiveId?.email) {
-        const execEmailText = 
-          `Price Approved - Deal Confirmed\n\n` +
-          `Order: ${order._id}\n` +
-          `Customer: ${order.tradeInDetails.customerName}\n` +
-          `Approved Price: ₹${normalizedFinalPrice.toLocaleString()}\n\n` +
-          `- Phoneify System`;
-
-        const execEmailHtml = `
-          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #111827;">
-            <h2 style="color: #047857;">Price Approved ✅</h2>
-            <p style="line-height: 1.5;">
-              Order <strong>#${order._id.toString().slice(-8).toUpperCase()}</strong> for ${order.tradeInDetails.customerName} has been approved at
-              <strong>₹${normalizedFinalPrice.toLocaleString('en-IN')}</strong>.
-            </p>
-            <ul style="color: #374151; font-size: 14px; line-height: 1.7;">
-              <li>Device: ${order.tradeInDetails.model} ${order.tradeInDetails.storage || ''}</li>
-              <li>Status: Deal confirmed; final bill sent to customer</li>
-            </ul>
-            <p style="margin-top: 16px; color: #6b7280; font-size: 13px;">The customer has received the final bill. Follow the normal payout process.</p>
-          </div>
-        `;
-        
-        await sendEmail(
-          order.executiveId.email,
-          `Deal Confirmed - ${order.tradeInDetails.model}`,
-          execEmailText,
-          execEmailHtml
-        ).catch(() => console.error('Executive email failed'));
-      }
     } else {
-      const declineHtml = getPriceApprovalDeclinedHtml(order, rejectionNotes);
-
-      // ADMIN DECLINES - keep order in verification so executive can re-negotiate
       order.tradeInDetails.priceApproval.approvalStatus = 'declined';
-      order.tradeInDetails.priceApproval.finalApprovedPrice = undefined;
-      order.tradeInDetails.priceApproval.approvedBy = req.user.id;
-      order.tradeInDetails.priceApproval.approvedAt = new Date();
-      order.tradeInDetails.priceApproval.rejectionNotes = rejectionNotes || 'Declined by admin';
-      
+      order.tradeInDetails.priceApproval.reviewedBy = req.user.id;
+      order.tradeInDetails.priceApproval.reviewedAt = new Date();
+      order.tradeInDetails.priceApproval.rejectionNotes = String(rejectionNotes || 'Declined by admin').slice(0, 1000);
       order.status = 'in-verification';
 
-      // Notify customer so expectations are clear even though deal isn't cancelled
       if (order.tradeInDetails.contactEmail || order.customerId?.email) {
         const customerEmail = order.tradeInDetails.contactEmail || order.customerId.email;
         const customerName = order.tradeInDetails.customerName || order.customerId.name;
-        
-        const emailText = 
+
+        const emailText =
           `Hi ${customerName},\n\n` +
-          `We could not approve the recently negotiated price. Our team will reach out if another offer is possible.\n` +
+          `We could not send an offer for your trade-in yet. The request remains in review.\n` +
           `${rejectionNotes ? `Notes: ${rejectionNotes}\n` : ''}` +
-          `\nThank you for being a valuable Phoneify customer.\n\n` +
+          `\nThank you for choosing Phoneify.\n\n` +
           `- Team Phoneify`;
-        
         await sendEmail(
           customerEmail,
-          'Trade-in Price Update - Further Review Needed',
-          emailText,
-          declineHtml
+          'Trade-in request update - Phoneify',
+          emailText
         ).catch(() => console.error('Customer email failed'));
       }
     }
@@ -1077,10 +913,80 @@ async function approveFinalPrice(req, res, next) {
 
     return res.json({ 
       order,
-      message: approved 
-        ? 'Final price approved. Order completed successfully.' 
-        : 'Price declined. Order remains under verification.'
+      message: approved
+        ? 'Offer sent to the member. Final admin approval is still required after both sides agree.'
+        : 'Offer declined. The request remains in verification for review.'
     });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function finalizeTradeInDeal(req, res, next) {
+  try {
+    const { orderId } = req.body;
+    if (!orderId) return res.status(400).json({ message: 'orderId is required' });
+
+    const order = await Order.findById(orderId)
+      .populate('customerId', 'name email idVerification')
+      .populate('executiveId', 'name email');
+    if (!order || !order.isTradeIn) {
+      return res.status(404).json({ message: 'Trade-in order not found' });
+    }
+    if (order.status !== 'awaiting-final-approval'
+      || order.tradeInDetails?.negotiation?.status !== 'agreed'
+      || !Number.isFinite(Number(order.tradeInDetails?.negotiation?.finalAgreedAmount))) {
+      return res.status(409).json({ message: 'The member and Phoneify must agree on an offer before final approval' });
+    }
+    if (order.tradeInDetails?.verification?.imeiMatchesDeclared === false
+      && !order.tradeInDetails?.verification?.imeiMismatchReviewedBy) {
+      return res.status(409).json({ message: 'Resolve the IMEI mismatch before completing this trade-in' });
+    }
+    if (hasPendingCancellationRequest(order)) {
+      return res.status(409).json({ message: 'Resolve the pending cancellation request before final approval' });
+    }
+
+    const agreedAmount = sanitizeRupee(order.tradeInDetails.negotiation.finalAgreedAmount, 500);
+    if (agreedAmount === null) {
+      return res.status(400).json({ message: 'The agreed amount is invalid' });
+    }
+
+    order.tradeInDetails.priceApproval = order.tradeInDetails.priceApproval || {};
+    order.tradeInDetails.priceApproval.finalApprovedPrice = agreedAmount;
+    order.tradeInDetails.priceApproval.approvalStatus = 'approved';
+    order.tradeInDetails.priceApproval.approvedBy = req.user.id;
+    order.tradeInDetails.priceApproval.approvedAt = new Date();
+    order.status = 'completed';
+    await order.save();
+
+    const customerEmail = order.tradeInDetails.contactEmail || order.customerId?.email;
+    if (customerEmail) {
+      const customerName = order.tradeInDetails.customerName || order.customerId?.name || 'Customer';
+      const needsIdUpload = !order.customerId?.idVerification?.isUploaded;
+      const html = getFinalBillWithIdUploadHtml(order, agreedAmount, needsIdUpload);
+      const emailText =
+        `Hi ${customerName},\n\n` +
+        `Your trade-in is complete. Phoneify's final approved payout is ₹${agreedAmount.toLocaleString()}.\n\n` +
+        `Device: ${order.tradeInDetails.model} ${order.tradeInDetails.storage || ''}\n` +
+        (needsIdUpload
+          ? `Please upload your identity document in your account before payout processing.\n\n`
+          : `Payout processing will follow the usual verification process.\n\n`) +
+        `Thank you for choosing Phoneify.\n- Team Phoneify`;
+      await sendEmail(customerEmail, 'Trade-in complete - Phoneify', emailText, html)
+        .catch(() => console.error('Customer final trade-in email failed'));
+    }
+
+    if (order.executiveId?.email) {
+      const execText =
+        `Trade-in deal completed\n\n` +
+        `Order: #${order._id.toString().slice(-8).toUpperCase()}\n` +
+        `Device: ${order.tradeInDetails.model} ${order.tradeInDetails.storage || ''}\n` +
+        `Final approved amount: ₹${agreedAmount.toLocaleString()}\n`;
+      await sendEmail(order.executiveId.email, 'Trade-in completed - Phoneify', execText)
+        .catch(() => console.error('Executive final trade-in email failed'));
+    }
+
+    return res.json({ order, message: 'Trade-in deal completed after final admin approval' });
   } catch (err) {
     return next(err);
   }
@@ -1331,8 +1237,8 @@ module.exports = {
   syncSellDeviceSoldCounts,
   getPendingNegotiations,
   respondToNegotiation,
-  sendAfterVerificationPrice,
   approveFinalPrice,
+  finalizeTradeInDeal,
   approveCancellationRequest,
   rejectCancellationRequest,
   sendDailySalesSummary,

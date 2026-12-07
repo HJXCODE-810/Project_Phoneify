@@ -57,7 +57,9 @@ const BuyPage = () => {
       setProducts(data.products || []);
       if (background) setError('');
     } catch (err) {
-      const errorMessage = err.code === 'ECONNABORTED' 
+      const errorMessage = err.response?.status === 429
+        ? 'Too many requests. Please wait before refreshing the catalog.'
+        : err.code === 'ECONNABORTED'
         ? '⏱️ Server is waking up (Render cold start). Please wait and try again...'
         : err.response?.data?.message || 'Failed to load phones. Please check your connection.';
       if (!background) setError(errorMessage);
@@ -72,6 +74,10 @@ const BuyPage = () => {
     if (!user) {
       alert('Please login to purchase');
       navigate('/login');
+      return;
+    }
+    if (user.role !== 'customer') {
+      alert('Purchases require a customer account. Your current account can browse the catalog.');
       return;
     }
     setSelectedPhone(phone);
@@ -209,7 +215,7 @@ const BuyPage = () => {
 
       {/* Products Grid */}
       <section className="container mx-auto px-6 pb-20">
-        {filteredProducts.length === 0 ? (
+        {error && filteredProducts.length === 0 ? null : filteredProducts.length === 0 ? (
           <div className="text-center py-12">
             <p className="text-gray-500 text-lg">No phones available at the moment</p>
           </div>
