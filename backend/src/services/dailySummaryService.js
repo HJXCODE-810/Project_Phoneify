@@ -11,9 +11,9 @@ function getTodayRange() {
   return { today, tomorrow };
 }
 
-async function buildDailySummaryEmailPayload(admin) {
+async function buildDailySummaryEmailPayload(admin, { allowWhenDisabled = false } = {}) {
   if (!admin || admin.role !== 'admin') return null;
-  if (!admin.emailNotifications?.dailySummary) return null;
+  if (!allowWhenDisabled && !admin.emailNotifications?.dailySummary) return null;
   if (!admin.email) return null;
 
   const { today, tomorrow } = getTodayRange();
@@ -103,34 +103,37 @@ async function buildDailySummaryEmailPayload(admin) {
 /**
  * Generate and send daily summary email to admin
  * @param {string} adminId - The admin user ID
- * @returns {Promise<void>}
+ * @param {{allowWhenDisabled?: boolean}} options - Only an explicit admin test send may bypass the scheduled opt-in.
+ * @returns {Promise<{sent: boolean, reason?: string, delivery?: unknown}>}
  */
-async function sendDailySummaryEmail(adminId) {
+async function sendDailySummaryEmail(adminId, { allowWhenDisabled = false } = {}) {
   try {
     console.log(`Generating daily summary for admin: ${adminId}`);
     
     const admin = await User.findById(adminId);
     if (!admin || admin.role !== 'admin') {
       console.log('User not found or not an admin');
-      return;
+      return { sent: false, reason: 'admin-not-found' };
     }
 
-    if (!admin.emailNotifications?.dailySummary) {
+    if (!allowWhenDisabled && !admin.emailNotifications?.dailySummary) {
       console.log('Daily summary emails are disabled for this admin');
-      return;
+      return { sent: false, reason: 'disabled' };
     }
 
     if (!admin.email) {
       console.log('Admin does not have an email address');
-      return;
+      return { sent: false, reason: 'missing-email' };
     }
 
-    const payload = await buildDailySummaryEmailPayload(admin);
-    if (!payload) return;
+    const payload = await buildDailySummaryEmailPayload(admin, { allowWhenDisabled });
+    if (!payload) return { sent: false, reason: 'payload-unavailable' };
 
-    await sendEmail(payload.to, payload.subject, payload.text, payload.html);
+    const delivery = await sendEmail(payload.to, payload.subject, payload.text, payload.html);
+    if (!delivery) return { sent: false, reason: 'delivery-unconfirmed' };
 
     console.log('Daily summary email sent successfully');
+    return { sent: true, delivery };
   } catch (error) {
     console.error('Error sending daily summary email');
     throw error;

@@ -26,8 +26,10 @@ function matches(object, filter) {
     if (key === '$or') return expected.some((entry) => matches(object, entry));
     if (key === '$and') return expected.every((entry) => matches(object, entry));
     const actual = get(object, key);
+    if (expected instanceof Date) return actual instanceof Date && actual.getTime() === expected.getTime();
     if (!expected || typeof expected !== 'object') return expected === null ? actual == null : actual === expected;
     return Object.entries(expected).every(([op, value]) => {
+      if (op === '$eq') return actual === value;
       if (op === '$exists') return (actual !== undefined) === value;
       if (op === '$ne') return actual !== value;
       if (op === '$lt') return actual < value;
@@ -79,6 +81,7 @@ function summaryHarness(count = 2) {
       if (name === './emailService') return { sendEmail: async (to) => {
         attempts.push(to);
         if (failures.has(to)) throw new Error('Mock delivery failure');
+        return { messageId: `mock-${attempts.length}` };
       } };
       throw new Error(`Unexpected import ${name}`);
     },
@@ -122,28 +125,70 @@ function workerHarness(service) {
 
 function controllerHarness() {
   const jobs = new Map();
-  let starts = 0;
+  let summaryCalls = 0;
+  let summaryResult = { eligible: 1, sent: 1, skipped: 0, failed: 0 };
+  let summaryFailure = null;
+  let summaryGate = null;
+  let testSendResult = { sent: true, delivery: { service: 'mock' } };
+  const testSendCalls = [];
+  const testAdmin = { _id: 'admin-1', role: 'admin', email: 'admin@example.test', emailNotifications: { dailySummary: false } };
+  const User = { findById: async (id) => id === testAdmin._id ? testAdmin : null };
+  const Job = {
+    create: async (data) => {
+      if (jobs.has(data.jobId)) throw Object.assign(new Error('Duplicate job ID'), { code: 11000 });
+      const job = { ...data };
+      jobs.set(job.jobId, job);
+      return job;
+    },
+    findOne: async (filter) => jobs.get(filter.jobId.$eq) || null,
+    findOneAndUpdate: async (filter, update) => {
+      const job = jobs.get(filter.jobId.$eq);
+      if (!job || !matches(job, filter)) return null;
+      for (const [key, value] of Object.entries(update.$set || {})) set(job, key, value);
+      for (const [key, value] of Object.entries(update.$inc || {})) set(job, key, (get(job, key) || 0) + value);
+      return job;
+    },
+    updateOne: async (filter, update) => {
+      const job = jobs.get(filter.jobId.$eq);
+      if (!job || !matches(job, filter)) return { matchedCount: 0 };
+      for (const [key, value] of Object.entries(update.$set || {})) set(job, key, value);
+      return { matchedCount: 1 };
+    },
+  };
   const module = { exports: {} };
   vm.runInNewContext(source('backend/src/controllers/adminController.js'), {
     module, console: quiet, process: { env: { BACKEND_CRON_SECRET: 'mock-backend-secret' } },
     require(name) {
       if (name === 'node:crypto') return crypto;
+      if (name.endsWith('/User')) return User;
       if (name.endsWith('/dailySummaryService')) return {
+        sendDailySummaryEmail: async (...args) => { testSendCalls.push(args); return testSendResult; },
         getDailySummaryEmailPayloadsToSend: () => assert.fail('Handoff must not compute email payloads'),
       };
-      if (name.endsWith('/dailySummaryCronService')) return { getDailySummaryDayKey: () => '2026-12-06' };
-      if (name.endsWith('/Job')) return {
-        findOneAndUpdate: async (filter, update) => {
-          const key = filter.jobId.$eq;
-          if (!jobs.has(key)) jobs.set(key, { ...update.$setOnInsert });
-          return jobs.get(key);
+      if (name.endsWith('/dailySummaryCronService')) return {
+        getDailySummaryDayKey: () => '2026-12-06',
+        sendDailySummariesToAllAdmins: async () => {
+          summaryCalls += 1;
+          if (summaryGate) await summaryGate;
+          if (summaryFailure) throw summaryFailure;
+          return summaryResult;
         },
       };
-      if (name.endsWith('/processJobs')) return { start: async () => { starts += 1; } };
+      if (name.endsWith('/Job')) return Job;
       return {};
     },
   });
-  return { trigger: module.exports.triggerDailySummaries, jobs, starts: () => starts };
+  return {
+    trigger: module.exports.triggerDailySummaries,
+    sendTest: module.exports.sendTestSummary,
+    setTestSendResult: (result) => { testSendResult = result; },
+    setSummaryResult: (result) => { summaryResult = result; },
+    setSummaryFailure: (error) => { summaryFailure = error; },
+    setSummaryGate: (gate) => { summaryGate = gate; },
+    testSendCalls,
+    jobs,
+    summaryCalls: () => summaryCalls,
+  };
 }
 function response() {
   return { code: 200, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
@@ -158,6 +203,32 @@ test('scheduled summaries use IST boundaries, skip prior deliveries, and keep th
   assert.ok(h.admins.every((admin) => admin.emailNotifications.lastSummaryDate));
   await h.service.sendDailySummaryEmail(h.admins[0]._id);
   assert.equal(h.attempts.length, 3);
+});
+
+test('manual test send explicitly bypasses auto opt-in and reports a skipped send as failure', async () => {
+  const h = summaryHarness(1);
+  h.admins[0].emailNotifications.dailySummary = false;
+
+  const disabled = await h.service.sendDailySummaryEmail(h.admins[0]._id);
+  assert.equal(disabled.sent, false);
+  assert.equal(disabled.reason, 'disabled');
+  assert.equal(h.attempts.length, 0);
+
+  const sent = await h.service.sendDailySummaryEmail(h.admins[0]._id, { allowWhenDisabled: true });
+  assert.equal(sent.sent, true);
+  assert.equal(h.attempts.length, 1);
+
+  const controller = controllerHarness();
+  controller.setTestSendResult({ sent: false, reason: 'disabled' });
+  const skippedResponse = response();
+  await controller.sendTest({ user: { id: 'admin-1' } }, skippedResponse);
+  assert.equal(skippedResponse.code, 502);
+  assert.equal(controller.testSendCalls[0][1].allowWhenDisabled, true);
+
+  controller.setTestSendResult({ sent: true, delivery: { service: 'mock' } });
+  const sentResponse = response();
+  await controller.sendTest({ user: { id: 'admin-1' } }, sentResponse);
+  assert.equal(sentResponse.code, 200);
 });
 
 test('partial failure is retried without resending successful recipients, including forced jobs', async () => {
@@ -203,23 +274,65 @@ test('concurrent summary jobs do not deliver twice to one admin', async () => {
   assert.equal(h.attempts.length, 1);
 });
 
-test('backend handoff enqueues without computing payloads and deduplicates repeated cron requests', async () => {
+test('backend waits for delivery and deduplicates a repeated daily call', async () => {
   const h = controllerHarness();
   const req = { headers: { 'x-cron-secret': 'mock-backend-secret' }, body: {}, query: {} };
   for (let i = 0; i < 2; i += 1) {
     const res = response();
     await h.trigger(req, res);
-    assert.equal(res.code, 202);
+    assert.equal(res.code, 200);
+    assert.equal(res.body.status, 'completed');
+    assert.deepEqual(res.body.delivery, { eligible: 1, sent: 1, skipped: 0, failed: 0 });
   }
   assert.equal(h.jobs.size, 1);
-  assert.equal(h.starts(), 2);
+  assert.equal(h.summaryCalls(), 1);
+  assert.equal([...h.jobs.values()][0].status, 'completed');
   const unauth = response();
   await h.trigger({ ...req, headers: {} }, unauth);
   assert.equal(unauth.code, 401);
   assert.equal(h.jobs.size, 1);
 });
 
-test('Vercel retries a lost backend response with the same forced-job identity', async () => {
+test('failed direct delivery is recorded and waits for the worker retry window', async () => {
+  const h = controllerHarness();
+  const failure = Object.assign(new Error('mock send failed'), { summary: { eligible: 1, sent: 0, skipped: 0, failed: 1 } });
+  h.setSummaryFailure(failure);
+  const req = { headers: { 'x-cron-secret': 'mock-backend-secret' }, body: {}, query: {} };
+  const failed = response();
+  await h.trigger(req, failed);
+  assert.equal(failed.code, 502);
+  assert.equal([...h.jobs.values()][0].status, 'failed');
+  assert.ok([...h.jobs.values()][0].retryAt > new Date());
+
+  h.setSummaryFailure(null);
+  const retryTooSoon = response();
+  await h.trigger(req, retryTooSoon);
+  assert.equal(retryTooSoon.code, 503);
+  assert.equal(h.summaryCalls(), 1);
+});
+
+test('concurrent daily calls share one in-flight Mongo run record', async () => {
+  const h = controllerHarness();
+  let finishDelivery;
+  h.setSummaryGate(new Promise((resolve) => { finishDelivery = resolve; }));
+  const req = { headers: { 'x-cron-secret': 'mock-backend-secret' }, body: {}, query: {} };
+  const firstResponse = response();
+  const firstRequest = h.trigger(req, firstResponse);
+  await new Promise((resolve) => setImmediate(resolve));
+
+  const secondResponse = response();
+  await h.trigger(req, secondResponse);
+  assert.equal(secondResponse.code, 202);
+  assert.equal(secondResponse.body.status, 'in-progress');
+  assert.equal(h.summaryCalls(), 1);
+
+  finishDelivery();
+  await firstRequest;
+  assert.equal(firstResponse.code, 200);
+  assert.equal([...h.jobs.values()][0].status, 'completed');
+});
+
+test('Vercel awaits the backend delivery result and returns its counts', async () => {
   const backend = controllerHarness();
   const box = { exports: {} };
   let calls = 0;
@@ -237,20 +350,21 @@ test('Vercel retries a lost backend response with the same forced-job identity',
         'x-cron-secret': options.headers['X-Cron-Secret'],
         'x-summary-request-id': options.headers['X-Summary-Request-Id'],
       }, body: JSON.parse(options.body) }, res);
-      if (calls === 1) throw new Error('Response lost after queue accepted');
-      return { ok: true, json: async () => res.body };
+      return { ok: res.code >= 200 && res.code < 300, status: res.code, json: async () => res.body };
     },
   });
   const res = response();
   await box.exports({ method: 'GET', url: '/api/trigger-daily-summary?force=1', headers: { authorization: 'Bearer mock-cron-secret' } }, res);
-  assert.equal(res.code, 202);
-  assert.equal(calls, 2);
+  assert.equal(res.code, 200);
+  assert.equal(res.body.status, 'completed');
+  assert.deepEqual(res.body.delivery, { eligible: 1, sent: 1, skipped: 0, failed: 0 });
+  assert.equal(calls, 1);
   assert.equal(backend.jobs.size, 1);
   assert.equal([...backend.jobs.values()][0].payload.force, true);
   const blocked = response();
   await box.exports({ method: 'GET', url: '/', headers: {} }, blocked);
   assert.equal(blocked.code, 401);
-  assert.equal(calls, 2);
+  assert.equal(calls, 1);
   const config = JSON.parse(source('email-service/vercel.json'));
   assert.equal(config.crons[0].schedule, '0 4 * * *');
   assert.equal(config.functions['api/**/*.js'].maxDuration, 60);

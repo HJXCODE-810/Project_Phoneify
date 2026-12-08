@@ -22,7 +22,7 @@ Set real values in the named hosting service settings. Keep populated environmen
 
 ## Render: worker
 
-The worker uses `MONGODB_URI` to poll queued jobs and the email-service/SMTP settings to send summaries. `DATABASE_URL` is configured in the Blueprint for Prisma initialization. The worker does not schedule the daily summary; it processes jobs enqueued by the API.
+The worker uses `MONGODB_URI` to recover failed or interrupted summary runs and the email-service/SMTP settings to send them. It does not schedule the daily summary; Vercel calls the backend once per day, and the backend normally sends and returns the delivery result during that request.
 
 ## Vercel: frontend
 
