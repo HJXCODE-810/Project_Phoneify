@@ -17,11 +17,16 @@ const { sendEmail } = require('../services/emailService');
 const { getExecutiveAssignmentHtml, getExecutiveTaskHtml, getExecutiveOnboardingHtml, getFinalBillWithIdUploadHtml } = require('../services/emailTemplates');
 const {
   sendDailySummaryEmail,
-  sendDailySummariesToAllAdmins,
   getDailySummaryEmailPayloadsToSend,
   markDailySummarySent,
 } = require('../services/dailySummaryService');
-const { getDailySummaryDayKey } = require('../services/dailySummaryCronService');
+const {
+  getDailySummaryDayKey,
+  sendDailySummariesToAllAdmins: sendScheduledDailySummaries,
+} = require('../services/dailySummaryCronService');
+
+const DAILY_SUMMARY_MAX_ATTEMPTS = 3;
+const DAILY_SUMMARY_LOCK_TIMEOUT_MS = 15 * 60 * 1000;
 
 // Centralized guard to keep prices as whole rupees (prevents ₹1 loss reported in negotiation flow)
 const sanitizeRupee = (value, min = 0) => {
@@ -31,6 +36,57 @@ const sanitizeRupee = (value, min = 0) => {
   const rounded = Math.round(numericValue);
   return Math.max(rounded, min);
 };
+
+async function claimDailySummaryRun(Job, jobId, force) {
+  const now = new Date();
+  try {
+    const job = await Job.create({
+      jobId,
+      type: 'daily-summary',
+      payload: { force },
+      status: 'in-progress',
+      attempts: 1,
+      lockedAt: now,
+    });
+    return { job, claimed: true };
+  } catch (error) {
+    if (error.code !== 11000) throw error;
+  }
+
+  let job = await Job.findOne({ jobId: { $eq: jobId } });
+  if (!job || job.status === 'completed') return { job, claimed: false };
+
+  const attempts = Number(job.attempts || 0);
+  const staleBefore = new Date(now.getTime() - DAILY_SUMMARY_LOCK_TIMEOUT_MS);
+  let claimFilter = null;
+  if (job.status === 'pending') {
+    claimFilter = { jobId: { $eq: jobId }, status: 'pending' };
+  } else if (job.status === 'failed' && attempts < DAILY_SUMMARY_MAX_ATTEMPTS && (!job.retryAt || job.retryAt <= now)) {
+    claimFilter = {
+      jobId: { $eq: jobId },
+      status: 'failed',
+      attempts: { $lt: DAILY_SUMMARY_MAX_ATTEMPTS },
+      $or: [{ retryAt: null }, { retryAt: { $lte: now } }],
+    };
+  } else if (job.status === 'in-progress' && attempts < DAILY_SUMMARY_MAX_ATTEMPTS && job.lockedAt && job.lockedAt < staleBefore) {
+    claimFilter = {
+      jobId: { $eq: jobId },
+      status: 'in-progress',
+      attempts: { $lt: DAILY_SUMMARY_MAX_ATTEMPTS },
+      lockedAt: { $lt: staleBefore },
+    };
+  }
+  if (!claimFilter) return { job, claimed: false };
+
+  const claimedJob = await Job.findOneAndUpdate(claimFilter, {
+    $set: { status: 'in-progress', payload: { force }, lockedAt: now, retryAt: null, error: null },
+    $inc: { attempts: 1 },
+  }, { returnDocument: 'after' });
+  if (claimedJob) return { job: claimedJob, claimed: true };
+
+  job = await Job.findOne({ jobId: { $eq: jobId } });
+  return { job, claimed: false };
+}
 
 async function getAdminSettings(req, res, next) {
   try {
@@ -103,7 +159,10 @@ async function sendTestSummary(req, res, next) {
       return res.status(400).json({ message: 'Email address is required' });
     }
 
-    await sendDailySummaryEmail(admin._id);
+    const result = await sendDailySummaryEmail(admin._id, { allowWhenDisabled: true });
+    if (!result?.sent) {
+      return res.status(502).json({ message: 'Test summary email was not sent' });
+    }
 
     return res.json({ message: 'Test summary email sent successfully' });
   } catch (err) {
@@ -113,6 +172,8 @@ async function sendTestSummary(req, res, next) {
 }
 
 async function triggerDailySummaries(req, res, next) {
+  let jobId = null;
+  let claimedJob = null;
   try {
     // Accept multiple header formats for flexibility
     const backendCronSecret = req.headers['backend_cron_secret'] || 
@@ -138,29 +199,89 @@ async function triggerDailySummaries(req, res, next) {
       return res.status(400).json({ message: 'Invalid summary request ID' });
     }
     const dayKey = getDailySummaryDayKey();
-    const jobId = force ? `daily-summary-force:${requestId || crypto.randomUUID()}` : `daily-summary:${dayKey}`;
-    // The unique jobId makes repeated cron handoffs safe. Build emails in the
-    // worker, after acknowledgement, so Render cold starts have a small request.
-    let job;
-    try {
-      job = await Job.findOneAndUpdate({ jobId: { $eq: jobId } }, { $setOnInsert: {
-        jobId, type: 'daily-summary', payload: { force }, status: 'pending',
-      } }, { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true });
-    } catch (error) {
-      if (error.code !== 11000) throw error;
-      job = await Job.findOne({ jobId: { $eq: jobId } });
-      if (!job) throw error;
+    jobId = force ? `daily-summary-force:${requestId || crypto.randomUUID()}` : `daily-summary:${dayKey}`;
+    const claim = await claimDailySummaryRun(Job, jobId, force);
+    if (!claim.job) throw new Error('Daily summary run record is unavailable');
+    if (!claim.claimed) {
+      if (claim.job.status === 'completed') {
+        return res.status(200).json({
+          success: true,
+          message: 'Daily summary already completed',
+          jobId,
+          status: 'completed',
+          delivery: claim.job.result?.delivery || null,
+        });
+      }
+      if (claim.job.status === 'in-progress' || claim.job.status === 'pending') {
+        return res.status(202).json({ success: true, message: 'Daily summary is already in progress', jobId, status: claim.job.status });
+      }
+      return res.status(503).json({
+        success: false,
+        message: 'Daily summary is waiting for its scheduled retry',
+        jobId,
+        status: claim.job.status,
+        retryAt: claim.job.retryAt || null,
+      });
     }
-    // Also works on a web-only Render deployment. start() is idempotent and
-    // database claims coordinate this worker with a separately deployed worker.
-    const worker = require('../../scripts/processJobs');
-    worker.start().catch(() => console.error('Daily summary worker could not start'));
-    console.log('Daily summary job accepted', { status: job.status });
-    return res.status(202).json({ success: true, message: 'Daily summary job accepted', jobId, status: job.status });
+
+    claimedJob = claim.job;
+    try {
+      const delivery = await sendScheduledDailySummaries({ jobId, force });
+      const completedAt = new Date().toISOString();
+      const saved = await Job.updateOne({
+        jobId: { $eq: jobId },
+        status: 'in-progress',
+        lockedAt: claimedJob.lockedAt,
+      }, { $set: {
+        status: 'completed',
+        result: { completedAt, delivery },
+        error: null,
+        retryAt: null,
+        lockedAt: null,
+      } });
+      if (!saved.matchedCount) throw new Error('Daily summary completion was not saved');
+      console.log('Daily summary delivered', { requestId: requestId || null, jobId, ...delivery });
+      return res.status(200).json({
+        success: true,
+        message: 'Daily summary completed',
+        jobId,
+        status: 'completed',
+        delivery,
+      });
+    } catch (error) {
+      const attempts = Number(claimedJob.attempts || 1);
+      const retryAt = attempts < DAILY_SUMMARY_MAX_ATTEMPTS
+        ? new Date(Date.now() + 60000 * attempts)
+        : null;
+      try {
+        await Job.updateOne({
+          jobId: { $eq: jobId },
+          status: 'in-progress',
+          lockedAt: claimedJob.lockedAt,
+        }, { $set: {
+          status: 'failed',
+          result: error.summary ? { delivery: error.summary } : null,
+          error: 'Daily summary processing failed',
+          retryAt,
+          lockedAt: null,
+        } });
+      } catch {
+        console.error('Daily summary failure state could not be saved');
+      }
+      console.error('Daily summary processing failed', { requestId: requestId || null, jobId });
+      return res.status(502).json({
+        success: false,
+        message: 'Daily summary processing failed',
+        jobId,
+        status: 'failed',
+        retryAt,
+        delivery: error.summary || null,
+      });
+    }
 
   } catch (err) {
-    console.error('❌ Error triggering daily summaries');
-    return res.status(500).json({ success: false, message: 'Failed to trigger daily summaries' });
+    console.error('Error triggering daily summaries', { jobId });
+    return res.status(500).json({ success: false, message: 'Failed to trigger daily summaries', jobId });
   }
 }
 

@@ -65,7 +65,11 @@ async function sendDailySummariesToAllAdmins({ force = false, jobId = null } = {
         }
 
         // Reuse the existing sender; this service only coordinates cron retries.
-        await sendDailySummaryEmail(admin._id);
+        const delivery = await sendDailySummaryEmail(admin._id);
+        if (!delivery?.sent) {
+          result.skipped += 1;
+          return;
+        }
         const acknowledged = await User.updateOne({ _id: admin._id, 'emailNotifications.summaryLockToken': token }, {
           $set: { 'emailNotifications.lastSummaryDate': new Date(), ...(jobId ? { 'emailNotifications.lastSummaryJobId': jobId } : {}) },
         });
