@@ -14,7 +14,9 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
   const [loading, setLoading] = useState(false);
+  const [resendingOtp, setResendingOtp] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   // Signup fields
   const [name, setName] = useState('');
@@ -23,6 +25,7 @@ export default function LoginPage() {
   const handleSendOtp = async (e) => {
     e.preventDefault();
     setError('');
+    setNotice('');
     setLoading(true);
     
     const payload = loginMethod === 'phone' 
@@ -50,13 +53,32 @@ export default function LoginPage() {
     }
   };
 
+  const handleResendOtp = async () => {
+    if (loading || resendingOtp) return;
+
+    setError('');
+    setNotice('');
+    setResendingOtp(true);
+    const payload = loginMethod === 'phone' ? { phoneNumber } : { email };
+    try {
+      await sendOtp(payload);
+      setOtp('');
+      setNotice(`A new code was sent to ${loginMethod === 'phone' ? phoneNumber : email}. The previous code is no longer valid.`);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to resend OTP');
+    } finally {
+      setResendingOtp(false);
+    }
+  };
+
   const handleVerifyOtp = async (e) => {
     e.preventDefault();
     
     // Prevent double submission
-    if (loading) return;
+    if (loading || resendingOtp) return;
     
     setError('');
+    setNotice('');
     setLoading(true);
     try {
       const payload = loginMethod === 'phone'
@@ -256,6 +278,10 @@ export default function LoginPage() {
                     <p className="text-sm text-gray-600">
                       OTP sent to {loginMethod === 'phone' ? phoneNumber : email}
                     </p>
+                    <p className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-800">
+                      Check Spam/Junk if you don’t receive your code. Still missing? Select <strong>Resend OTP</strong> to get a new one.
+                    </p>
+                    {notice && <p role="status" aria-live="polite" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p>}
                     <input
                       className="w-full px-4 py-2 border border-gray-300 rounded-lg bg-white text-gray-900 focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
                       value={otp}
@@ -264,15 +290,24 @@ export default function LoginPage() {
                       placeholder="123456"
                     />
                   </div>
-                  <Button type="submit" disabled={loading} className="w-full bg-emerald-500 hover:bg-emerald-600">
+                  <Button type="submit" disabled={loading || resendingOtp} className="w-full bg-emerald-500 hover:bg-emerald-600">
                     {loading ? 'Verifying...' : 'Verify OTP'}
                   </Button>
+                  <button
+                    type="button"
+                    onClick={handleResendOtp}
+                    disabled={loading || resendingOtp}
+                    className="w-full text-center text-sm font-medium text-emerald-700 hover:text-emerald-800 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    {resendingOtp ? 'Sending new OTP…' : 'Resend OTP'}
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
                       setStep('input');
                       setOtp('');
                       setError('');
+                      setNotice('');
                     }}
                     className="w-full text-center text-sm text-emerald-600 hover:text-emerald-700 font-medium"
                   >

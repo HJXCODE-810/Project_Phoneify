@@ -1,15 +1,33 @@
 import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import TradeInPriceSummary from '../components/TradeInPriceSummary';
 import { expectedTradeInOffer, getTradeInPrices, formatTradeInMoney, getIdVerificationLabel, getTradeInProgress } from '../utils/tradeInPresentation';
+import { canGenerateTradeInBill, openTradeInBill } from '../utils/tradeInBill';
 import Button from '../components/Button';
 import { getMyOrders, updatePickupSlot, requestCancellation, cancelByCustomer, uploadIdDocument, getIdVerificationStatus, proposeNegotiation, acceptCounterOffer } from '../api/orders';
 import { fetchAvailableSlots } from '../api/sell';
 import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
+import { getUser } from '../api/client';
+import { getQueryUserId, queryKeys } from '../utils/queryKeys';
 
 const MySellOrdersPage = () => {
-  const [orders, setOrders] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const queryClient = useQueryClient();
+  const sellOrdersQueryKey = queryKeys.memberSellOrders(getQueryUserId(getUser()));
+  const sellOrdersQuery = useQuery({
+    queryKey: sellOrdersQueryKey,
+    queryFn: async () => {
+      const { orders: myOrders = [] } = await getMyOrders();
+      return myOrders.filter((order) => order.isTradeIn && order.tradeInDetails);
+    },
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    retry: 1,
+  });
+  const orders = sellOrdersQuery.data || [];
+  const loading = sellOrdersQuery.isLoading;
+  const error = sellOrdersQuery.isError
+    ? sellOrdersQuery.error?.response?.data?.message || 'Failed to load orders'
+    : '';
   const [selectedOrderId, setSelectedOrderId] = useState(null);
   const [showSlotModal, setShowSlotModal] = useState(false);
   const [showCancellationModal, setShowCancellationModal] = useState(false);
@@ -26,9 +44,9 @@ const MySellOrdersPage = () => {
   const [idUploading, setIdUploading] = useState(false);
   const [offerDrafts, setOfferDrafts] = useState({});
   const [negotiatingOrderId, setNegotiatingOrderId] = useState(null);
+  const [billWindowBlockedOrderId, setBillWindowBlockedOrderId] = useState(null);
 
   useEffect(() => {
-    loadOrders();
     loadSlots();
     loadIdVerificationStatus();
   }, []);
@@ -40,20 +58,7 @@ const MySellOrdersPage = () => {
     return () => clearInterval(id);
   }, []);
 
-  const loadOrders = async () => {
-    try {
-      setLoading(true);
-      const { orders: myOrders } = await getMyOrders();
-      // Filter for sell phone orders (tradeInDetails)
-      const sellOrders = myOrders.filter(order => order.isTradeIn && order.tradeInDetails);
-      setOrders(sellOrders);
-      setError('');
-    } catch (err) {
-      setError(err.response?.data?.message || 'Failed to load orders');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const loadOrders = () => queryClient.invalidateQueries({ queryKey: sellOrdersQueryKey });
 
   const loadSlots = async () => {
     try {
@@ -315,9 +320,14 @@ const MySellOrdersPage = () => {
   return (
     <div className="min-h-screen bg-gray-50 py-16 px-6">
       <div className="max-w-6xl mx-auto">
-        <div className="mb-12">
-          <h1 className="text-4xl font-bold text-gray-900 mb-2">My Sell Orders</h1>
-          <p className="text-gray-600">Track your device trade-in orders and manage pickup slots</p>
+        <div className="mb-12 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-4xl font-bold text-gray-900 mb-2">My Sell Orders</h1>
+            <p className="text-gray-600">Track your device trade-in orders and manage pickup slots</p>
+          </div>
+          <button type="button" onClick={loadOrders} disabled={sellOrdersQuery.isFetching} className="rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-wait disabled:opacity-60">
+            {sellOrdersQuery.isFetching ? 'Refreshing…' : 'Refresh'}
+          </button>
         </div>
 
         {error && (
@@ -624,7 +634,9 @@ const MySellOrdersPage = () => {
                     return (
                       <div className="bg-white border border-emerald-200 rounded-2xl p-6 mb-8">
                         <p className="text-sm font-semibold text-emerald-800 uppercase tracking-wide mb-3">Trade-in offer and negotiation</p>
-                        {latestOffer ? (
+                        {order.status === 'completed' ? (
+                          <p className="mb-4 rounded-xl bg-emerald-50 p-4 text-sm font-medium text-emerald-800">The deal is complete. The original admin offer, member-agreed amount, and final approved amount are shown above.</p>
+                        ) : latestOffer ? (
                           <div className="mb-4 rounded-xl bg-emerald-50 p-4">
                             <p className="font-semibold text-gray-900">
                               {latestOffer.offeredBy === 'admin' ? 'Phoneify offer' : 'Your counter offer'}: ₹{Number(latestOffer.amount).toLocaleString('en-IN')}
@@ -685,7 +697,22 @@ const MySellOrdersPage = () => {
                         )}
                         {isWaitingOnAdmin && <p className="text-sm font-medium text-amber-700">Your counter offer is with the admin. You’ll see their response here.</p>}
                         {order.status === 'awaiting-final-approval' && <p className="text-sm font-medium text-indigo-700">You and Phoneify agreed on the amount. The admin is completing final approval.</p>}
-                        {order.status === 'completed' && <p className="text-sm font-medium text-emerald-700">Trade-in completed. Final approved amount: {formatTradeInMoney(getTradeInPrices(order).approved)}</p>}
+                        {order.status === 'completed' && canGenerateTradeInBill(order) && (
+                          <div className="rounded-xl border border-emerald-200 p-4">
+                            <p className="text-sm text-gray-700">Download a printable final bill. In the print window, choose <strong>Save as PDF</strong>.</p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const opened = openTradeInBill(order, window);
+                                setBillWindowBlockedOrderId(opened ? null : order._id);
+                              }}
+                              className="mt-3 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800"
+                            >
+                              Download final bill (PDF)
+                            </button>
+                            {billWindowBlockedOrderId === order._id && <p role="alert" className="mt-2 text-sm text-red-700">The bill window was blocked. Allow pop-ups for this site, then try again.</p>}
+                          </div>
+                        )}
                       </div>
                     );
                   })()}

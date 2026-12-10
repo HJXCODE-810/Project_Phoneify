@@ -2,6 +2,7 @@ const Task = require('../models/Task');
 const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const { releasePurchaseReservation } = require('../services/inventoryService');
+const { reconcileTaskForOrder, reconcileTasksForOrder } = require('../services/executiveTaskLifecycle');
 const { hasPendingCancellationRequest, isTerminalOrderStatus } = require('../services/orderStatusPolicy');
 const { sendEmail } = require('../services/emailService');
 const {
@@ -23,6 +24,7 @@ async function getTasks(req, res, next) {
         ],
       })
       .sort({ createdAt: -1 });
+    await Promise.all(tasks.map((task) => reconcileTaskForOrder(task, task.orderId)));
     return res.json({ tasks });
   } catch (err) {
     return next(err);
@@ -48,6 +50,7 @@ async function updateTaskStatus(req, res, next) {
 
     const order = await Order.findById(task.orderId);
     if (order && isTerminalOrderStatus(order)) {
+      await reconcileTaskForOrder(task, order);
       return res.status(409).json({ message: 'This order is already closed; its task cannot be changed' });
     }
     if (order && hasPendingCancellationRequest(order)) {
@@ -70,6 +73,7 @@ async function updateTaskStatus(req, res, next) {
       } else {
         await order.save();
       }
+      await reconcileTasksForOrder(order);
     }
 
     return res.json({ task });
@@ -84,7 +88,7 @@ async function getVerificationOrders(req, res, next) {
     const orders = await Order.find({
       executiveId: req.user.id,
       isTradeIn: true,
-      status: { $in: ['assigned', 'picked-up', 'in-verification', 'awaiting-customer-approval', 'awaiting-final-approval'] },
+      status: { $in: ['pending', 'assigned', 'picked-up', 'in-verification', 'awaiting-customer-approval', 'awaiting-final-approval', 'completed', 'delivered', 'cancelled', 'cancelled-by-customer'] },
     })
       .populate('customerId', 'name email phoneNumber')
       .populate({
@@ -214,6 +218,7 @@ async function submitVerification(req, res, next) {
     order.status = 'in-verification';
 
     await order.save();
+    await reconcileTasksForOrder(order);
 
     // Send admin notification when IMEI is first submitted
     if (isFirstSubmission) {

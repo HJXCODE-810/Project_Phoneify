@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api, { getUser } from '../api/client';
 import { 
   getAllOrders, 
@@ -32,6 +33,7 @@ import {
   uploadDeviceImage,
 } from '../api/sellAdmin';
 import { expectedTradeInOffer } from '../utils/tradeInPresentation';
+import { getQueryUserId, queryKeys } from '../utils/queryKeys';
 import TradeInManagement from '../components/TradeInManagement';
 import Button from '../components/Button';
 import DelayedLoadingSpinner from '../components/DelayedLoadingSpinner';
@@ -184,29 +186,46 @@ function SellDeviceIdentityFields({ form, setForm }) {
 
 const AdminPage = () => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [user, setUser] = useState(null);
-  
-  const [orders, setOrders] = useState([]);
-  const [executives, setExecutives] = useState([]);
-  const [sellDevices, setSellDevices] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const resetScrollAfterLoad = useRef(true);
-  useEffect(() => {
-    if (!loading && resetScrollAfterLoad.current) {
-      resetScrollAfterLoad.current = false;
-      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-    }
-  }, [loading]);
+  const adminOverviewQueryKey = queryKeys.adminOverview(getQueryUserId(user));
+  const adminOverviewQuery = useQuery({
+    queryKey: adminOverviewQueryKey,
+    queryFn: async () => {
+      const [ordersData, executivesData, sellDevicesData, settingsData] = await Promise.all([
+        getAllOrders(),
+        getAllExecutives(),
+        getAllSellDevices(),
+        getAdminSettings(),
+      ]);
+      return {
+        orders: ordersData.orders || [],
+        executives: executivesData.executives || [],
+        sellDevices: sellDevicesData.devices || [],
+        emailSettings: settingsData.settings?.emailNotifications || {
+          dailySummary: false,
+          lastSummaryDate: null,
+        },
+      };
+    },
+    enabled: user?.role === 'admin',
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    retry: 1,
+  });
+  const orders = adminOverviewQuery.data?.orders || [];
+  const executives = adminOverviewQuery.data?.executives || [];
+  const sellDevices = adminOverviewQuery.data?.sellDevices || [];
+  const emailSettings = adminOverviewQuery.data?.emailSettings || { dailySummary: false, lastSummaryDate: null };
+  const loading = !user || adminOverviewQuery.isLoading;
+  const queryError = adminOverviewQuery.error?.response?.data?.message || adminOverviewQuery.error?.message;
   const [activeTab, setActiveTab] = useState('orders'); // 'orders', 'executives', or 'sell-devices'
   const [error, setError] = useState('');
+  const pageError = error || queryError;
   const [loadTimeout, setLoadTimeout] = useState(false);
   const [searchOrderId, setSearchOrderId] = useState('');
   
   // Email notification state
-  const [emailSettings, setEmailSettings] = useState({
-    dailySummary: false,
-    lastSummaryDate: null
-  });
   const [sendingTest, setSendingTest] = useState(false);
   
   // Add Executive Modal State
@@ -279,95 +298,41 @@ const AdminPage = () => {
   };
 
   useEffect(() => {
-    const initializePage = async () => {
-      console.log('🚀 AdminPage: useEffect triggered');
-      const currentUser = getUser();
-      console.log('👤 AdminPage: Current user:', currentUser);
-      if (!currentUser || currentUser.role !== 'admin') {
-        console.log('⚠️ AdminPage: Unauthorized access, redirecting to dashboard');
-        navigate('/dashboard');
-        return;
-      }
-      console.log('✅ AdminPage: User authorized, setting user state');
-      setUser(currentUser);
-      await loadData();
-    };
-    
-    // Set a timeout to show error if loading takes too long
-    const timeoutId = setTimeout(() => {
-      console.log('⏰ AdminPage: Load timeout triggered');
-      setLoadTimeout(true);
-    }, 15000); // 15 seconds
-    
-    initializePage().finally(() => clearTimeout(timeoutId));
-    
-    return () => clearTimeout(timeoutId);
+    const currentUser = getUser();
+    if (!currentUser || currentUser.role !== 'admin') {
+      navigate('/dashboard');
+      return;
+    }
+    setUser(currentUser);
   }, [navigate]);
+
+  useEffect(() => {
+    if (!loading) {
+      setLoadTimeout(false);
+      return undefined;
+    }
+    const timeoutId = setTimeout(() => setLoadTimeout(true), 15000);
+    return () => clearTimeout(timeoutId);
+  }, [loading]);
 
 
   const loadData = async () => {
-    console.log('🔄 AdminPage: Starting to load data...');
-    setLoading(true);
     setError('');
-    try {
-      console.log('📡 AdminPage: Fetching orders, executives, sell devices, and settings...');
-      const [ordersData, executivesData, sellDevicesData, settingsData] = await Promise.all([
-        getAllOrders(),
-        getAllExecutives(),
-        getAllSellDevices(),
-        getAdminSettings()
-      ]);
-      console.log('✅ AdminPage: Data loaded successfully', {
-        orders: ordersData.orders?.length || 0,
-        executives: executivesData.executives?.length || 0,
-        sellDevices: sellDevicesData.devices?.length || 0,
-        settings: settingsData.settings
-      });
-      setOrders(ordersData.orders || []);
-      setExecutives(executivesData.executives || []);
-      setSellDevices(sellDevicesData.devices || []);
-      setEmailSettings(settingsData.settings?.emailNotifications || {
-        dailySummary: false,
-        lastSummaryDate: null
-      });
-    } catch (err) {
-      console.error('❌ AdminPage: Failed to load admin data:', err);
-      console.error('Error details:', {
-        message: err.message,
-        response: err.response?.data,
-        status: err.response?.status
-      });
-      setError(err.response?.data?.message || err.message || 'Failed to load data');
-    } finally {
-      console.log('🏁 AdminPage: Loading complete');
-      setLoading(false);
-    }
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: adminOverviewQueryKey }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.sellCatalogFlow }),
+    ]);
   };
 
   const handleRefresh = () => {
-    resetScrollAfterLoad.current = true;
     return loadData();
   };
 
-  const refreshSellDevices = async () => {
-    try {
-      const response = await getAllSellDevices();
-      setSellDevices(response.devices || []);
-      setError('');
-    } catch (err) {
-      setError(err.response?.data?.message || err.message || 'Could not refresh sell device stock');
-    }
-  };
+  const refreshSellDevices = () => queryClient.invalidateQueries({ queryKey: adminOverviewQueryKey });
 
   useEffect(() => {
     if (activeTab !== 'sell-devices') return undefined;
-    refreshSellDevices();
-    const intervalId = window.setInterval(refreshSellDevices, 20000);
-    window.addEventListener('focus', refreshSellDevices);
-    return () => {
-      window.clearInterval(intervalId);
-      window.removeEventListener('focus', refreshSellDevices);
-    };
+    void refreshSellDevices();
   }, [activeTab]);
 
   // Calculate statistics
@@ -481,7 +446,7 @@ const AdminPage = () => {
     try {
       const newValue = !emailSettings.dailySummary;
       const response = await toggleDailySummary(newValue);
-      setEmailSettings(response.settings.emailNotifications);
+      await loadData();
       alert(response.message);
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to update email settings');
@@ -666,10 +631,10 @@ const AdminPage = () => {
           <div className="mt-6 max-w-md p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
             <p className="text-yellow-800 text-sm mb-2">⚠️ This is taking longer than expected.</p>
             <button
-              onClick={() => window.location.reload()}
+              onClick={() => adminOverviewQuery.refetch()}
               className="text-sm text-yellow-700 hover:text-yellow-900 font-semibold underline"
             >
-              Click here to refresh the page
+              Retry loading dashboard
             </button>
           </div>
         )}
@@ -708,10 +673,10 @@ const AdminPage = () => {
         </div>
       </div>
 
-      {error && (
+      {pageError && (
         <div className="container mx-auto px-6 mt-4">
           <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-600">
-            {error}
+            {pageError}
           </div>
         </div>
       )}
@@ -1485,31 +1450,37 @@ const AdminPage = () => {
       </div>
 
       {activeTab === 'sell-devices' && (
-        <TradeInManagement
-          devices={sellDevices}
-          orders={orders}
-          onRefresh={handleRefresh}
-          onAdd={() => setShowAddDevice(true)}
-          onEdit={(device) => {
-            setEditDevice(device);
-            setDeviceForm(createSellDeviceForm(device));
-            setVariants(device.variants || []);
-            setImagePreview(device.coverImage || '');
-            setShowEditDevice(true);
-          }}
-          onRemove={async (device) => {
-            if (!window.confirm(`Remove ${device.displayName || device.model} from trade-in eligibility?`)) return;
-            try {
-              await deleteSellDevice(device._id);
-              await loadData();
-            } catch (err) {
-              setError(err.response?.data?.message || 'Could not remove trade-in model');
-            }
-          }}
-        />
+        <div className="container mx-auto px-6 py-6">
+          <TradeInManagement
+            devices={sellDevices}
+            orders={orders}
+            onRefresh={handleRefresh}
+            onAdd={() => setShowAddDevice(true)}
+            onEdit={(device) => {
+              setEditDevice(device);
+              setDeviceForm(createSellDeviceForm(device));
+              setVariants(device.variants || []);
+              setImagePreview(device.coverImage || '');
+              setShowEditDevice(true);
+            }}
+            onRemove={async (device) => {
+              if (!window.confirm(`Remove ${device.displayName || device.model} from trade-in eligibility?`)) return;
+              try {
+                await deleteSellDevice(device._id);
+                await loadData();
+              } catch (err) {
+                setError(err.response?.data?.message || 'Could not remove trade-in model');
+              }
+            }}
+          />
+        </div>
       )}
 
-      {activeTab === 'buy-inventory' && <AdminPhoneInventory />}
+      {activeTab === 'buy-inventory' && (
+        <div className="container mx-auto px-6 py-6">
+          <AdminPhoneInventory />
+        </div>
+      )}
 
       {/* Add Executive Modal */}
       {showAddExecutive && (

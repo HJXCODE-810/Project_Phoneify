@@ -1,11 +1,15 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Button from '../components/Button';
 import DelayedLoadingSpinner from '../components/DelayedLoadingSpinner';
 import NotesCard from '../components/NotesCard';
-import { getExecutiveTasks, updateTaskStatus, getVerificationOrders, submitVerification } from '../api/executive';
-import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
+import { getExecutiveTasks, updateTaskStatus, submitVerification } from '../api/executive';
+import { getUser } from '../api/client';
+import PhoneCatalogImage from '../components/PhoneCatalogImage';
+import ExecutiveDeclaredAnswers from '../components/ExecutiveDeclaredAnswers';
 import TradeInPriceSummary from '../components/TradeInPriceSummary';
+import { groupExecutiveOrdersByStatus, getExecutiveTaskDisplayStatus } from '../utils/executiveOrderBoard';
+import { getQueryUserId, queryKeys } from '../utils/queryKeys';
 import { validateSellAnswers, toggleSellAnswer, computeConditionAdjustedLocalQuote } from '../utils/sellPricing';
 
 const buildPickupSlotCopy = (slot) => {
@@ -25,14 +29,41 @@ const buildPickupSlotCopy = (slot) => {
 };
 
 const ExecutiveVerificationPage = () => {
-  const navigate = useNavigate();
-  const [orders, setOrders] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [tasks, setTasks] = useState([]);
-  const [tasksLoading, setTasksLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const worklistQueryKey = queryKeys.executiveWorklist(getQueryUserId(getUser()));
+  const worklistQuery = useQuery({
+    queryKey: worklistQueryKey,
+    queryFn: async () => {
+      const taskData = await getExecutiveTasks();
+      const tasks = taskData.tasks || [];
+      const ordersById = new Map();
+      tasks.forEach((task) => {
+        const order = task.orderId;
+        if (task.taskType === 'pickup' && order?.isTradeIn && order._id) {
+          ordersById.set(String(order._id), order);
+        }
+      });
+      return {
+        tasks,
+        orders: Array.from(ordersById.values()),
+      };
+    },
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    retry: 1,
+  });
+  const tasks = worklistQuery.data?.tasks || [];
+  const orders = worklistQuery.data?.orders || [];
+  const loading = worklistQuery.isLoading;
+  const tasksLoading = worklistQuery.isLoading;
+  const worklistError = worklistQuery.error?.response?.data?.message || 'Failed to refresh the executive worklist';
+  const refreshWorklist = () => worklistQuery.refetch();
   const [updatingTaskId, setUpdatingTaskId] = useState(null);
   const [taskError, setTaskError] = useState('');
   const [selectedOrder, setSelectedOrder] = useState(null);
+  const [orderView, setOrderView] = useState('list');
   const [verificationForm, setVerificationForm] = useState({
     imeiNumber: '',
     actualAnswers: {},
@@ -41,46 +72,16 @@ const ExecutiveVerificationPage = () => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    loadOrders();
-    loadTasks();
-  }, []);
-
-  const loadTasks = async () => {
-    try {
-      setTaskError('');
-      const data = await getExecutiveTasks();
-      setTasks(data.tasks || []);
-    } catch (err) {
-      setTaskError(err.response?.data?.message || 'Failed to load pickup and delivery tasks');
-    } finally {
-      setTasksLoading(false);
-    }
-  };
-
   const handleTaskStatus = async (task, status) => {
     setUpdatingTaskId(task._id);
     setTaskError('');
     try {
       await updateTaskStatus({ taskId: task._id, status });
-      await Promise.all([loadTasks(), loadOrders()]);
+      await queryClient.invalidateQueries({ queryKey: worklistQueryKey });
     } catch (err) {
       setTaskError(err.response?.data?.message || 'Failed to update task');
     } finally {
       setUpdatingTaskId(null);
-    }
-  };
-
-  const loadOrders = async () => {
-    try {
-      setLoading(true);
-      setError('');
-      const data = await getVerificationOrders();
-      setOrders(data.orders || []);
-    } catch (err) {
-      setError(err.response?.data?.message || 'Failed to load orders');
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -137,7 +138,7 @@ const ExecutiveVerificationPage = () => {
         actualAnswers: {},
         additionalNotes: '',
       });
-      loadOrders();
+      await queryClient.invalidateQueries({ queryKey: worklistQueryKey });
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to submit verification');
     } finally {
@@ -147,13 +148,16 @@ const ExecutiveVerificationPage = () => {
 
   const getStatusBadge = (status) => {
     const badges = {
+      'pending': 'bg-gray-100 text-gray-700',
       'assigned': 'bg-blue-100 text-blue-700',
       'picked-up': 'bg-purple-100 text-purple-700',
       'in-verification': 'bg-yellow-100 text-yellow-700',
       'awaiting-customer-approval': 'bg-orange-100 text-orange-700',
       'awaiting-final-approval': 'bg-indigo-100 text-indigo-700',
       'completed': 'bg-green-100 text-green-700',
+      'delivered': 'bg-green-100 text-green-700',
       'cancelled': 'bg-red-100 text-red-700',
+      'cancelled-by-customer': 'bg-red-100 text-red-700',
     };
     return badges[status] || 'bg-gray-100 text-gray-700';
   };
@@ -170,6 +174,7 @@ const ExecutiveVerificationPage = () => {
   const selectedPickupSlotInfo = selectedOrder?.tradeInDetails
     ? buildPickupSlotCopy(selectedOrder.tradeInDetails.pickupSlot)
     : null;
+  const groupedOrders = groupExecutiveOrdersByStatus(orders);
 
   // Helper: render customer pickup instructions when present and executive assigned
   const CustomerPickupInstructions = ({ order }) => {
@@ -203,13 +208,10 @@ const ExecutiveVerificationPage = () => {
           <div className="flex items-center justify-between mb-5">
             <div>
               <h2 className="text-xl font-bold text-gray-900">Pickup and Delivery Tasks</h2>
-              <p className="text-sm text-gray-600 mt-1">Only tasks assigned to your account appear here.</p>
+              <p className="text-sm text-gray-600 mt-1">Task completion is tracked separately from trade-in order status.</p>
             </div>
-            <button onClick={loadTasks} disabled={tasksLoading} className="text-sm font-semibold text-emerald-700 hover:text-emerald-800 disabled:opacity-50">
-              Refresh
-            </button>
           </div>
-          {taskError && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{taskError}</div>}
+          {(taskError || (worklistQuery.isError && worklistError)) && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{taskError || worklistError}</div>}
           {tasksLoading ? (
             <p className="text-sm text-gray-600">Loading tasks…</p>
           ) : tasks.length === 0 ? (
@@ -223,7 +225,8 @@ const ExecutiveVerificationPage = () => {
                 const device = tradeIn
                   ? order?.tradeInDetails?.model || order?.tradeInDetails?.deviceId?.displayName
                   : order?.phoneId?.model;
-                const closed = ['completed', 'cancelled'].includes(task.status);
+                const taskStatus = getExecutiveTaskDisplayStatus(task, order);
+                const closed = ['completed', 'cancelled'].includes(taskStatus);
                 return (
                   <article key={task._id} className="rounded-xl border border-gray-200 p-4">
                     <div className="flex items-start justify-between gap-3">
@@ -231,7 +234,10 @@ const ExecutiveVerificationPage = () => {
                         <p className="font-semibold text-gray-900">{task.taskType === 'pickup' ? 'Pickup' : 'Delivery'} · {device || 'Device'}</p>
                         <p className="mt-1 text-sm text-gray-600">Order #{order?._id?.slice(-8).toUpperCase() || 'Unavailable'}</p>
                       </div>
-                      <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold capitalize text-gray-700">{task.status.replaceAll('-', ' ')}</span>
+                      <div className="flex flex-col items-end gap-1">
+                        <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold capitalize text-gray-700">Task · {taskStatus.replaceAll('-', ' ')}</span>
+                        {order?.status && <span className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${getStatusBadge(order.status)}`}>Order · {order.status.replaceAll('-', ' ')}</span>}
+                      </div>
                     </div>
                     {order && <p className="mt-3 text-sm text-gray-700">Customer: {order.customerId?.name || order.tradeInDetails?.customerName || 'Customer'}{order.customerId?.phoneNumber ? ` · ${order.customerId.phoneNumber}` : ''}</p>}
                     {address && <p className="mt-2 text-sm text-gray-700">Address: {address}</p>}
@@ -250,9 +256,9 @@ const ExecutiveVerificationPage = () => {
           )}
         </section>
 
-        {error && (
+        {(error || (worklistQuery.isError && worklistError)) && (
           <div className="mb-6 bg-red-50 border border-red-200 rounded-xl p-4 text-red-700">
-            {error}
+            {error || worklistError}
           </div>
         )}
 
@@ -312,13 +318,13 @@ const ExecutiveVerificationPage = () => {
                   <p className="font-medium text-gray-900 text-xs">{selectedOrder.tradeInDetails?.contactEmail || selectedOrder.customerId?.email || 'N/A'}</p>
                 </div>
                 <div className="col-span-2 flex items-center gap-3">
-                  {selectedOrder.tradeInDetails?.deviceId?.coverImage && (
-                    <img
-                      src={getOptimizedCloudinaryUrl(selectedOrder.tradeInDetails.deviceId.coverImage, 240)}
-                      alt={selectedOrder.tradeInDetails.deviceId.displayName || selectedOrder.tradeInDetails.model || 'Trade-in iPhone'}
-                      className="h-16 w-16 shrink-0 rounded-lg bg-white object-cover"
-                    />
-                  )}
+                  <PhoneCatalogImage
+                    model={selectedOrder.tradeInDetails?.deviceId?.model || selectedOrder.tradeInDetails?.model}
+                    coverImage={selectedOrder.tradeInDetails?.deviceId?.coverImage}
+                    label={selectedOrder.tradeInDetails?.deviceId?.displayName || selectedOrder.tradeInDetails?.model || 'Trade-in phone'}
+                    width={240}
+                    className="h-16 w-16 shrink-0 rounded-lg bg-white object-contain text-gray-300"
+                  />
                   <div>
                     <span className="text-gray-600">Device:</span>
                     <p className="font-medium text-gray-900">
@@ -395,14 +401,7 @@ const ExecutiveVerificationPage = () => {
                 <h3 className="font-bold text-gray-900">Member submission</h3>
                 <p className="mt-1 text-sm text-gray-600">Compare the member’s information with the device at pickup.</p>
                 <p className="mt-4 text-sm"><span className="font-semibold">Declared IMEI:</span> <span className="font-mono">{selectedOrder.tradeInDetails?.declaredImeiNumber || 'Not provided on this legacy order'}</span></p>
-                <div className="mt-4 space-y-2">
-                  {inspectionQuestions.map((question) => {
-                    const selected = Array.isArray(declaredAnswers[question.key]) ? declaredAnswers[question.key] : [declaredAnswers[question.key]].filter(Boolean);
-                    const labels = question.options.filter((option) => selected.includes(option.key)).map((option) => option.label);
-                    return <p key={question.key} className="rounded-lg bg-white p-3 text-sm"><span className="font-semibold">{question.title}:</span> {labels.join(', ') || 'No saved answer'}</p>;
-                  })}
-                  {!inspectionQuestions.length && <p className="rounded-lg bg-white p-3 text-sm text-amber-700">No saved questionnaire snapshot for this legacy order.</p>}
-                </div>
+                <ExecutiveDeclaredAnswers questions={inspectionQuestions} answers={declaredAnswers} />
               </section>
 
               <div>
@@ -510,9 +509,20 @@ const ExecutiveVerificationPage = () => {
 
         {/* Orders List */}
         <div className="bg-white rounded-2xl shadow-lg border border-gray-200 overflow-hidden">
-          <div className="p-6 border-b border-gray-200">
-            <h2 className="text-xl font-bold text-gray-900">Assigned Orders</h2>
-            <p className="text-sm text-gray-600 mt-1">{orders.length} order(s) to verify</p>
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-gray-200 p-6">
+            <div>
+              <h2 className="text-xl font-bold text-gray-900">My Trade-in Orders</h2>
+              <p className="text-sm text-gray-600 mt-1">{orders.length} order(s) · progress follows the order status</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" onClick={refreshWorklist} disabled={worklistQuery.isFetching} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-wait disabled:opacity-60">
+                {worklistQuery.isFetching ? 'Refreshing…' : 'Refresh'}
+              </button>
+              <div role="group" aria-label="Trade-in order view" className="flex rounded-xl border border-gray-200 bg-gray-50 p-1">
+                <button type="button" aria-pressed={orderView === 'list'} onClick={() => setOrderView('list')} className={`rounded-lg px-4 py-2 text-sm font-semibold ${orderView === 'list' ? 'bg-white text-emerald-800 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>List</button>
+                <button type="button" aria-pressed={orderView === 'kanban'} onClick={() => setOrderView('kanban')} className={`rounded-lg px-4 py-2 text-sm font-semibold ${orderView === 'kanban' ? 'bg-white text-emerald-800 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>Kanban board</button>
+              </div>
+            </div>
           </div>
 
           {loading ? (
@@ -522,7 +532,56 @@ const ExecutiveVerificationPage = () => {
             </div>
           ) : orders.length === 0 ? (
             <div className="p-12 text-center">
-              <p className="text-gray-500">No orders to verify at the moment</p>
+              <p className="text-gray-500">No trade-in orders are assigned to your account.</p>
+            </div>
+          ) : orderView === 'kanban' ? (
+            <div className="overflow-x-auto p-5">
+              <div className="grid min-w-[1840px] grid-cols-8 gap-3">
+                {groupedOrders.map((column) => (
+                  <section key={column.key} aria-label={`${column.title} orders`} className="min-h-72 rounded-xl bg-gray-50 p-3">
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-gray-800">{column.title}</h3>
+                      <span className="rounded-full bg-white px-2 py-1 text-xs font-semibold text-gray-600">{column.orders.length}</span>
+                    </div>
+                    <div className="space-y-3">
+                      {column.orders.map((order) => {
+                        const tradeIn = order.tradeInDetails || {};
+                        const catalogDevice = tradeIn.deviceId || {};
+                        const model = tradeIn.model || catalogDevice.displayName || catalogDevice.model || 'Trade-in device';
+                        const pickupSlot = tradeIn.pickupSlot;
+                        const pickupDate = pickupSlot?.date
+                          ? new Date(pickupSlot.date).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+                          : tradeIn.preferredSlot || 'Pickup time not recorded';
+                        const isClosed = ['completed', 'delivered', 'cancelled', 'cancelled-by-customer'].includes(order.status);
+                        return (
+                          <article key={order._id} aria-label={`${model}, ${order.status.replaceAll('-', ' ')}${isClosed ? ', read-only' : ''}`} className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+                            <div className="flex items-start gap-3">
+                              <PhoneCatalogImage
+                                model={catalogDevice.model || model}
+                                coverImage={catalogDevice.coverImage}
+                                label={model}
+                                className="h-16 w-14 shrink-0 rounded-lg bg-gray-50 object-contain p-1"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="text-sm font-semibold text-gray-900">{model}</p>
+                                <p className="mt-1 text-xs text-gray-600">#{order._id.toString().slice(-8).toUpperCase()} · {tradeIn.storage || 'Storage not recorded'}</p>
+                                <span className={`mt-2 inline-flex rounded-full px-2 py-1 text-[10px] font-bold capitalize ${getStatusBadge(order.status)}`}>{order.status.replaceAll('-', ' ')}</span>
+                              </div>
+                            </div>
+                            <p className="mt-3 text-xs font-medium text-gray-800">{tradeIn.customerName || order.customerId?.name || 'Customer'}{order.customerId?.phoneNumber ? ` · ${order.customerId.phoneNumber}` : ''}</p>
+                            <p className="mt-2 text-xs text-gray-600"><span className="font-semibold text-gray-700">Pickup:</span> {pickupDate}</p>
+                            {tradeIn.pickupAddress && <p className="mt-1 break-words text-xs text-gray-600"><span className="font-semibold text-gray-700">Address:</span> {tradeIn.pickupAddress}</p>}
+                            <div className="mt-3"><TradeInPriceSummary order={order} compact /></div>
+                            {['assigned', 'picked-up', 'in-verification'].includes(order.status) && <button type="button" onClick={() => handleVerify(order)} disabled={selectedOrder?._id === order._id} className="mt-3 w-full rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">Open inspection</button>}
+                            {isClosed && <p className="mt-3 text-center text-xs font-medium text-gray-500">Read-only · order is closed</p>}
+                          </article>
+                        );
+                      })}
+                      {column.orders.length === 0 && <p className="rounded-lg border border-dashed border-gray-300 bg-white p-3 text-center text-xs text-gray-500">No orders</p>}
+                    </div>
+                  </section>
+                ))}
+              </div>
             </div>
           ) : (
             <div className="divide-y divide-gray-200">
@@ -720,9 +779,13 @@ const ExecutiveVerificationPage = () => {
                   )}
 
                   <div className="flex gap-3">
-                    {order.status === 'completed' ? (
+                    {['cancelled', 'cancelled-by-customer'].includes(order.status) ? (
+                      <div className="flex-1 rounded-xl bg-red-50 py-2 text-center font-semibold text-red-700">
+                        Order cancelled
+                      </div>
+                    ) : ['completed', 'delivered'].includes(order.status) ? (
                       <div className="flex-1 text-center py-2 bg-green-100 text-green-700 rounded-xl font-semibold">
-                        ✓ Deal Completed
+                        ✓ Order completed
                       </div>
                     ) : approvalStatus === 'approved' ? (
                       <div className="flex-1 text-center py-2 bg-emerald-100 text-emerald-700 rounded-xl font-semibold">

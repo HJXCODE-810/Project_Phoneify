@@ -3,6 +3,7 @@ const User = require('../models/User');
 const SellDevice = require('../models/SellDevice');
 const { calculateSellQuote, fetchQuestions } = require('../services/sellPricingService');
 const { ensureSellSeedData } = require('../services/sellSeedService');
+const { buildCustomerSellCatalog } = require('../services/customerSellCatalog');
 const { sendEmail } = require('../services/emailService');
 const { getTradeInCustomerConfirmationHtml, getTradeInInvoiceHtml, getIdUploadReminderHtml } = require('../services/emailTemplates');
 const { getAvailablePickupDates, formatDateInfo, validateDateSelection } = require('../utils/slotUtils');
@@ -13,7 +14,7 @@ async function getSellCatalog(req, res, next) {
     const devices = await SellDevice.find({ isActive: true })
       .sort({ sortOrder: 1, model: 1 })
       .lean();
-    return res.json({ devices });
+    return res.json({ devices: buildCustomerSellCatalog(devices) });
   } catch (error) {
     return next(error);
   }
