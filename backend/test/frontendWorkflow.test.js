@@ -282,9 +282,9 @@ test('executive phone images try Cloudinary first, then the matching local image
   assert.ok(cloudinaryHtml.includes(optimizedCloudinaryUrl));
 
   const fallbackHtml = renderToString(React.createElement(PhoneCatalogImage, { model: 'Unmapped model', label: 'Unmapped phone' }));
-  assert.match(fallbackHtml, /<svg/);
+  assert.match(fallbackHtml, /^<svg\b/);
   assert.match(fallbackHtml, /aria-label="Unmapped phone image unavailable"/);
-  assert.equal(fallbackHtml.includes('via.placeholder.com'), false);
+  assert.doesNotMatch(fallbackHtml, /<img(?:\s|>)/);
 });
 
 test('executive member answers render with dark text on white cards', () => {
