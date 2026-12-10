@@ -1,68 +1,58 @@
-// iPhone Model Images Configuration
-// Images should be placed in /public/iphones/ folder
+const normalizeModelName = (modelName) => (
+  typeof modelName === 'string'
+    ? modelName.toLowerCase().replace(/\bapple\b/g, '').replace(/[^a-z0-9]/g, '')
+    : ''
+);
 
-export const getPhoneImageUrl = (model) => {
-  // Convert model name to image filename
-  const slug = model
-    .toLowerCase()
-    .replace(/\s+/g, '-')
-    .replace(/[^a-z0-9-]/g, '');
-  
-  return `/iphones/${slug}.png`;
-};
+export const getDefaultPhoneImage = () => '/iphones/default-iphone.svg';
 
-// Default placeholder image if model image not found
-export const getDefaultPhoneImage = () => {
-  // Use Apple logo as fallback
-  return '/iphones/default-iphone.svg';
-};
-
-// Predefined iPhone images mapping (for better control)
+// Keep these paths aligned with the checked-in files in frontend/public/iphones.
 export const iphoneImages = {
-  'iPhone 15 Pro Max': '/iphones/iphone-15-pro-max.png',
-  'iPhone 15 Pro': '/iphones/iphone-15-pro.png',
-  'iPhone 15 Plus': '/iphones/iphone-15-plus.png',
-  'iPhone 15': '/iphones/iphone-15.png',
-  'iPhone 14 Pro Max': '/iphones/iphone-14-pro-max.png',
-  'iPhone 14 Pro': '/iphones/iphone-14-pro.png',
-  'iPhone 14 Plus': '/iphones/iphone-14-plus.png',
-  'iPhone 14': '/iphones/iphone-14.png',
-  'iPhone 13 Pro Max': '/iphones/iphone-13-pro-max.png',
-  'iPhone 13 Pro': '/iphones/iphone-13-pro.png',
-  'iPhone 13 mini': '/iphones/iphone-13-mini.png',
-  'iPhone 13': '/iphones/iphone-13.png',
-  'iPhone 12 Pro Max': '/iphones/iphone-12-pro-max.png',
-  'iPhone 12 Pro': '/iphones/iphone-12-pro.png',
-  'iPhone 12 mini': '/iphones/iphone-12-mini.png',
-  'iPhone 12': '/iphones/iphone-12.png',
-  'iPhone 11 Pro Max': '/iphones/iphone-11-pro-max.png',
-  'iPhone 11 Pro': '/iphones/iphone-11-pro.png',
-  'iPhone 11': '/iphones/iphone-11.png',
-  'iPhone XS Max': '/iphones/iphone-xs-max.png',
-  'iPhone XS': '/iphones/iphone-xs.png',
-  'iPhone XR': '/iphones/iphone-xr.png',
-  'iPhone X': '/iphones/iphone-x.png',
+  'iPhone 6': '/iphones/iphone-6.avif',
+  'iPhone 6s': '/iphones/iphone-6-s.avif',
+  'iPhone 7': '/iphones/iphone-7.avif',
+  'iPhone 7 Plus': '/iphones/iphone-7-plus.avif',
+  'iPhone 8': '/iphones/iphone-8.avif',
+  'iPhone 8 Plus': '/iphones/iphone-8-plus.png',
+  'iPhone X': '/iphones/iphone-x.avif',
+  'iPhone XR': '/iphones/iphone-xr.avif',
+  'iPhone XS': '/iphones/iphone-xs.avif',
+  'iPhone XS Max': '/iphones/iphone-xs-max.avif',
+  'iPhone 11': '/iphones/iphone-11.avif',
+  'iPhone 11 Pro': '/iphones/iphone-11-pro.avif',
+  'iPhone 11 Pro Max': '/iphones/iphone-11-pro-max.avif',
+  'iPhone 12': '/iphones/iphone-12.avif',
+  'iPhone 12 mini': '/iphones/iphone-12-mini.avif',
+  'iPhone 12 Pro': '/iphones/iphone-12-pro.avif',
+  'iPhone 12 Pro Max': '/iphones/iphone-12-pro-max.avif',
+  'iPhone 13': '/iphones/iphone-13.avif',
+  'iPhone 13 mini': '/iphones/iphone-13-mini.avif',
+  'iPhone 13 Pro': '/iphones/iphone-13-pro.avif',
+  'iPhone 13 Pro Max': '/iphones/iphone-13-pro-max.avif',
+  'iPhone 14': '/iphones/iphone-14.avif',
+  'iPhone 14 Plus': '/iphones/iphone-14-plus.avif',
+  'iPhone 14 Pro': '/iphones/iphone-14-pro.avif',
+  'iPhone 14 Pro Max': '/iphones/iphone-14-pro-max.avif',
+  'iPhone 15': '/iphones/iphone-15.avif',
+  'iPhone 15 Plus': '/iphones/iphone-15-plus.avif',
+  'iPhone 15 Pro': '/iphones/iphone-15-pro.avif',
+  'iPhone 15 Pro Max': '/iphones/iphone-15-pro-max.avif',
+  'iPhone 16': '/iphones/iphone-16.avif',
+  'iPhone 16 Pro': '/iphones/iphone-16-pro.avif',
+  'iPhone 16 Pro Max': '/iphones/iphone-16-pro-max.avif',
+  'iPhone 17': '/iphones/iphone-17.avif',
+  'iPhone 17 Pro': '/iphones/iphone-17-pro.avif',
+  'iPhone 17 Pro Max': '/iphones/iphone-17-pro-max.avif',
 };
 
-// Get image with fallback
 export const getIphoneImage = (modelName) => {
-  // Try exact match first
-  if (iphoneImages[modelName]) {
-    return iphoneImages[modelName];
-  }
-  
-  // Try partial match
-  const lowerModel = modelName.toLowerCase();
-  for (const [key, value] of Object.entries(iphoneImages)) {
-    if (key.toLowerCase().includes(lowerModel) || lowerModel.includes(key.toLowerCase())) {
-      return value;
-    }
-  }
-  
-  // Use placeholder API as temporary fallback (works without local images)
-  // Replace this with actual images later
-  const placeholderText = encodeURIComponent(modelName);
-  return `https://via.placeholder.com/400x500/1f2937/10b981?text=${placeholderText}`;
+  const normalizedModel = normalizeModelName(modelName);
+  if (!normalizedModel) return null;
+
+  const match = Object.entries(iphoneImages).find(([model]) => normalizeModelName(model) === normalizedModel);
+  return match?.[1] || null;
 };
+
+export const getPhoneImageUrl = (model) => getIphoneImage(model) || getDefaultPhoneImage();
 
 export default iphoneImages;

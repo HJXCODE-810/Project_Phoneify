@@ -19,6 +19,7 @@ process.env.ADMIN_NOTIFICATION_EMAIL = '';
 const Phone = require('../src/models/Phone');
 const User = require('../src/models/User');
 const Order = require('../src/models/Order');
+const Task = require('../src/models/Task');
 const BuyStockAlert = require('../src/models/BuyStockAlert');
 const phoneRoutes = require('../src/routes/phoneRoutes');
 const orderRoutes = require('../src/routes/orderRoutes');
@@ -34,12 +35,19 @@ const originalMethods = new Map([
   [Phone, { find: Phone.find, findById: Phone.findById, create: Phone.create, findOneAndUpdate: Phone.findOneAndUpdate, updateOne: Phone.updateOne, updateMany: Phone.updateMany }],
   [User, { findById: User.findById, find: User.find }],
   [Order, { create: Order.create, find: Order.find, findById: Order.findById, findOne: Order.findOne, exists: Order.exists, bulkWrite: Order.bulkWrite }],
+  [Task, { find: Task.find, updateMany: Task.updateMany }],
   [BuyStockAlert, { findOne: BuyStockAlert.findOne, findOneAndUpdate: BuyStockAlert.findOneAndUpdate, create: BuyStockAlert.create, updateOne: BuyStockAlert.updateOne }],
 ]);
+let taskReconciliationCalls = [];
 
 beforeEach(() => {
+  taskReconciliationCalls = [];
   stub(Phone, 'find', () => ({ select() { return this; }, lean: async () => [] }));
   stub(BuyStockAlert, 'updateOne', async () => ({ acknowledged: true }));
+  stub(Task, 'updateMany', async (...args) => {
+    taskReconciliationCalls.push(args);
+    return { modifiedCount: 1 };
+  });
 });
 
 afterEach(() => {
@@ -83,6 +91,14 @@ function invokeController(handler, req) {
 
     handler(req, res, (error) => error ? reject(error) : resolve(res));
   });
+}
+
+function assertTaskReconciliation(orderId, status, taskType) {
+  const [filter, update] = taskReconciliationCalls.at(-1) || [];
+  assert.equal(String(filter?.orderId), String(orderId));
+  assert.deepEqual(filter?.status, { $in: ['pending', 'in-progress'] });
+  assert.equal(filter?.taskType, taskType);
+  assert.deepEqual(update, { $set: { status } });
 }
 
 function customerToken() {
@@ -590,6 +606,42 @@ test('validated trade-in IDs are queried as ObjectIds and preserve executive ass
   assert.equal(executiveResponse.statusCode, 404);
 });
 
+test('executive trade-in order feed includes terminal orders for status-based Kanban columns', async () => {
+  const orders = [{ _id: 'done', status: 'completed' }, { _id: 'closed', status: 'cancelled-by-customer' }];
+  const expectedStatuses = ['pending', 'assigned', 'picked-up', 'in-verification', 'awaiting-customer-approval', 'awaiting-final-approval', 'completed', 'delivered', 'cancelled', 'cancelled-by-customer'];
+  stub(Order, 'find', (filter) => {
+    assert.equal(filter.executiveId, 'test-executive');
+    assert.equal(filter.isTradeIn, true);
+    assert.deepEqual(filter.status.$in, expectedStatuses);
+    return {
+      populate() { return this; },
+      sort: async (sort) => { assert.deepEqual(sort, { createdAt: -1 }); return orders; },
+    };
+  });
+
+  const response = await invokeController(executiveController.getVerificationOrders, { user: { id: 'test-executive' } });
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.body.orders.map((order) => order.status), ['completed', 'cancelled-by-customer']);
+});
+
+test('executive task list repairs a stale open task using its populated order status', async () => {
+  let saves = 0;
+  const task = {
+    status: 'in-progress', taskType: 'pickup',
+    orderId: { _id: 'order-closed', isTradeIn: true, status: 'completed' },
+    async save() { saves += 1; },
+  };
+  stub(Task, 'find', (filter) => {
+    assert.deepEqual(filter, { executiveId: 'test-executive' });
+    return { populate() { return this; }, sort: async () => [task] };
+  });
+
+  const response = await invokeController(executiveController.getTasks, { user: { id: 'test-executive' } });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.tasks[0].status, 'completed');
+  assert.equal(saves, 1);
+});
+
 test('executive inspection uses the saved deduction rules and ignores client price input', async () => {
   const order = {
     _id: '000000000000000000000011',
@@ -645,6 +697,7 @@ test('executive inspection uses the saved deduction rules and ignores client pri
   assert.equal(order.tradeInDetails.verification.imeiMatchesDeclared, true);
   assert.equal(order.tradeInDetails.priceApproval.afterVisitPrice, 90000);
   assert.equal(order.status, 'in-verification');
+  assertTaskReconciliation(order._id, 'completed', 'pickup');
 });
 
 test('admin offer does not complete a trade-in; explicit final approval requires agreement', async () => {
@@ -698,6 +751,69 @@ test('admin offer does not complete a trade-in; explicit final approval requires
   assert.equal(finalApproval.statusCode, 200);
   assert.equal(order.status, 'completed');
   assert.equal(order.tradeInDetails.priceApproval.finalApprovedPrice, 88000);
+  assertTaskReconciliation(order._id, 'completed', undefined);
+});
+
+test('admin and member cancellation paths close every still-open executive task', async () => {
+  const adminRejectedOrder = {
+    _id: '000000000000000000000013',
+    isTradeIn: true,
+    status: 'awaiting-customer-approval',
+    customerId: { name: 'Test Customer', email: '' },
+    tradeInDetails: {
+      model: 'iPhone 13', storage: '128 GB', customerName: 'Test Customer',
+      verification: {}, priceApproval: {},
+      negotiation: { isActive: true, status: 'admin-reviewing', history: [{ offeredBy: 'customer', amount: 85000, response: 'pending' }] },
+    },
+    async save() {},
+  };
+  stub(Order, 'findById', () => ({
+    populate() { return this; },
+    then(resolve, reject) { return Promise.resolve(adminRejectedOrder).then(resolve, reject); },
+  }));
+  const rejected = await invokeController(adminController.respondToNegotiation, {
+    user: { id: 'test-admin' },
+    body: { orderId: adminRejectedOrder._id, action: 'reject', expectedOffer: { offerCount: 1, amount: 85000, offeredBy: 'customer' } },
+  });
+  assert.equal(rejected.statusCode, 200);
+  assert.equal(adminRejectedOrder.status, 'cancelled');
+  assertTaskReconciliation(adminRejectedOrder._id, 'cancelled', undefined);
+
+  taskReconciliationCalls = [];
+  const approvedCancellationOrder = {
+    _id: '000000000000000000000014',
+    isTradeIn: true,
+    status: 'awaiting-customer-approval',
+    customerId: { name: 'Test Customer', email: '' },
+    tradeInDetails: { model: 'iPhone 13', storage: '128 GB', cancellationRequest: { status: 'requested', reason: 'No longer selling' } },
+    async save() {},
+  };
+  stub(Order, 'findById', () => ({
+    populate() { return this; },
+    then(resolve, reject) { return Promise.resolve(approvedCancellationOrder).then(resolve, reject); },
+  }));
+  const approved = await invokeController(adminController.approveCancellationRequest, { params: { orderId: approvedCancellationOrder._id }, user: { id: 'test-admin' } });
+  assert.equal(approved.statusCode, 200);
+  assert.equal(approvedCancellationOrder.status, 'cancelled');
+  assertTaskReconciliation(approvedCancellationOrder._id, 'cancelled', undefined);
+
+  taskReconciliationCalls = [];
+  const memberCancelledOrder = {
+    _id: '000000000000000000000015',
+    customerId: 'test-customer',
+    status: 'assigned',
+    tradeInDetails: { model: 'iPhone 13', storage: '128 GB' },
+    async save() {},
+  };
+  stub(Order, 'findById', async () => memberCancelledOrder);
+  const cancelled = await invokeController(orderController.cancelByCustomer, {
+    params: { orderId: memberCancelledOrder._id },
+    user: { id: 'test-customer' },
+    body: { feedback: 'Plans changed' },
+  });
+  assert.equal(cancelled.statusCode, 200);
+  assert.equal(memberCancelledOrder.status, 'cancelled-by-customer');
+  assertTaskReconciliation(memberCancelledOrder._id, 'cancelled', undefined);
 });
 
 test('guest buy route stays public while the buy action sends guests to login', () => {

@@ -1,25 +1,51 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Button from '../components/Button';
 import { getUser } from '../api/client';
 import { fetchSellCatalog, fetchSellQuestions, requestSellQuote, submitSellRequest, fetchAvailableSlots } from '../api/sell';
 import { computeLocalSellQuote, validateSellAnswers, toggleSellAnswer } from '../utils/sellPricing';
 import androidIcon from '../assets/images/android.png';
 import appleIcon from '../assets/images/apple.png';
-import { getIphoneImage, getDefaultPhoneImage } from '../config/phoneImages';
-import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
+import PhoneCatalogImage from '../components/PhoneCatalogImage';
+import { getQueryUserId, queryKeys } from '../utils/queryKeys';
 
 const shimmerBg = 'bg-gradient-to-br from-emerald-500/10 to-teal-500/20';
 
 const SellPage = () => {
   const user = getUser();
-  const [catalog, setCatalog] = useState([]);
-  const [questions, setQuestions] = useState([]);
+  const queryClient = useQueryClient();
+  const sellOrdersQueryKey = queryKeys.memberSellOrders(getQueryUserId(user));
+  const sellFlowQuery = useQuery({
+    queryKey: queryKeys.sellCatalogFlow,
+    queryFn: async () => {
+      const [catalogResponse, questionsResponse, slotsResponse] = await Promise.all([
+        fetchSellCatalog(),
+        fetchSellQuestions(),
+        fetchAvailableSlots(),
+      ]);
+      return {
+        catalog: catalogResponse.devices || [],
+        questions: questionsResponse.questions || [],
+        availableDates: slotsResponse.dates || [],
+      };
+    },
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    retry: 1,
+  });
+  const catalog = sellFlowQuery.data?.catalog || [];
+  const questions = sellFlowQuery.data?.questions || [];
+  const availableDates = sellFlowQuery.data?.availableDates || [];
+  const catalogLoading = sellFlowQuery.isLoading;
+  const catalogError = sellFlowQuery.isError
+    ? sellFlowQuery.error?.response?.data?.message || 'Failed to load sell catalog. Please try again.'
+    : '';
   const [selectedDeviceId, setSelectedDeviceId] = useState(null);
   const [selectedVariantId, setSelectedVariantId] = useState(null);
   const [answers, setAnswers] = useState({});
   const [lockedQuote, setLockedQuote] = useState(null);
   const [step, setStep] = useState('selectOS'); // Device -> condition -> estimate -> pickup details -> review -> success
-  const [loading, setLoading] = useState({ catalog: true, quote: false, submit: false, slots: false });
+  const [loading, setLoading] = useState({ quote: false, submit: false });
   const [error, setError] = useState('');
   const [questionIssues, setQuestionIssues] = useState([]);
   const stepRef = useRef(null);
@@ -42,7 +68,6 @@ const SellPage = () => {
       field?.scrollIntoView({ block: 'center', behavior: 'instant' });
     });
   };
-  const [availableDates, setAvailableDates] = useState([]);
   const [selectedDate, setSelectedDate] = useState('');
   const [form, setForm] = useState({
     // Do not use signup `address` — require user to enter pickup address during sell flow
@@ -52,33 +77,6 @@ const SellPage = () => {
   });
   const [useAlternateEmail, setUseAlternateEmail] = useState(false);
   const [alternateEmail, setAlternateEmail] = useState('');
-
-  useEffect(() => {
-    const load = async () => {
-      try {
-        setLoading((state) => ({ ...state, catalog: true }));
-        const [catalogResp, questionsResp, slotsResp] = await Promise.all([
-          fetchSellCatalog(),
-          fetchSellQuestions(),
-          fetchAvailableSlots(),
-        ]);
-        console.log('📦 Catalog Response:', catalogResp);
-        console.log('❓ Questions Response:', questionsResp);
-        console.log('📅 Slots Response:', slotsResp);
-        setCatalog(catalogResp.devices || []);
-        setQuestions(questionsResp.questions || []);
-        setAvailableDates(slotsResp.dates || []);
-        console.log('✅ Questions set:', questionsResp.questions?.length || 0);
-        setError(''); // Clear any previous errors
-      } catch (err) {
-        console.error('Failed to load sell data:', err);
-        setError(err.response?.data?.message || 'Failed to load data. Please refresh the page.');
-      } finally {
-        setLoading((state) => ({ ...state, catalog: false }));
-      }
-    };
-    load();
-  }, []);
 
   const selectedDevice = catalog.find((device) => device._id === selectedDeviceId) || null;
   const selectedVariant = selectedDevice?.variants?.find((variant) => variant._id === selectedVariantId) || null;
@@ -196,6 +194,7 @@ const SellPage = () => {
         accessories: accessoriesArray,
       };
       const response = await submitSellRequest(payload);
+      await queryClient.invalidateQueries({ queryKey: sellOrdersQueryKey });
       setLockedQuote(response.quote || lockedQuote);
       setStep('success');
 
@@ -303,24 +302,25 @@ const SellPage = () => {
       {step === 'selectOS' && (
         <section className="bg-gray-50 py-16 px-6">
           <div className="max-w-4xl mx-auto">
-            {loading.catalog && (
+            {catalogLoading && (
               <div className="text-center py-12">
                 <div className="inline-block h-12 w-12 animate-spin rounded-full border-4 border-solid border-emerald-500 border-r-transparent"></div>
                 <p className="mt-4 text-gray-600">Loading data...</p>
               </div>
             )}
-            {error && !loading.catalog && (
+            {(catalogError || error) && !catalogLoading && (
               <div className="mb-8 rounded-2xl border border-red-200 bg-red-50 px-6 py-4 text-red-700">
-                {error}
-                <button 
-                  onClick={() => window.location.reload()} 
+                {catalogError || error}
+                <button
+                  type="button"
+                  onClick={() => sellFlowQuery.refetch()}
                   className="ml-4 text-red-800 underline hover:text-red-900"
                 >
-                  Reload Page
+                  Retry
                 </button>
               </div>
             )}
-            {!loading.catalog && !error && (
+            {!catalogLoading && !catalogError && !error && (
               <>
                 <div className="text-center mb-10">
                   <p className="uppercase text-sm tracking-[0.3em] text-emerald-500 mb-2">Step 1</p>
@@ -380,19 +380,23 @@ const SellPage = () => {
               </div>
             </div>
 
-            {error && (
+            {(catalogError || error) && (
               <div className="mb-8 rounded-2xl border border-red-200 bg-red-50 px-6 py-4 text-red-700">
-                {error}
-                <button 
-                  onClick={() => {setError(''); window.location.reload();}} 
+                {catalogError || error}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError('');
+                    sellFlowQuery.refetch();
+                  }}
                   className="ml-4 text-red-800 underline hover:text-red-900"
                 >
-                  Reload
+                  Retry
                 </button>
               </div>
             )}
 
-            {loading.catalog ? (
+            {catalogLoading ? (
               <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
                 {[1,2,3,4,5,6].map(i => (
                   <div key={i} className={`rounded-3xl h-32 animate-pulse ${shimmerBg}`} />
@@ -402,16 +406,15 @@ const SellPage = () => {
               <div className="text-center py-12 bg-white rounded-3xl border border-gray-200">
                 <p className="text-gray-600 mb-4">No iPhone models available at the moment.</p>
                 <button 
-                  onClick={() => window.location.reload()} 
+                  onClick={() => sellFlowQuery.refetch()}
                   className="text-emerald-600 hover:text-emerald-700 underline"
                 >
-                  Refresh Page
+                  Refresh models
                 </button>
               </div>
             ) : (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {catalog.map((device) => {
-                  const imageUrl = device.coverImage || getIphoneImage(device.model);
                   return (
                     <button
                       key={device._id}
@@ -421,13 +424,12 @@ const SellPage = () => {
                     >
                       {/* iPhone Image */}
                       <div className="flex-shrink-0 w-16 h-20 flex items-center justify-center overflow-hidden rounded-lg bg-gradient-to-br from-gray-50 to-gray-100">
-                        <img 
-                          src={getOptimizedCloudinaryUrl(imageUrl)}
-                          alt={device.displayName || device.model}
-                          className="w-14 h-18 object-contain transition-transform duration-300 group-hover:scale-110"
-                          onError={(e) => {
-                            e.target.src = getDefaultPhoneImage();
-                          }}
+                        <PhoneCatalogImage
+                          model={device.model}
+                          coverImage={device.coverImage}
+                          label={device.displayName || device.model}
+                          width={360}
+                          className="h-16 w-14 object-contain transition-transform duration-300 group-hover:scale-110"
                         />
                       </div>
                       

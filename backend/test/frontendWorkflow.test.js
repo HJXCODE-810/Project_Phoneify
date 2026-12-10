@@ -17,6 +17,7 @@ function loadModule(relative, imports = {}) {
   const module = { exports: {} };
   const context = {
     module, exports: module.exports, React,
+    URL,
     console: { warn() {}, log() {}, error() {} },
     require(name) {
       if (name in imports) return imports[name];
@@ -156,4 +157,166 @@ test('trade-in price summaries show the final amount consistently in compact and
     assert.ok(html.includes('Final approved amount'));
     assert.ok(html.includes('49,000'));
   }
+});
+
+test('completed trade-in price history keeps the first admin offer and shows all three settled amounts', () => {
+  const { renderToString } = require('../../frontend/node_modules/react-dom/server');
+  const { getTradeInPrices } = loadModule('src/utils/tradeInPresentation.js');
+  const { default: Summary } = loadModule('src/components/TradeInPriceSummary.jsx');
+  const order = {
+    status: 'completed',
+    tradeInDetails: {
+      calculatedPrice: 124600,
+      priceApproval: { beforeVisitPrice: 124600, afterVisitPrice: 95100, finalApprovedPrice: 95475 },
+      negotiation: {
+        finalAgreedAmount: 95475,
+        history: [
+          { offeredBy: 'admin', amount: 96000, response: 'countered' },
+          { offeredBy: 'customer', amount: 95475, response: 'countered' },
+          { offeredBy: 'admin', amount: 95100, response: 'countered' },
+          { offeredBy: 'customer', amount: 95475, response: 'accepted' },
+        ],
+      },
+    },
+  };
+
+  assert.equal(getTradeInPrices(order).initialAdminOffer, 96000);
+  for (const compact of [false, true]) {
+    const html = renderToString(React.createElement(Summary, { order, compact }));
+    assert.ok(html.includes('Original admin offer'));
+    assert.ok(html.includes('96,000'));
+    assert.ok(html.includes('Member-agreed amount'));
+    assert.ok(html.includes('95,475'));
+    assert.ok(html.includes('Final approved amount'));
+    assert.equal(html.includes('Inspection value'), false);
+  }
+
+  const awaitingApprovalHtml = renderToString(React.createElement(Summary, {
+    order: { ...order, status: 'awaiting-final-approval' }, compact: true,
+  }));
+  assert.ok(awaitingApprovalHtml.includes('Original admin offer'));
+  assert.ok(awaitingApprovalHtml.includes('Member-agreed amount'));
+  assert.equal(awaitingApprovalHtml.includes('Final approved amount'), false);
+});
+
+test('legacy completed trade-ins omit an unrecorded admin offer instead of reconstructing one', () => {
+  const { renderToString } = require('../../frontend/node_modules/react-dom/server');
+  const { default: Summary } = loadModule('src/components/TradeInPriceSummary.jsx');
+  const order = {
+    status: 'completed',
+    tradeInDetails: { priceApproval: { afterVisitPrice: 95475, finalApprovedPrice: 95475 }, negotiation: { finalAgreedAmount: 95475, history: [] } },
+  };
+  const html = renderToString(React.createElement(Summary, { order }));
+  assert.equal(html.includes('Original admin offer'), false);
+  assert.ok(html.includes('Member-agreed amount'));
+  assert.ok(html.includes('Final approved amount'));
+});
+
+test('completed trade-in bill contains the saved price story, escapes member text, and opens print-to-PDF', () => {
+  const { buildTradeInBillHtml, canGenerateTradeInBill, openTradeInBill } = loadModule('src/utils/tradeInBill.js');
+  const order = {
+    _id: 'order-1234abcd',
+    status: 'completed',
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-05T00:00:00.000Z',
+    customerId: { name: '<script>alert("x")</script>' },
+    tradeInDetails: {
+      model: 'Apple iPhone 17 Pro', storage: '512 GB', calculatedPrice: 124600,
+      priceApproval: { beforeVisitPrice: 124600, finalApprovedPrice: 95475 },
+      negotiation: {
+        finalAgreedAmount: 95475,
+        history: [{ offeredBy: 'admin', amount: 96000 }, { offeredBy: 'customer', amount: 95475, response: 'accepted' }],
+      },
+    },
+  };
+  const html = buildTradeInBillHtml(order);
+  assert.equal(canGenerateTradeInBill(order), true);
+  assert.match(html, /Trade-in Final Bill/);
+  assert.match(html, /Original admin offer<\/th><td>₹96,000/);
+  assert.match(html, /Member-agreed amount<\/th><td>₹95,475/);
+  assert.match(html, /Final approved amount<\/th><td>₹95,475/);
+  assert.match(html, /&lt;script&gt;alert\(&quot;x&quot;\)&lt;\/script&gt;/);
+  assert.equal(html.includes('<script>alert("x")</script>'), false);
+  assert.match(html, /@media print/);
+  assert.match(html, /Print \/ Save as PDF/);
+  assert.equal(canGenerateTradeInBill({ ...order, status: 'awaiting-final-approval' }), false);
+  assert.equal(canGenerateTradeInBill({ ...order, tradeInDetails: { ...order.tradeInDetails, priceApproval: {} } }), false);
+
+  let loadHandler;
+  let printed = false;
+  const printWindow = {
+    document: { open() {}, write(content) { this.content = content; }, close() {}, getElementById() { return { addEventListener() {} }; } },
+    addEventListener(event, handler) { if (event === 'load') loadHandler = handler; },
+    focus() {},
+    print() { printed = true; },
+  };
+  assert.equal(openTradeInBill(order, { open: () => printWindow }), true);
+  assert.ok(printWindow.document.content.includes('Phoneify Trade-in Bill'));
+  loadHandler();
+  assert.equal(printed, true);
+  assert.equal(openTradeInBill(order, { open: () => null }), false);
+});
+
+test('executive phone images try Cloudinary first, then the matching local image, then an inline placeholder', () => {
+  const { renderToString } = require('../../frontend/node_modules/react-dom/server');
+  const { default: PhoneCatalogImage, getPhoneImageCandidates, getNextPhoneImageSource } = loadModule(
+    'src/components/PhoneCatalogImage.jsx',
+    { react: React }
+  );
+  const cloudinaryUrl = 'https://res.cloudinary.com/phoneify/image/upload/iphone-17-pro-max.jpg';
+  const candidates = getPhoneImageCandidates({ model: 'Apple iPhone 17 Pro Max', coverImage: cloudinaryUrl }, 240);
+  const optimizedCloudinaryUrl = 'https://res.cloudinary.com/phoneify/image/upload/f_auto,q_auto,c_limit,w_240/iphone-17-pro-max.jpg';
+  const localFallback = '/iphones/iphone-17-pro-max.avif';
+
+  assert.equal(candidates.join('|'), `${optimizedCloudinaryUrl}|${localFallback}`);
+  assert.equal(getNextPhoneImageSource(candidates, []), optimizedCloudinaryUrl);
+  assert.equal(getNextPhoneImageSource(candidates, [optimizedCloudinaryUrl]), localFallback);
+  assert.equal(getNextPhoneImageSource(candidates, [optimizedCloudinaryUrl, localFallback]), null);
+
+  const cloudinaryHtml = renderToString(React.createElement(PhoneCatalogImage, {
+    model: 'Apple iPhone 17 Pro Max',
+    coverImage: cloudinaryUrl,
+    label: 'Apple iPhone 17 Pro Max',
+    width: 240,
+  }));
+  assert.ok(cloudinaryHtml.includes(optimizedCloudinaryUrl));
+
+  const fallbackHtml = renderToString(React.createElement(PhoneCatalogImage, { model: 'Unmapped model', label: 'Unmapped phone' }));
+  assert.match(fallbackHtml, /^<svg\b/);
+  assert.match(fallbackHtml, /aria-label="Unmapped phone image unavailable"/);
+  assert.doesNotMatch(fallbackHtml, /<img(?:\s|>)/);
+});
+
+test('executive member answers render with dark text on white cards', () => {
+  const { renderToString } = require('../../frontend/node_modules/react-dom/server');
+  const { default: DeclaredAnswers } = loadModule('src/components/ExecutiveDeclaredAnswers.jsx');
+  const html = renderToString(React.createElement(DeclaredAnswers, {
+    questions: [{ key: 'screen', title: 'Screen condition', options: [{ key: 'original', label: 'Original screen, no issues' }] }],
+    answers: { screen: 'original' },
+  }));
+
+  assert.match(html, /bg-white p-3 text-sm text-gray-900/);
+  assert.match(html, /font-semibold text-gray-900/);
+  assert.match(html, /text-gray-800/);
+  assert.match(html, /Original screen, no issues/);
+});
+
+test('executive Kanban columns use order status and hide task actions after pickup or closure', () => {
+  const { groupExecutiveOrdersByStatus, getExecutiveTaskDisplayStatus } = loadModule('src/utils/executiveOrderBoard.js');
+  const orders = [
+    { _id: 'a', status: 'assigned', taskStatus: 'completed' },
+    { _id: 'b', status: 'awaiting-final-approval' },
+    { _id: 'c', status: 'completed' },
+    { _id: 'd', status: 'cancelled-by-customer' },
+  ];
+  const columns = groupExecutiveOrdersByStatus(orders);
+  assert.deepEqual(columns.find((column) => column.key === 'assigned').orders.map((order) => order._id), ['a']);
+  assert.deepEqual(columns.find((column) => column.key === 'awaiting-final-approval').orders.map((order) => order._id), ['b']);
+  assert.deepEqual(columns.find((column) => column.key === 'completed').orders.map((order) => order._id), ['c']);
+  assert.deepEqual(columns.find((column) => column.key === 'cancelled').orders.map((order) => order._id), ['d']);
+
+  assert.equal(getExecutiveTaskDisplayStatus({ status: 'in-progress', taskType: 'pickup' }, { isTradeIn: true, status: 'in-verification' }), 'completed');
+  assert.equal(getExecutiveTaskDisplayStatus({ status: 'in-progress', taskType: 'pickup' }, { isTradeIn: true, status: 'completed' }), 'completed');
+  assert.equal(getExecutiveTaskDisplayStatus({ status: 'in-progress', taskType: 'pickup' }, { isTradeIn: true, status: 'cancelled-by-customer' }), 'cancelled');
+  assert.equal(getExecutiveTaskDisplayStatus({ status: 'in-progress', taskType: 'pickup' }, { isTradeIn: true, status: 'assigned' }), 'in-progress');
 });

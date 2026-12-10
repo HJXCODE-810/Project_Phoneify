@@ -8,20 +8,25 @@ export function expectedTradeInOffer(order) {
 }
 
 export function getTradeInPrices(order) {
-  const details = order.tradeInDetails || {};
+  const details = order?.tradeInDetails || {};
   const approval = details.priceApproval || {};
   const negotiation = details.negotiation || {};
   const last = negotiation.history?.[negotiation.history.length - 1];
+  const initialAdminOffer = negotiation.history?.find((offer) => offer.offeredBy === 'admin')?.amount;
+  const inspection = order?.status !== 'completed' && !negotiation.history?.length
+    ? approval.afterVisitPrice ?? details.verification?.revisedPrice
+    : undefined;
   const stages = {
     base: details.basePrice ?? details.approxPrice,
     estimate: approval.beforeVisitPrice ?? details.calculatedPrice,
-    inspection: approval.afterVisitPrice ?? details.verification?.revisedPrice,
+    inspection,
+    initialAdminOffer,
     proposed: negotiation.isActive && last?.response === 'pending' ? last.amount : undefined,
     agreed: negotiation.finalAgreedAmount,
-    approved: order.status === 'completed' ? approval.finalApprovedPrice : undefined,
+    approved: order?.status === 'completed' ? approval.finalApprovedPrice : undefined,
   };
-  if (order.status === 'completed') return { ...stages, label: 'Final approved amount', amount: stages.approved };
-  if (order.status === 'awaiting-final-approval') return { ...stages, label: 'Final agreed amount', amount: stages.agreed };
+  if (order?.status === 'completed') return { ...stages, label: 'Final approved amount', amount: stages.approved };
+  if (order?.status === 'awaiting-final-approval') return { ...stages, label: 'Final agreed amount', amount: stages.agreed };
   if (stages.proposed !== undefined) return { ...stages, label: last.offeredBy === 'customer' ? 'Your counter offer' : 'Proposed offer', amount: stages.proposed };
   if (stages.inspection !== undefined) return { ...stages, label: 'Inspection value', amount: stages.inspection };
   return { ...stages, label: 'Estimated offer', amount: stages.estimate };

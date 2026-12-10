@@ -92,9 +92,11 @@ export default function AdminPhoneInventory() {
       const addedCount = result.addedCount || 1;
       const appliedPrice = Number(result.appliedPrice ?? newPhone.price);
       const requestedPrice = Number(newPhone.price);
+      const storageLabel = formatStorageLabel(newPhone.storageAmount, newPhone.storageUnit);
+      const addedStockLabel = `${addedCount} ${addedCount === 1 ? 'unit' : 'units'} of ${newPhone.model.trim()} (${storageLabel})`;
       setMessage(appliedPrice === requestedPrice
-        ? `${addedCount} unit${addedCount === 1 ? '' : 's'} added to the customer Buy catalog.`
-        : `${addedCount} unit${addedCount === 1 ? '' : 's'} added at the saved variant price ₹${appliedPrice.toLocaleString('en-IN')}. Use the variant price setter above to change it.`);
+        ? `${addedStockLabel} added to the customer Buy catalog.`
+        : `${addedStockLabel} added to the customer Buy catalog at the saved variant price ₹${appliedPrice.toLocaleString('en-IN')}. Use the variant price setter above to change it.`);
       await loadPhones();
     } catch (requestError) {
       setError(requestError.response?.data?.message || 'Could not add this phone.');

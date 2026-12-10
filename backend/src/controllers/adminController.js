@@ -6,6 +6,7 @@ const Order = require('../models/Order');
 const Task = require('../models/Task');
 const SellDevice = require('../models/SellDevice');
 const { releasePurchaseReservation } = require('../services/inventoryService');
+const { reconcileTasksForOrder } = require('../services/executiveTaskLifecycle');
 const {
   ADMIN_EDITABLE_TRADE_IN_STATUSES,
   hasPendingCancellationRequest,
@@ -382,6 +383,7 @@ async function updateOrderStatus(req, res, next) {
 
     order.status = status;
     await order.save();
+    await reconcileTasksForOrder(order);
     if (status === 'cancelled') await releasePurchaseReservation(order);
 
     return res.json({ order });
@@ -862,6 +864,7 @@ async function respondToNegotiation(req, res, next) {
     }
 
     await order.save();
+    if (action === 'reject') await reconcileTasksForOrder(order);
 
     // Send email notification to customer
     if (customerEmail) {
@@ -1082,6 +1085,7 @@ async function finalizeTradeInDeal(req, res, next) {
     order.tradeInDetails.priceApproval.approvedAt = new Date();
     order.status = 'completed';
     await order.save();
+    await reconcileTasksForOrder(order);
 
     const customerEmail = order.tradeInDetails.contactEmail || order.customerId?.email;
     if (customerEmail) {
@@ -1143,6 +1147,7 @@ async function approveCancellationRequest(req, res, next) {
     order.status = 'cancelled';
 
     await order.save();
+    await reconcileTasksForOrder(order);
     if (!wasCancelled) await releasePurchaseReservation(order);
 
     // Send confirmation email to customer

@@ -9,6 +9,7 @@ const { validateDateSelection, formatDateInfo } = require('../utils/slotUtils');
 const { getSupabaseAdmin, getBucketName } = require('../services/supabaseService');
 const { prisma } = require('../services/prisma');
 const { releasePurchaseReservation } = require('../services/inventoryService');
+const { reconcileTasksForOrder } = require('../services/executiveTaskLifecycle');
 const { hasPendingCancellationRequest, isTerminalOrderStatus } = require('../services/orderStatusPolicy');
 const { refreshBuyStockAlert } = require('../services/buyStockAlertService');
 const multer = require('multer');
@@ -150,6 +151,7 @@ async function cancelOrder(req, res, next) {
     // Update order status to cancelled
     order.status = 'cancelled';
     await order.save();
+    await reconcileTasksForOrder(order);
 
     await releasePurchaseReservation(order);
 
@@ -944,6 +946,7 @@ async function cancelByCustomer(req, res, next) {
     };
 
     await order.save();
+    await reconcileTasksForOrder(order);
 
     // Notify admin
     const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL;
