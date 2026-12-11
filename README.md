@@ -8,7 +8,7 @@ Phoneify is a comprehensive phone marketplace platform that connects buyers, sel
 
 Contest lifecycle and Codex evidence index: [CODEX_EVIDENCE_PACK.md](CODEX_EVIDENCE_PACK.md). Attach the original Codex session evidence and complete the model/reasoning-effort ledger before submitting.
 
-**Challenge build status (as of December 7, 2026):** The challenge work documented in the evidence pack was built locally and had not been deployed to production by this date. The project URL below is not evidence that this challenge build was live; production rollout and a live release check remain pending.
+**Challenge build status (as of December 7, 2026):** The challenge work documented in the evidence pack had not been deployed to production by this date. This is a historical status; see [CODEX_EVIDENCE_PACK.md](CODEX_EVIDENCE_PACK.md) for the December 11 merge and current hosted-check record.
 
 **Project URL noted in deployment documentation:**
 - Frontend: https://phoneify.vercel.app

@@ -5,6 +5,7 @@ import { getAvailablePhones } from '../api/phones';
 import { createOrder } from '../api/orders';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
+import './BuyPage.css';
 
 const PhoneCardImage = ({ phone }) => {
   const [failed, setFailed] = useState(false);
@@ -18,7 +19,16 @@ const PhoneCardImage = ({ phone }) => {
     );
   }
 
-  return <img src={getOptimizedCloudinaryUrl(imageUrl)} alt={phone.model} className="h-full w-full object-cover" onError={() => setFailed(true)} />;
+  return (
+    <img
+      src={getOptimizedCloudinaryUrl(imageUrl)}
+      alt={phone.model}
+      className="buy-phone-image"
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(true)}
+    />
+  );
 };
 
 const BuyPage = () => {
@@ -127,10 +137,11 @@ const BuyPage = () => {
   }
 
   return (
-    <div className="bg-white min-h-screen">
+    <div className="buy-page bg-white min-h-screen">
       {/* Header Section */}
-      <section className="bg-gray-50 py-12 border-b border-gray-200">
+      <section className="buy-page-hero py-12 border-b border-gray-200">
         <div className="container mx-auto px-6">
+          <p className="buy-page-eyebrow">PHONEIFY STOREFRONT <span /> LIVE CATALOG</p>
           <h1 className="text-4xl font-bold text-gray-900 mb-4">Shop Refurbished iPhones</h1>
           <p className="text-xl text-gray-600">Review the condition and details provided for each available phone.</p>
         </div>
@@ -158,13 +169,14 @@ const BuyPage = () => {
       )}
 
       {/* Filters */}
-      <section className="container mx-auto px-6 py-8">
-        <div className="flex items-center space-x-4 overflow-x-auto">
+      <section className="buy-filter-section container mx-auto px-6 py-8" aria-label="Filter phones by model">
+        <div className="buy-filter-scroll flex items-center space-x-4 overflow-x-auto" role="group" aria-label="Phone model filters">
           <button
             onClick={() => setSelectedModel('all')}
+            aria-pressed={selectedModel === 'all'}
             className={`px-6 py-2 rounded-full font-medium transition-colors whitespace-nowrap ${
               selectedModel === 'all' 
-                ? 'bg-emerald-500 text-white' 
+                ? 'bg-emerald-700 text-white'
                 : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
             }`}
           >
@@ -172,9 +184,10 @@ const BuyPage = () => {
           </button>
           <button
             onClick={() => setSelectedModel('15')}
+            aria-pressed={selectedModel === '15'}
             className={`px-6 py-2 rounded-full font-medium transition-colors whitespace-nowrap ${
               selectedModel === '15' 
-                ? 'bg-emerald-500 text-white' 
+                ? 'bg-emerald-700 text-white'
                 : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
             }`}
           >
@@ -182,9 +195,10 @@ const BuyPage = () => {
           </button>
           <button
             onClick={() => setSelectedModel('14')}
+            aria-pressed={selectedModel === '14'}
             className={`px-6 py-2 rounded-full font-medium transition-colors whitespace-nowrap ${
               selectedModel === '14' 
-                ? 'bg-emerald-500 text-white' 
+                ? 'bg-emerald-700 text-white'
                 : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
             }`}
           >
@@ -192,9 +206,10 @@ const BuyPage = () => {
           </button>
           <button
             onClick={() => setSelectedModel('13')}
+            aria-pressed={selectedModel === '13'}
             className={`px-6 py-2 rounded-full font-medium transition-colors whitespace-nowrap ${
               selectedModel === '13' 
-                ? 'bg-emerald-500 text-white' 
+                ? 'bg-emerald-700 text-white'
                 : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
             }`}
           >
@@ -202,9 +217,10 @@ const BuyPage = () => {
           </button>
           <button
             onClick={() => setSelectedModel('12')}
+            aria-pressed={selectedModel === '12'}
             className={`px-6 py-2 rounded-full font-medium transition-colors whitespace-nowrap ${
               selectedModel === '12' 
-                ? 'bg-emerald-500 text-white' 
+                ? 'bg-emerald-700 text-white'
                 : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
             }`}
           >
@@ -214,7 +230,7 @@ const BuyPage = () => {
       </section>
 
       {/* Products Grid */}
-      <section className="container mx-auto px-6 pb-20">
+      <section className="buy-products-section container mx-auto px-6 pb-20" aria-label="Available phones">
         {error && filteredProducts.length === 0 ? null : filteredProducts.length === 0 ? (
           <div className="text-center py-12">
             <p className="text-gray-500 text-lg">No phones available at the moment</p>
@@ -222,14 +238,14 @@ const BuyPage = () => {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredProducts.map((product) => (
-              <div key={product.key} className="bg-white border border-gray-200 rounded-2xl overflow-hidden hover:shadow-xl transition-shadow">
-                <div className="bg-gray-100 h-64 flex items-center justify-center">
+              <div key={product.key} className="buy-product-card bg-white border border-gray-200 rounded-2xl overflow-hidden hover:shadow-xl transition-shadow">
+                <div className="buy-image-stage h-64 flex items-center justify-center">
                   <PhoneCardImage key={product.image || product.key} phone={{ model: product.model, images: product.image ? [product.image] : [] }} />
                 </div>
                 
                 <div className="p-6">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-3 py-1 rounded-full">
+                      <span className="text-xs font-semibold text-emerald-800 bg-emerald-50 px-3 py-1 rounded-full">
                       {product.availableUnits} available
                     </span>
                     <span className={`rounded-full px-2 py-1 text-xs font-semibold ${product.isAvailable ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-700'}`}>
@@ -262,7 +278,7 @@ const BuyPage = () => {
                                   type="button"
                                   onClick={() => handleBuyClick(offer.samplePhone)}
                                   disabled={offer.availableUnits === 0}
-                                  className="rounded-lg bg-emerald-500 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-600 disabled:cursor-not-allowed disabled:bg-gray-300"
+                                  className="rounded-lg bg-emerald-700 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-gray-300"
                                 >
                                   {offer.availableUnits > 0 ? 'Buy Now' : 'Out of stock'}
                                 </button>
@@ -320,7 +336,7 @@ const BuyPage = () => {
 
             <div className="mt-6 flex justify-end gap-3">
               <button type="button" onClick={() => setDetailsPhone(null)} className="rounded-lg border border-gray-300 px-4 py-2 font-medium text-gray-700 hover:bg-gray-50">Close</button>
-              <button type="button" onClick={() => { const phone = detailsPhone; setDetailsPhone(null); handleBuyClick(phone); }} disabled={!detailsPhone.isAvailable} className="rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-gray-300">
+              <button type="button" onClick={() => { const phone = detailsPhone; setDetailsPhone(null); handleBuyClick(phone); }} disabled={!detailsPhone.isAvailable} className="rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-gray-300">
                 {detailsPhone.isAvailable ? 'Buy this phone' : 'Out of stock'}
               </button>
             </div>
@@ -370,7 +386,7 @@ const BuyPage = () => {
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 px-4 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 disabled:bg-gray-300"
+                  className="flex-1 px-4 py-2 bg-emerald-700 text-white font-semibold rounded-lg hover:bg-emerald-800 disabled:bg-gray-300"
                   disabled={purchasing}
                 >
                   {purchasing ? 'Processing...' : 'Confirm Order'}
