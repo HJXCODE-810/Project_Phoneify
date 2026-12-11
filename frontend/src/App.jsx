@@ -21,6 +21,7 @@ const LoginPage = lazy(() => import('./pages/LoginPage'));
 const AdminPage = lazy(() => import('./pages/AdminPage'));
 const SellPricingPage = lazy(() => import('./pages/SellPricingPage'));
 const ExecutiveVerificationPage = lazy(() => import('./pages/ExecutiveVerificationPage'));
+const ProjectDemoPage = import.meta.env.DEV ? lazy(() => import('./pages/ProjectDemoPage')) : null;
 
 function App() {
   const user = getUser();
@@ -65,6 +66,7 @@ function App() {
             <Route path="/privacy" element={<InformationPage page="privacy" />} />
             <Route path="/terms" element={<InformationPage page="terms" />} />
             <Route path="/cookies" element={<InformationPage page="cookies" />} />
+            {import.meta.env.DEV && <Route path="/project-demo" element={<ProjectDemoPage />} />}
             <Route path="/track" element={<Navigate to={user?.role === 'admin' ? '/admin' : user?.role === 'executive' ? '/executive/dashboard' : user ? '/dashboard' : '/login'} replace />} />
             <Route path="*" element={<section className="p-12 text-center"><h1 className="text-2xl font-bold">Page not found</h1><a href="/" className="text-emerald-700">Return to Phoneify</a></section>} />
             

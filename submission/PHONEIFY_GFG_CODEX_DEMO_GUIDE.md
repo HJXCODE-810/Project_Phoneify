@@ -2,25 +2,33 @@
 
 Use a demo account and synthetic phone/order data. Do not expose real identity documents, customer details, OTPs, or live secrets. Adapt the duration to the contest slot.
 
+For a local storyboard, run the frontend dev server and select **Explain the phone lifecycle** on the homepage, or open `/project-demo`. The link and route are dev-only and static: the page uses synthetic states and editable assumption values, makes no API calls, and does not demonstrate a completed live transaction. Use it to explain the intended lifecycle, then show real product screens only when a safe demo environment and synthetic records are available.
+
 ## Walkthrough
 
-### 1. Show the buyer’s view
+### 1. Follow one synthetic phone through the lifecycle
+
+Use case `PF-DEMO-001` as a story identifier only; it is not a database record or a device serial number. Tell the story in transaction order: seller submits an estimate, an executive records an inspection finding against the saved rules, the seller counters, and the admin approves the agreed amount. Then explain ID verification and the manual 3–5 day payout timing. After refurbishment, the admin explicitly enters the unit into Buy inventory.
+
+Finish on the buyer listing. Call out its admin-entered condition and stock status, then point to fields marked “Not provided.” The demo amounts are illustrative assumptions, not actual Phoneify prices, costs, or outcomes.
+
+### 2. Show the buyer’s view in the actual app when safely available
 
 Open Buy and select an available listing. Point out the stock status, condition, price, and optional details the admin entered. State that a missing field means “not provided.” Do not call the listing certified or independently verified unless the workflow proves that.
 
-### 2. Show the seller’s estimate
+### 3. Show the seller’s estimate in the actual app when safely available
 
 Open Sell, choose a demo device, answer the condition questions, and show the estimate and its inputs. Explain that the estimate is based on configured rules and that inspection may change the offer.
 
-### 3. Show the inspection and negotiation handoff
+### 4. Show the inspection and negotiation handoff in the actual app when safely available
 
 Use a synthetic assigned task. Show the executive recording inspection findings. Explain that the backend compares those findings with the original answers and saved pricing rules. Show the customer accepting or countering, followed by the admin’s final approval.
 
-### 4. Explain the path into resale inventory
+### 5. Explain the path into resale inventory
 
 After trade-in completion, explain the operator steps: ID verification, the documented manual payout timing, refurbishment, and a separate admin action to enter the device into Buy inventory. Do not imply this inventory transfer happens automatically.
 
-### 5. Show the engineering evidence
+### 6. Show the engineering evidence
 
 Point judges to the public repository, `AGENTS.md`, `CODEX_EVIDENCE_PACK.md`, and the current CI/security workflow runs recorded there. Distinguish mocked workflow tests and provider checks from an end-to-end live transaction.
 

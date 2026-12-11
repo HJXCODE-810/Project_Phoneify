@@ -266,6 +266,11 @@ export default function HomePage() {
               <Link to="/sell" className="ph-button ph-button--glass">
                 Trade in your phone<ArrowIcon />
               </Link>
+              {import.meta.env.DEV && (
+                <Link to="/project-demo" className="ph-text-link">
+                  Explain the phone lifecycle<ArrowIcon />
+                </Link>
+              )}
             </div>
 
             <div className="ph-proof-row" aria-label="Phoneify marketplace features">

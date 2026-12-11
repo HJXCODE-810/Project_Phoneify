@@ -22,6 +22,8 @@ The project starts from two hypotheses: a buyer may lack useful details about th
 
 The current documented payout timing is 3–5 days after final price approval and ID verification. The project does not include a payment gateway. A completed trade-in does not automatically become Buy inventory; refurbishment and admin intake form a separate operational step.
 
+The code supports an operator-managed workflow, but the repository does not establish the exact legal title-transfer point, a launch service area, or a named refurbishment/delivery provider. The pitch should present those as decisions to confirm. A dev-only synthetic storyboard is available at `/project-demo`; it is not connected to the backend and is not evidence of a live transaction.
+
 ## Business model hypothesis
 
 The implemented workflow reads as operator-managed sourcing and resale. A possible revenue model is resale margin per completed unit. The contribution calculation would need to account for seller payout, inspection and refurbishment, logistics, transaction costs, and returns or support reserves. The repository does not provide verified unit economics, so any figures in a pitch must be labeled as assumptions or omitted.

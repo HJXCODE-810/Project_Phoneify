@@ -1,6 +1,6 @@
 # Phoneify Codex Evidence Pack
 
-This pack supports the OpenAI GFG Codex contest submission. The judging weights supplied for this entry are Lifecycle Coverage and Depth (30), Codex Capability Use and Fit (25), Model and Reasoning-Effort Discipline (20), Working Result and Engineering Craft (15), and Problem Worth Solving and Originality (10). Keep the original Codex chat or exported evidence with this file: repository artifacts alone do not prove which model or reasoning effort was used.
+This pack supports the OpenAI GFG Codex contest submission. It records project artifacts and evidence status across lifecycle work, Codex capability fit, model and reasoning-effort discipline, working result, and problem/originality. It does not assign a contest score. Keep the original Codex chat or exported evidence with this file: repository artifacts alone do not prove which model or reasoning effort was used.
 
 ## Challenge build release status
 
@@ -38,30 +38,21 @@ Competitive review checked 2026-12-06: Cashify's official [sell-phone page](http
 
 **Optional validation plan (not a GFG submission gate):** interview at least three recent used-phone buyers and three recent used-phone sellers. Ask about their last transaction before showing Phoneify; record surprises, missing information, and current workarounds without collecting names or contact details. The proposed task-comprehension target is a future measure, not a result. Do not claim customer outcomes that have not been collected.
 
-## Provisional contest self-assessment
+## Current evidence boundaries
 
-This is a conservative self-review against the supplied weights, based on the evidence recorded in this pack. It is not an official judging result. The biggest deductions are for missing user research, the missing judge-accessible Codex export, and the absence of a recorded live end-to-end workflow. The local design follow-up improves the working result but has not been merged or independently checked by hosted CI.
-
-| Criterion | Estimate | Evidence basis and main limitation |
-| --- | ---: | --- |
-| Lifecycle Coverage and Depth (30) | 23/30 | All eight stages map to project artifacts and release work. Discovery is founder-framed, and no live customer workflow is recorded. |
-| Codex Capability Use and Fit (25) | 18/25 | The recorded session maps repository analysis, planning, implementation, testing, review, and release decisions to relevant Codex work. The source export is not attached, and the latest design follow-up needs its own session evidence. |
-| Model and Reasoning-Effort Discipline (20) | 11/20 | One session has exact model and aggregate effort counts. Turn-level attribution and metadata for the December 11 follow-up are not recorded. |
-| Working Result and Engineering Craft (15) | 11/15 | `v1.8` is merged and its hosted checks passed; the local visual build passed. There is no recorded live transaction walkthrough, and the new visual changes remain unmerged. |
-| Problem Worth Solving and Originality (10) | 4/10 | The trust and offer-clarity hypothesis is differentiated from broad marketplace claims and has a competitor check. No buyer/seller validation or measured outcomes are available. |
-| **Provisional total** | **67/100** | Treat as a planning estimate, not a predicted judge score. |
+The `v1.9` visual refresh is committed and synced to `origin/v1.9`, but is not merged to `main` or covered by hosted checks. The dev-only project storyboard uses synthetic data and does not count as a live transaction. The validation worksheet is blank; real buyer/seller research and a judge-accessible Codex export remain outstanding.
 
 ## Lifecycle evidence
 
 | Stage | Repository evidence | Evidence still needed for judging |
 | --- | --- | --- |
-| Understand | Owner-authored problem framing in the Codex thread and [README.md](README.md); official Cashify comparison linked above. | Keep the problem statement and competitor distinction explicit. Buyer/seller observations can strengthen the 10-point problem/originality category but are not required by the supplied contest rubric. |
+| Understand | Owner-authored problem framing in the Codex thread and [README.md](README.md); official Cashify comparison linked above. | Keep the problem statement and competitor distinction explicit. Buyer/seller observations can strengthen the problem/originality case but are not required by the supplied contest rubric. |
 | Plan | [DEPLOYMENT_ENVIRONMENT.md](DEPLOYMENT_ENVIRONMENT.md) and the scoped solution above. | Show the chosen user problem, scope, trade-offs, and excluded claims. Label business and impact assumptions clearly. |
 | Design | Buyer detail view in [frontend/src/pages/BuyPage.jsx](frontend/src/pages/BuyPage.jsx), admin inventory editor in [frontend/src/components/AdminPhoneInventory.jsx](frontend/src/components/AdminPhoneInventory.jsx), and the local homepage/Buy design pass described above. | Save before/after screenshots with the submission and show the customer-to-admin journey. |
-| Build | Flexible listing details in [backend/src/models/Phone.js](backend/src/models/Phone.js), [backend/src/controllers/phoneAdminController.js](backend/src/controllers/phoneAdminController.js), and the Buy/admin screens. Sell negotiation and ID flows remain in place. The current visual refresh is local and unmerged. | Attach Codex session evidence for the implementation and explain which capabilities were used. |
+| Build | Flexible listing details in [backend/src/models/Phone.js](backend/src/models/Phone.js), [backend/src/controllers/phoneAdminController.js](backend/src/controllers/phoneAdminController.js), and the Buy/admin screens. The dev-only [ProjectDemoPage.jsx](frontend/src/pages/ProjectDemoPage.jsx) explains a synthetic lifecycle and editable illustrative unit economics without calling the API. | The storyboard makes the operating boundary and current lack of a trade-in-to-inventory source link visible; it is not proof of a live transaction. Attach Codex session evidence for the implementation. |
 | Test | December 6 local workflow tests passed 52 cases; those results predate `v1.8`. The merged-source CI run #88 passed the configured backend tests, frontend build, and JavaScript syntax jobs. CodeQL and secret scanning also completed successfully. The December 11 local frontend build and short-height browser check are recorded below; no backend test run is claimed for that UI follow-up. | A live safe-data walkthrough is useful for the working-result score. Mocked tests do not establish live database, email, or cron delivery. The frontend `lint` script remains a placeholder. |
 | Review | [SECURITY.md](SECURITY.md), scoped `AGENTS.md` files, backend role checks, flexible public listing fields, removal of unsupported homepage claims, and the compact-height hero clipping correction. | Record findings and deferred risks; verify no private customer or device identifiers are entered in public listing details. |
-| Ship | [render.yaml](render.yaml), both Vercel configs, and [VERCEL_DEPLOYMENT.md](VERCEL_DEPLOYMENT.md). PR #24 merged `v1.8` into `main`; Vercel project checks report success on the merge commit. The current design follow-up is not shipped. | The README has setup and run instructions. A live end-to-end smoke check is still not recorded in this pack; do not describe provider status checks as proof of every runtime workflow. |
+| Ship | [render.yaml](render.yaml), both Vercel configs, and [VERCEL_DEPLOYMENT.md](VERCEL_DEPLOYMENT.md). PR #24 merged `v1.8` into `main`; Vercel project checks report success on the merge commit. The `v1.9` visual refresh and project storyboard are not shipped to `main`. | The README has setup and run instructions. A live end-to-end smoke check is still not recorded in this pack; do not describe provider status checks as proof of every runtime workflow. |
 | Automate | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs backend workflow tests, frontend build, and JavaScript syntax checks on pushes and pull requests. The daily-summary schedule is configured for 04:00 UTC (09:30 IST); its protected Vercel handler uses bounded backend handoff retries, and the backend queues an idempotent job for the retrying worker. | Configuration and mocked workflow tests demonstrate the automation path. A live scheduled email is not recorded here and is optional supporting evidence, not a contest submission gate. |
 
 ## Codex capability evidence
@@ -94,6 +85,7 @@ These are turn references and a concise trace, not a substitute for the original
 - **Captured:** GitHub Actions [run #36](https://github.com/HJXCODE-810/Project_Phoneify/actions/runs/47609586652) passed backend workflow tests, frontend production build, and backend/email syntax checks on `v1.2` commit `83ea9d3`.
 - **2026-12-11 — merged-source hosted checks:** CI run #88, CodeQL run #89, and secret-scan run #89 reported success on merge commit `639943e` (PR #24). The two Vercel project status checks also reported success. These checks are not a live end-to-end transaction or scheduled-email smoke test.
 - **2026-12-11 — local UI verification:** `npm run build` from `frontend/` passed after the homepage/Buy visual updates and responsive hero fix. A local browser check at 1024×300 confirmed the proof row stays in the hero's normal flow, with the progress strip hidden and the scroll cue clear of the row. `git diff --check` passed; Git printed line-ending warnings only. These checks cover the local working tree, not the merged release; no backend `npm test` run is claimed for this design follow-up.
+- **2026-12-11 — project storyboard build:** `npm run build` from `frontend/` passed after adding the dev-only `/project-demo` route and synthetic lifecycle page. The production bundle contains no `ProjectDemoPage` chunk because the route is guarded by Vite development mode. `git diff --check` passed with line-ending warnings only. This confirms a local build, not browser rendering, a live transaction, or hosted behavior.
 - **Remaining submission evidence:** attach the original Codex session export, capture the model/effort metadata for any additional Codex session included, and demonstrate a safe end-to-end buyer/seller workflow. Buyer/seller interviews and a live scheduled-summary run are optional supporting evidence, not prerequisites in the supplied GFG rubric.
 
 ## Plan
@@ -106,7 +98,8 @@ These are turn references and a concise trace, not a substitute for the original
 | 4 | Record the current source and hosted checks. | PR #24 merged `v1.8` into `main`; CI #88, CodeQL #89, and secret scan #89 report success. | Complete. End-to-end live smoke evidence remains open. |
 | 5 | Fix daily-summary cron delivery without changing the shared/manual email sender. | Local 52/52 tests, six cron workflow cases, syntax/config checks, and a clean diff for `dailySummaryService.js`. | Implemented across `v1.6`/`v1.7`; current hosted CI/security checks are recorded above. A live scheduled-summary run is not recorded. |
 | 6 | Optionally demonstrate scheduled automation with safe demo data. | Successful scheduled-summary run record and notification/status evidence. | Not recorded; supporting evidence only. |
-| 7 | Improve the homepage and Buy page visuals; fix short-height hero spacing and the cropped product image treatment. | Local frontend build passed; browser check at 1024×300 verified the proof row and scroll cue no longer collide. | Complete in the local working tree; not committed, merged, or covered by the hosted runs above. |
+| 7 | Improve the homepage and Buy page visuals; fix short-height hero spacing and the cropped product image treatment. | Local frontend build passed; browser check at 1024×300 verified the proof row and scroll cue no longer collide. | Committed as `01b7d78` on `v1.9`, synced to `origin/v1.9`; not merged to `main` or covered by the hosted runs above. |
+| 8 | Add a project-only lifecycle storyboard and a blank real-user validation worksheet. | Dev-only `/project-demo` route uses synthetic states and labeled illustrative unit-economics inputs; the worksheet has no participant responses. | Implemented locally on `v1.9`; frontend build passed. Not a live workflow or user research. |
 
 ## Model and reasoning-effort record
 
@@ -115,17 +108,19 @@ Add one row for every Codex run included in the submission. Use the model and re
 | Date | Work item | Model | Reasoning effort | Evidence reference | Why this fit |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-05 to 2026-12-06 session | Phoneify contest review, scoped product changes, and workflow checks | `gpt-6-luna` | `high`: 8 contexts; `xhigh`: 14 contexts (22 total) | Thread `01a2475f-0f22-7123-bcca-6a1818745bdf`; local rollout filename above | These counts are copied from session metadata. The metadata is aggregate, so this pack does not assign a model-effort setting to a particular feature or lifecycle stage. Attach the original thread export so judges can inspect the turn-level decisions and context. |
-| 2026-12-11 follow-up | Homepage/Buy visual refinement and short-height spacing correction | Not recorded in this pack | Not recorded in this pack | Current local code changes and this evidence-pack update; separate session metadata is required | Visual inspection and a focused responsive CSS change fit this work. Do not merge this row into the December 5–6 aggregate counts or submit it as model/effort evidence until the session metadata is attached. |
+| 2026-12-11 follow-up | Homepage/Buy visual refinement and short-height spacing correction | Not recorded in this pack | Not recorded in this pack | Commit `01b7d78`; the Codex session that produced it still needs to be identified | Visual inspection and a focused responsive CSS change fit this work. Keep its metadata separate from the December 5–6 aggregate counts. |
+| 2026-12-11 follow-up | Business-model review, evidence plan, and project-only lifecycle storyboard | `gpt-6-luna` | `xhigh` | Codex chat **Clarify Phoneify’s business model**, thread `01a26648-30ad-7b23-9f04-e859555f5966`; configured metadata read on 2026-12-11 | Repository inspection and lifecycle/rubric reasoning fit the scoped demo work. This records the chat’s configured metadata, not an exported transcript or turn-by-turn attribution. |
 
 ## Submission checklist
 
 - [x] Map all eight lifecycle stages to repository and hosted evidence.
-- [x] Record the supplied contest weights and a provisional, evidence-based self-assessment.
 - [x] Record the December 5–6 session's exact model and aggregate reasoning-effort counts from metadata.
 - [x] Record the merged `v1.8` release and main CI, CodeQL, secret-scan, and Vercel project status checks.
-- [x] Record local build and short-height responsive visual-check evidence for the current uncommitted design follow-up.
+- [x] Record local build and short-height responsive visual-check evidence for the visual refinement on `v1.9`.
 - [x] Confirm the GitHub repository is public and `main` is its default branch.
 - [ ] Attach/export the original Codex thread for judge access; the thread ID and model/effort mix are recorded above.
-- [ ] Capture metadata for the December 11 follow-up if it is included in the submission; do not infer model or reasoning effort.
+- [x] Record configured model/effort metadata for the December 11 business-model follow-up chat; attach its export separately if included.
+- [ ] Identify and capture metadata for the separate visual-refinement session; do not infer model or reasoning effort from its commit.
 - [ ] Demonstrate a safe end-to-end buyer/seller workflow. The local homepage visual check does not substitute for this walkthrough.
+- [ ] Collect real buyer/seller responses if claiming user validation. The worksheet is blank and is not evidence of completed research.
 - [ ] Optional supporting evidence: buyer/seller interviews and a live scheduled-summary run. These are not listed as GFG submission requirements.
