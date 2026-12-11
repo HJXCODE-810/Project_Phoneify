@@ -6,7 +6,7 @@ Keep pull requests focused and describe how they affect customer, executive, adm
 
 - Do not include populated `.env` files, credentials, tokens, identity documents, or customer data.
 - Treat frontend `VITE_*` variables as public values.
-- Run `npm run build` from `frontend/` for frontend changes. Run relevant syntax checks for backend or email-service JavaScript changes. There is no configured test suite yet.
+- Run `npm test` from the repository root for the mocked backend workflow suite and `npm run build` from `frontend/` for frontend changes. Run relevant syntax checks for backend or email-service JavaScript changes. The frontend `lint` script is a placeholder, not lint coverage.
 - Update the relevant deployment or feature documentation when behavior or environment variable requirements change.
 - Include any manual verification and known limitations in the pull request description.
 
