@@ -19,7 +19,31 @@ Inventory edits atomically require the unit to remain available, so a concurrent
 
 The admin stock form sends a request key scoped to the signed-in admin. Retrying the same batch reuses stable unit IDs and never makes existing unavailable units available. A reused key with changed details returns a conflict. Automatic HTTP retries apply only to read requests. The admin Sell inventory breakdown includes Buy-only storage variants without adding them to trade-in quote eligibility.
 
-### Trade-in to resale lifecycle
+### Buyer listing evidence
+
+Optional listing details default to **Admin-entered**. Existing details are not automatically marked checked. For a detail the admin has personally checked, choose **Checked by admin** and enter a public check method (1–160 characters), such as reading battery health in device settings. The backend records the time and signed-in admin; client-supplied audit identity/time is ignored. Buyer responses include the method and recorded date, and omit the admin identity. This is an admin attestation for that specific detail, not independent certification of the phone.
+
+Use **Review individual unit details** in Buy Inventory to review an available physical unit. Every saved review replaces its detail list; checks must be explicitly reconfirmed in that review. Editing a detail name or value in the form clears its checked selection. Reserved/unavailable units remain locked by the existing atomic availability check. Price, listing visibility, reservations and trade-in approval behavior are unchanged.
+
+For a new batch, a checked detail means the admin checked it on every unit being added. Restocking copies detail values but resets their evidence to admin-entered. The request fingerprint includes the declared evidence and check method but excludes generated audit timestamps, preserving restock retry deduplication. Catalog offers distinguish evidence and recorded checks so checked and unchecked units are not combined into the same offer.
+
+The Buy details dialog shows **Not provided** for missing battery health, device age, repair history and accessories, alongside any custom details. These remain optional attributes; missing information does not imply a fault. The condition label is identified as admin-entered. No new checked claims are inferred from lifecycle/QC status, device images or older records.
+
+### Trade-in to resale lifecycle tracker
+
+The Admin dashboard now includes a **Phone Lifecycle** tab. It displays the recorded request, inspection, offer, agreement, and final approval timestamps for each trade-in (25 per page). Missing historical timestamps are shown as **Not recorded**, even when the current order status is completed.
+
+After an order has reached `completed` through the existing final approval action, an admin can append **Refurbishment started → Refurbishment completed → QC passed — ready for inventory** checkpoints. Each checkpoint records the server time and signed-in admin ID. The sequence is append-only; concurrent or stale updates return HTTP 409 and require a refresh. Existing orders need no data migration.
+
+An independent **Record payout simulation** action is available once per completed trade-in for project demonstrations. It explicitly does not confirm payment or ID verification. It does not modify the agreed price, approval, order status, emails, or inventory. Operational history is excluded from ordinary order queries and exposed only by the protected admin lifecycle endpoints:
+
+```
+GET  /api/admin/phone-lifecycles?page=1
+POST /api/admin/phone-lifecycles/:orderId/events
+     { stage, expectedRevision }
+```
+
+This first tracker implementation ends at readiness for inventory. **Open Buy Inventory** opens the existing intake screen; the admin still enters resale units there. No resale unit or source-to-inventory link is created by a lifecycle checkpoint. Customer and executive actions retain their existing behavior.
 
 1. Customers submit trade-in orders from the Sell flow; those orders stay in the order workflow for inspection, negotiation, and completion.
 2. After the phone is refurbished and ready to sell, the admin adds one or more matching physical units in **Buy Inventory Management**, including storage, condition, resale price, and buyer-visible details.

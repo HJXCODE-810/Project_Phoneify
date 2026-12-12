@@ -14,6 +14,10 @@ const phoneSchema = new mongoose.Schema(
     details: [{
       label: { type: String, trim: true, maxlength: 60 },
       value: { type: String, trim: true, maxlength: 300 },
+      evidence: { type: String, enum: ['admin-entered', 'admin-checked'] },
+      checkMethod: { type: String, trim: true, maxlength: 160 },
+      checkedAt: { type: Date },
+      checkedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', select: false },
     }],
     // Listing visibility is separate from purchasable stock. Older records
     // without this field keep their existing visibility behavior.

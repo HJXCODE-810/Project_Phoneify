@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const mongoose = require('mongoose');
 const Phone = require('../models/Phone');
 const Order = require('../models/Order');
+const { normalizeDetails, recordDetailChecks } = require('../services/listingEvidenceService');
 const { createRestockBatch } = require('../services/restockService');
 const { getStorageKey, normalizeStorageLabel } = require('../services/phoneStorage');
 const { buildBuyCatalog, normalizeModelKey } = require('../services/buyCatalogService');
@@ -160,33 +161,6 @@ async function listPhones(req, res, next) {
   }
 }
 
-function normalizeDetails(value) {
-  if (value === undefined) return { details: undefined };
-  let entries = value;
-  if (typeof entries === 'string') {
-    try {
-      entries = JSON.parse(entries);
-    } catch {
-      return { error: 'Phone details must be valid JSON data' };
-    }
-  }
-  if (!Array.isArray(entries)) return { error: 'Phone details must be a list' };
-  if (entries.length > 30) return { error: 'A phone can have at most 30 optional details' };
-
-  const details = [];
-  for (const entry of entries) {
-    const label = String(entry?.label || '').trim();
-    const detailValue = String(entry?.value || '').trim();
-    if (!label && !detailValue) continue;
-    if (!label || !detailValue) return { error: 'Each optional detail needs both a label and a value' };
-    if (label.length > 60 || detailValue.length > 300) {
-      return { error: 'Optional detail labels are limited to 60 characters and values to 300 characters' };
-    }
-    details.push({ label, value: detailValue });
-  }
-  return { details };
-}
-
 function addPhone(req, res, next) {
   return receiveImage(req, res, next, async () => {
     const model = String(req.body.model || '').trim();
@@ -216,12 +190,13 @@ function addPhone(req, res, next) {
       }
       const unitPrice = existingPrices.length ? existingPrices[0] : price;
       if (req.file) cloudinaryAsset = await uploadToCloudinary(req.file, 'phoneify/buy-catalog');
+      const recordedDetails = recordDetailChecks(normalizedDetails.details, req.user?.id);
       const phoneRecords = Array.from({ length: quantity }, () => ({
         model,
         storage,
         condition,
         price: unitPrice,
-        details: normalizedDetails.details || [],
+        details: recordedDetails,
         images: cloudinaryAsset ? [cloudinaryAsset.url] : [],
         imagePublicId: cloudinaryAsset?.publicId || '',
         isListed: true,
@@ -291,7 +266,7 @@ async function updatePhone(req, res, next) {
     if (req.body.details !== undefined) {
       const normalizedDetails = normalizeDetails(req.body.details);
       if (normalizedDetails.error) return res.status(400).json({ message: normalizedDetails.error });
-      phone.details = normalizedDetails.details;
+      phone.details = recordDetailChecks(normalizedDetails.details, req.user.id);
     }
 
     const changes = {};

@@ -23,7 +23,7 @@ const Navbar = () => {
   };
 
   return (
-    <nav className="bg-white border-b border-gray-200 py-3 px-4 md:py-4 md:px-6 sticky top-0 z-50 shadow-sm">
+    <nav className="phoneify-navbar bg-white border-b border-gray-200 py-3 px-4 md:py-4 md:px-6 sticky top-0 z-50 shadow-sm">
       <div className="container mx-auto flex justify-between items-center">
         {/* Logo */}
         <Link to={user?.role === 'admin' ? '/admin' : '/'} className="flex items-center hover:opacity-80 transition-opacity">

@@ -117,7 +117,7 @@ test('guest phone catalog includes listed out-of-stock devices and optional deta
       isListed: true,
       isAvailable: false,
     },
-    { _id: 'legacy-available', model: 'iPhone 13', isAvailable: true },
+    { _id: 'legacy-available', model: 'iPhone 13', isAvailable: true, details: [{ label: 'Accessories', value: 'Charger', evidence: 'admin-checked', checkMethod: 'Visual check', checkedAt: new Date('2026-12-12'), checkedBy: 'PRIVATE-ADMIN' }] },
   ];
 
   stub(Phone, 'find', (filter) => {
@@ -145,6 +145,8 @@ test('guest phone catalog includes listed out-of-stock devices and optional deta
   assert.equal(response.body.phones[0].isAvailable, false);
   assert.deepEqual(response.body.phones[0].details, [{ label: 'Battery health', value: '86%' }]);
   assert.equal(response.body.products.length, 2);
+  assert.equal(response.body.phones[1].details[0].evidence, 'admin-checked');
+  assert.equal(JSON.stringify(response.body).includes('PRIVATE-ADMIN'), false);
   const iphone14 = response.body.products.find((product) => product.model === 'iPhone 14');
   assert.equal(iphone14.variants[0].storageLabel, '128 GB');
   assert.equal(iphone14.variants[0].availableUnits, 0);
@@ -311,6 +313,19 @@ test('admin batch stock creates one reservable unit per requested quantity with 
   assert.equal(response.body.phones.length, 3);
   assert.ok(response.body.phones.every((phone) => phone.storage === '1 TB'));
   assert.ok(response.body.phones.every((phone) => phone.isAvailable && phone.isListed));
+});
+
+test('checked listing details receive server audit metadata while legacy detail input stays unchanged', async () => {
+  stub(Phone, 'create', async (records) => records.map((phone) => ({ _id: 'checked-unit', ...phone })));
+  const response = await invokeController(phoneAdminController.addPhone, {
+    user: { id: 'admin-checker' }, headers: { 'content-type': 'application/json' },
+    body: { model: 'iPhone 13', storage: '128GB', condition: 'Good', price: 25000, details: [{ label: 'Battery health', value: '86%', evidence: 'admin-checked', checkMethod: 'Read Settings', checkedAt: 'forged', checkedBy: 'forged' }] },
+  });
+  assert.equal(response.statusCode, 201);
+  const detail = response.body.phone.details[0];
+  assert.equal(detail.evidence, 'admin-checked');
+  assert.equal(detail.checkedBy, 'admin-checker');
+  assert.ok(detail.checkedAt instanceof Date);
 });
 
 test('restocking a storage variant inherits its single saved price', async () => {

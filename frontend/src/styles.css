@@ -4,6 +4,20 @@
 @tailwind components;
 @tailwind utilities;
 
+@media (display-mode: standalone) {
+  .phoneify-app-shell { min-height: 100dvh; }
+  body {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .phoneify-navbar { padding-top: calc(0.75rem + env(safe-area-inset-top)); }
+}
+
+@media (display-mode: standalone) and (min-width: 768px) {
+  .phoneify-navbar { padding-top: calc(1rem + env(safe-area-inset-top)); }
+}
+
 @layer base {
   :root {
     --background: 0 0% 100%;

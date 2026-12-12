@@ -241,6 +241,10 @@ The `VITE_` support values are public website contact details, not secrets. Neve
 
 ---
 
+## Install on a phone
+
+Open **Install Phoneify** in the footer, or visit `/install`. Supported browsers can install the site as a standalone app; the page also provides iPhone/iPad and Android instructions. App icons and a generic offline reconnect page are included. Login, current inventory, and order actions require an internet connection. See [VERCEL_DEPLOYMENT.md](VERCEL_DEPLOYMENT.md#installable-phoneify-app) for production-preview and device verification instructions.
+
 ## 📧 Email System
 
 ### Dual-Layer Architecture
@@ -289,6 +293,8 @@ node scripts/testEmailServices.js
 ## 🧪 Testing
 
 ### Marketplace workflow checks
+
+For the synthetic buyer/seller browser walkthrough at desktop and mobile sizes, see [frontend/e2e/README.md](frontend/e2e/README.md). Run `npm run test:e2e` from `frontend/` after installing Playwright Chromium. The walkthrough uses mocked APIs and does not send real orders or emails.
 
 From the repository root, run:
 

@@ -6,6 +6,9 @@ import {
   setBuyVariantPrice,
 } from '../api/phoneAdmin';
 import { formatStorageLabel, parseStorageLabel } from '../utils/phoneStorage';
+import { copyListingDetails } from '../utils/listingEvidence';
+import ListingDetailFields from './ListingDetailFields';
+import AdminListingDetailsEditor from './AdminListingDetailsEditor';
 
 const emptyDraft = { model: '', storageAmount: '', storageUnit: 'GB', condition: '', price: '', details: [] };
 
@@ -29,6 +32,7 @@ export default function AdminPhoneInventory() {
   const [variantPriceConflicts, setVariantPriceConflicts] = useState({});
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [reviewUnit, setReviewUnit] = useState(null);
   const createFormRef = useRef(null);
   const stockRequest = useRef(null);
   const creating = useRef(false);
@@ -75,7 +79,7 @@ export default function AdminPhoneInventory() {
       for (const [key, value] of Object.entries(newPhone)) {
         if (key === 'storageAmount' || key === 'storageUnit') continue;
         const optionalDetails = key === 'details'
-          ? value.filter((detail) => detail.label.trim() && detail.value.trim())
+          ? value.filter((detail) => detail.label.trim() || detail.value.trim())
           : value;
         formData.append(key, key === 'details' ? JSON.stringify(optionalDetails) : value);
       }
@@ -162,22 +166,12 @@ export default function AdminPhoneInventory() {
       condition: sourceUnit?.condition || '',
       price: sourceUnit ? String(sourceUnit.price ?? '') : '',
       quantity: '1',
-      details: (sourceUnit?.details || []).map((detail) => ({
-        label: detail.label || '',
-        value: detail.value || '',
-      })),
+      details: copyListingDetails(sourceUnit?.details),
     });
     setNewImage(null);
     setError('');
     setMessage(`Add newly procured ${product.model} ${variant.storageLabel} units below. Existing unavailable units stay unavailable.`);
     createFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  };
-
-  const updateNewDetail = (index, field, value) => {
-    setNewPhone((current) => ({
-      ...current,
-      details: current.details.map((detail, detailIndex) => detailIndex === index ? { ...detail, [field]: value } : detail),
-    }));
   };
 
   const inputClass = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100';
@@ -212,15 +206,9 @@ export default function AdminPhoneInventory() {
           <div>
             <p className="text-sm font-semibold text-gray-800">Optional buyer-visible details</p>
             <p className="text-xs text-gray-500">Add only what you know for this device, such as battery health, age, color, or specifications. These details are visible to customers; do not enter IMEI, ID, or private customer data.</p>
+            <p className="mt-2 text-xs text-gray-600">Choose Checked by admin only after checking that detail on every unit being added. Record how you checked it. Restocking copies values but requires new checks.</p>
           </div>
-          {newPhone.details.map((detail, index) => (
-            <div key={`new-detail-${index}`} className="grid gap-2 md:grid-cols-[1fr_2fr_auto]">
-              <input aria-label={`Detail ${index + 1} name`} value={detail.label} onChange={(event) => updateNewDetail(index, 'label', event.target.value)} className={inputClass} placeholder="Detail name (optional)" />
-              <input aria-label={`Detail ${index + 1} value`} value={detail.value} onChange={(event) => updateNewDetail(index, 'value', event.target.value)} className={inputClass} placeholder="Detail value" />
-              <button type="button" onClick={() => setNewPhone((current) => ({ ...current, details: current.details.filter((_, detailIndex) => detailIndex !== index) }))} className="rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-600">Remove</button>
-            </div>
-          ))}
-          <button type="button" onClick={() => setNewPhone((current) => ({ ...current, details: [...current.details, { label: '', value: '' }] }))} className="rounded-lg border border-emerald-700 px-3 py-2 text-sm font-medium text-emerald-700">Add optional detail</button>
+          <ListingDetailFields details={newPhone.details} onChange={(details) => setNewPhone((current) => ({ ...current, details }))} />
         </div>
         <div className="md:col-span-2 lg:col-span-6"><button disabled={saving} className="rounded-lg bg-emerald-600 px-5 py-2.5 font-semibold text-white hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-60">{saving ? 'Adding…' : 'Add units to Buy inventory'}</button></div>
       </form>
@@ -275,6 +263,11 @@ export default function AdminPhoneInventory() {
                     </div>
                 </div>
                 <p className="mt-3 border-t border-gray-100 pt-3 text-xs text-gray-500">Physical units are tracked separately for stock and reservations. Set price and listing visibility once for each storage variant above.</p>
+                <details className="mt-4 rounded-lg border border-gray-200 p-3">
+                  <summary className="cursor-pointer text-sm font-semibold text-gray-800">Review individual unit details</summary>
+                  <div className="mt-3 flex flex-wrap gap-2">{product.units.map((phone) => <button key={phone._id} type="button" disabled={!phone.isAvailable} onClick={() => setReviewUnit(phone)} className="rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-800 disabled:opacity-50">{phone.storage} · #{phone._id.slice(-8).toUpperCase()}{!phone.isAvailable ? ' · Unavailable' : ''}</button>)}</div>
+                  {reviewUnit && product.units.some((phone) => phone._id === reviewUnit._id) && <AdminListingDetailsEditor key={reviewUnit._id} phone={reviewUnit} onClose={() => setReviewUnit(null)} onSaved={() => { setReviewUnit(null); setMessage('Unit listing details saved.'); loadPhones(); }} />}
+                </details>
               </article>
             );
           })}

@@ -6,6 +6,7 @@ import { createOrder } from '../api/orders';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
 import './BuyPage.css';
+import ListingEvidence from '../components/ListingEvidence';
 
 const PhoneCardImage = ({ phone }) => {
   const [failed, setFailed] = useState(false);
@@ -307,6 +308,7 @@ const BuyPage = () => {
               <div>
                 <h2 id="phone-details-title" className="text-2xl font-bold text-gray-900">{detailsPhone.model}</h2>
                 <p className="mt-1 text-gray-600">{detailsPhone.storage} · {detailsPhone.condition}</p>
+                <p className="mt-1 text-xs text-gray-500">Condition label entered by admin</p>
               </div>
               <button type="button" onClick={() => setDetailsPhone(null)} className="rounded-lg px-3 py-2 text-gray-600 hover:bg-gray-100" aria-label="Close phone details">Close</button>
             </div>
@@ -318,21 +320,7 @@ const BuyPage = () => {
               </span>
             </div>
 
-            <section className="mt-6">
-              <h3 className="font-semibold text-gray-900">Device details</h3>
-              {detailsPhone.details?.length ? (
-                <dl className="mt-3 divide-y divide-gray-100 rounded-xl border border-gray-200 px-4">
-                  {detailsPhone.details.map((detail, index) => (
-                    <div key={`${detailsPhone._id}-detail-${index}`} className="grid gap-1 py-3 sm:grid-cols-[1fr_2fr]">
-                      <dt className="text-sm font-medium text-gray-600">{detail.label}</dt>
-                      <dd className="text-sm text-gray-900">{detail.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              ) : (
-                <p className="mt-2 rounded-lg bg-gray-50 p-4 text-sm text-gray-600">No additional device details have been provided for this listing.</p>
-              )}
-            </section>
+            <ListingEvidence details={detailsPhone.details} />
 
             <div className="mt-6 flex justify-end gap-3">
               <button type="button" onClick={() => setDetailsPhone(null)} className="rounded-lg border border-gray-300 px-4 py-2 font-medium text-gray-700 hover:bg-gray-50">Close</button>

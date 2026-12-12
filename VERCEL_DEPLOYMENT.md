@@ -2,6 +2,18 @@
 
 After renaming the Render backend, copy its exact URL from the Render dashboard. The examples below use `https://your-phoneify-service.onrender.com` as a placeholder.
 
+## Installable Phoneify app
+
+The frontend includes a Web App Manifest (`public/manifest.webmanifest`), 192px/512px app icons, a maskable icon and a 180px Apple touch icon. Installed windows use standalone display with safe-area spacing. The footer links to `/install`, which offers the browser's install prompt when available and manual instructions for Android and iPhone/iPad. Browser and device support determines whether the install option appears.
+
+`src/pwa.js` registers `/sw.js` only for production builds in a secure context (HTTPS, or a browser-trusted local origin). Vite development does not register the worker. To inspect a local production build, run `npm run build` then `npm run preview` from `frontend/`. On a phone accessing a computer's plain-HTTP LAN address, service-worker installation is usually unavailable; use the HTTPS deployment for device testing.
+
+The worker caches only the generic offline page and public app icons. Navigations use the network and fall back to the reconnect page on network failure. It never caches account/order HTML, API responses, identity files, catalog responses or version checks, and never queues or replays mutations. Existing React views can still show their normal connection errors when connectivity drops. Authentication and all workflow actions require the backend connection.
+
+The Vercel rewrite excludes `/sw.js`, `/manifest.webmanifest`, `/offline.html`, `/pwa/*` and `/version.json` so these files are served as files rather than React HTML. Worker and manifest headers require revalidation. Worker updates wait for open tabs to finish naturally; no worker-triggered forced reload was added. Only obsolete caches with the `phoneify-offline-` prefix are removed. If fallback files change, increment the cache version in `public/sw.js`.
+
+Before claiming device installation is verified, check the deployed HTTPS site on Android Chrome and iOS Safari: install from `/install` or the browser menu, relaunch from the home screen, verify the icon and standalone layout, then disconnect and reload to see the reconnect page. Reconnect and verify normal browsing/login/order behavior. Do not submit real orders for this check. Deployment and physical-device installation have not been performed as part of the local implementation.
+
 Now let's deploy your frontend to Vercel!
 
 ---

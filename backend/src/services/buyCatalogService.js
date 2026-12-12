@@ -1,4 +1,5 @@
 const { getStorageKey, normalizeStorageLabel } = require('./phoneStorage');
+const { toBuyerDetails } = require('./listingEvidenceService');
 
 function normalizeModelKey(value) {
   return String(value || '')
@@ -19,10 +20,13 @@ function offerKey(phone) {
   return JSON.stringify({
     condition: String(phone.condition || '').trim().toLowerCase(),
     price: Number(phone.price || 0),
-    details: (phone.details || [])
+    details: toBuyerDetails(phone.details)
       .map((detail) => ({
         label: String(detail.label || '').trim().toLowerCase(),
         value: String(detail.value || '').trim(),
+        evidence: detail.evidence || 'admin-entered',
+        checkMethod: detail.checkMethod || '',
+        checkedAt: detail.checkedAt || null,
       }))
       .sort((left, right) => left.label.localeCompare(right.label) || left.value.localeCompare(right.value)),
   });
@@ -35,7 +39,7 @@ function toBuyerPhone(phone) {
     storage: normalizeStorageLabel(phone.storage) || phone.storage,
     condition: phone.condition,
     price: phone.price,
-    details: phone.details || [],
+    details: toBuyerDetails(phone.details),
     images: phone.images || [],
     isListed: phone.isListed,
     isAvailable: phone.isAvailable === true,
@@ -78,7 +82,7 @@ function buildBuyCatalog(phones, { includeHidden = false } = {}) {
         return {
           condition: samplePhone.condition || '',
           price: Number(samplePhone.price || 0),
-          details: samplePhone.details || [],
+          details: toBuyerDetails(samplePhone.details),
           image: samplePhone.images?.[0] || '',
           totalUnits: offerUnits.length,
           availableUnits: availableUnits.length,
