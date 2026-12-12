@@ -71,6 +71,14 @@ function getOrderStatusLockReason(order) {
   return null;
 }
 
+function isOrderTerminal(order) {
+  return ['completed', 'delivered', 'cancelled', 'cancelled-by-customer'].includes(order?.status);
+}
+
+function hasReviewableCancellationRequest(order) {
+  return order?.tradeInDetails?.cancellationRequest?.status === 'requested' && !isOrderTerminal(order);
+}
+
 function OrderStatusAction({ order, onChange }) {
   const lockReason = getOrderStatusLockReason(order);
   const options = order.isTradeIn && !lockReason
@@ -570,6 +578,12 @@ const AdminPage = () => {
   const handleApproveCancellation = async () => {
     if (!cancellationOrder) return;
 
+    if (!hasReviewableCancellationRequest(cancellationOrder)) {
+      alert('This order is already closed or the request is no longer pending. Refresh the order list.');
+      await loadData();
+      return;
+    }
+
     if (!confirm('Approve this cancellation request? Order will be marked as cancelled.')) return;
 
     try {
@@ -582,6 +596,11 @@ const AdminPage = () => {
       await loadData();
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to approve cancellation');
+      if (err.response?.status === 409) {
+        setShowCancellationModal(false);
+        setCancellationOrder(null);
+        await loadData();
+      }
     } finally {
       setProcessingCancellation(false);
     }
@@ -590,6 +609,12 @@ const AdminPage = () => {
   // NEW: Handle cancellation request rejection
   const handleRejectCancellation = async () => {
     if (!cancellationOrder) return;
+
+    if (!hasReviewableCancellationRequest(cancellationOrder)) {
+      alert('This order is already closed or the request is no longer pending. Refresh the order list.');
+      await loadData();
+      return;
+    }
 
     if (!cancellationRejectionNotes.trim()) {
       alert('Please provide a reason for rejection');
@@ -608,6 +633,11 @@ const AdminPage = () => {
       await loadData();
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to reject cancellation');
+      if (err.response?.status === 409) {
+        setShowCancellationModal(false);
+        setCancellationOrder(null);
+        await loadData();
+      }
     } finally {
       setProcessingCancellation(false);
     }
@@ -1313,7 +1343,7 @@ const AdminPage = () => {
                       </td>
                       <td className="px-6 py-4">
                         {/* NEW: Cancellation request status */}
-                        {order.tradeInDetails?.cancellationRequest?.status === 'requested' ? (
+                        {order.tradeInDetails?.cancellationRequest?.status === 'requested' && !isOrderTerminal(order) ? (
                           <div className="flex items-center gap-2">
                             <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">
                               ⚠️ Cancellation Request
@@ -1328,6 +1358,10 @@ const AdminPage = () => {
                               Review
                             </button>
                           </div>
+                        ) : order.tradeInDetails?.cancellationRequest?.status === 'requested' ? (
+                          <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-orange-100 text-orange-800" title="Refresh or reconcile this closed order before review">
+                            ⚠️ Closed · request pending
+                          </span>
                         ) : order.status === 'cancelled-by-customer' ? (
                           <div className="flex min-w-[12rem] flex-col items-start gap-2">
                             <span className="inline-flex whitespace-nowrap items-center rounded-full bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-800">
@@ -2737,15 +2771,24 @@ const AdminPage = () => {
               {/* Request status and underlying order status */}
               <div className="bg-blue-50 rounded-xl p-4">
                 <h3 className="font-semibold text-gray-900 mb-2">Cancellation Request Status</h3>
+                {!hasReviewableCancellationRequest(cancellationOrder) && (
+                  <p className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-900">
+                    This order is already closed or this request is no longer pending. Refresh the order list before taking action.
+                  </p>
+                )}
                 <p className="text-sm text-gray-600">
                   <span className="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800">
-                    ⏳ Pending Admin Review
+                    {hasReviewableCancellationRequest(cancellationOrder) ? '⏳ Pending Admin Review' : '⚠️ Closed or already reviewed'}
                   </span>
                 </p>
                 <p className="text-sm text-gray-700 mt-3">
                   Order status: <span className="font-semibold">{(cancellationOrder.status || 'unknown').replaceAll('-', ' ').toUpperCase()}</span>
                 </p>
-                <p className="text-xs text-gray-600 mt-1">The order changes to CANCELLED only after you approve this request.</p>
+                <p className="text-xs text-gray-600 mt-1">
+                  {hasReviewableCancellationRequest(cancellationOrder)
+                    ? 'The order changes to CANCELLED only after you approve this request.'
+                    : 'This order is already closed. No cancellation decision can be applied.'}
+                </p>
                 <p className="text-xs text-gray-500 mt-2">
                   Requested on: {new Date(cancellationOrder.tradeInDetails?.cancellationRequest?.requestedAt).toLocaleString('en-IN')}
                 </p>
@@ -2771,7 +2814,7 @@ const AdminPage = () => {
                 <div className="flex gap-3">
                   <button
                     onClick={handleApproveCancellation}
-                    disabled={processingCancellation}
+                    disabled={processingCancellation || !hasReviewableCancellationRequest(cancellationOrder)}
                     className="flex-1 px-6 py-3 bg-red-500 text-white rounded-xl hover:bg-red-600 font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2"
                   >
                     {processingCancellation ? (
@@ -2790,7 +2833,7 @@ const AdminPage = () => {
                   </button>
                   <button
                     onClick={handleRejectCancellation}
-                    disabled={processingCancellation || !cancellationRejectionNotes.trim()}
+                    disabled={processingCancellation || !hasReviewableCancellationRequest(cancellationOrder) || !cancellationRejectionNotes.trim()}
                     className="flex-1 px-6 py-3 bg-blue-500 text-white rounded-xl hover:bg-blue-600 font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2"
                   >
                     {processingCancellation ? (

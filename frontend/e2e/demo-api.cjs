@@ -48,6 +48,16 @@ async function mockDemoApi(context) {
       const orderId = url.searchParams.get('orderId');
       calls.myOrderIds.push(orderId);
       const selectedOrders = orderId ? orders.filter((order) => order._id === orderId && order.isTradeIn) : orders;
+      if (orderId) {
+        // Simulate an API that returns the full trade-in list; the focused page
+        // must still show only the order requested by the dashboard link.
+        return reply({ orders: [...selectedOrders, {
+          _id: '000000000000000000000033',
+          isTradeIn: true,
+          status: 'pending',
+          tradeInDetails: { model: 'iPhone 12', storage: '64 GB' },
+        }] });
+      }
       return reply({ orders: selectedOrders });
     }
     if (key === 'GET /api/orders/id-verification/status') return reply({ isUploaded: false, verifiedByAdmin: false });

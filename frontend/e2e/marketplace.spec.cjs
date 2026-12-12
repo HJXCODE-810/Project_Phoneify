@@ -93,12 +93,18 @@ test('buyer and seller walkthrough with synthetic data', async ({ page, context 
     await checkLayout(page);
     await capture(page, testInfo, 'buyer-and-seller-dashboard');
 
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await page.getByRole('link', { name: 'View trade-in details and offers' }).click();
     await expect(page).toHaveURL(/\/my-sell-orders\?orderId=000000000000000000000032$/);
-    await expect(page.getByRole('heading', { name: 'My Sell Orders', exact: true })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(page.getByRole('heading', { name: 'Trade-in Order Details', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'iPhone 13 (128 GB)', exact: true })).toHaveCount(1);
+    await expect(page.getByRole('heading', { name: 'iPhone 12 (64 GB)', exact: true })).toHaveCount(0);
     expect(calls.myOrderIds).toContain('000000000000000000000032');
     await checkLayout(page);
+    await page.getByRole('button', { name: '← Back' }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.getByRole('heading', { name: 'Your Orders', exact: true })).toBeVisible();
   });
   expect(calls.unexpected).toEqual([]);
   expect(errors).toEqual([]);

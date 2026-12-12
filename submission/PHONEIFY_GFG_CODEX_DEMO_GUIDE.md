@@ -2,7 +2,9 @@
 
 Use a demo account and synthetic phone/order data. Do not expose real identity documents, customer details, OTPs, or live secrets. Adapt the duration to the contest slot.
 
-The source includes a public synthetic project storyboard at `/project-demo` and a homepage link labeled **Explain the phone lifecycle**. The hosted URL will work after this route fix reaches `main` and Vercel builds it. The page uses synthetic states and editable assumption values, makes no API calls, and does not demonstrate a completed live transaction. Use it to explain the intended lifecycle, then show real product screens only when a safe demo environment and synthetic records are available.
+The source includes a public [synthetic project storyboard](https://phoneify.vercel.app/project-demo) at `/project-demo` and a homepage link labeled **Explain the phone lifecycle**. The hosted page is reachable. It uses synthetic states and editable assumption values, makes no API calls, and does not demonstrate a completed live transaction. Use it to explain the intended lifecycle, then show real product screens only when a safe demo environment and synthetic records are available.
+
+The final presentation includes 11 owner-supplied product screenshots across customer, executive, and admin workflows. Contact details are masked; treat captured screen values as UI examples, not evidence of business outcomes.
 
 ## Walkthrough
 
