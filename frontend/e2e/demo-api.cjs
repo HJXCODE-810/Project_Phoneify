@@ -20,7 +20,7 @@ const imei = '000000000000000'; // Deliberately synthetic; no real device identi
 
 async function mockDemoApi(context) {
   const orders = [];
-  const calls = { purchases: [], quotes: [], sells: [], unexpected: [] };
+  const calls = { purchases: [], quotes: [], sells: [], myOrderIds: [], unexpected: [] };
   let available = true;
   await context.route('**/*', async (route) => {
     const request = route.request();
@@ -44,7 +44,12 @@ async function mockDemoApi(context) {
       orders.push(order);
       return reply({ order }, 201);
     }
-    if (key === 'GET /api/orders/my') return reply({ orders });
+    if (key === 'GET /api/orders/my') {
+      const orderId = url.searchParams.get('orderId');
+      calls.myOrderIds.push(orderId);
+      const selectedOrders = orderId ? orders.filter((order) => order._id === orderId && order.isTradeIn) : orders;
+      return reply({ orders: selectedOrders });
+    }
     if (key === 'GET /api/orders/id-verification/status') return reply({ isUploaded: false, verifiedByAdmin: false });
     if (key === 'GET /api/sell/catalog') return reply({ devices: [{ _id: deviceId, brand: 'Apple', model: phone.model, displayName: 'Apple iPhone 13', coverImage: phone.images[0], variants: [{ _id: variantId, storageLabel: phone.storage, approxPrice: quote.basePrice, isActive: true }] }] });
     if (key === 'GET /api/sell/questions') return reply({ questions });

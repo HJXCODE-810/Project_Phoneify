@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import TradeInPriceSummary from '../components/TradeInPriceSummary';
 import { expectedTradeInOffer, getTradeInPrices, formatTradeInMoney, getIdVerificationLabel, getTradeInProgress } from '../utils/tradeInPresentation';
@@ -6,17 +7,19 @@ import { canGenerateTradeInBill, openTradeInBill } from '../utils/tradeInBill';
 import Button from '../components/Button';
 import { getMyOrders, updatePickupSlot, requestCancellation, cancelByCustomer, uploadIdDocument, getIdVerificationStatus, proposeNegotiation, acceptCounterOffer } from '../api/orders';
 import { fetchAvailableSlots } from '../api/sell';
-import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
+import PhoneCatalogImage from '../components/PhoneCatalogImage';
 import { getUser } from '../api/client';
 import { getQueryUserId, queryKeys } from '../utils/queryKeys';
 
 const MySellOrdersPage = () => {
   const queryClient = useQueryClient();
-  const sellOrdersQueryKey = queryKeys.memberSellOrders(getQueryUserId(getUser()));
+  const [searchParams] = useSearchParams();
+  const focusedOrderId = searchParams.get('orderId') || '';
+  const sellOrdersQueryKey = queryKeys.memberSellOrders(getQueryUserId(getUser()), focusedOrderId || null);
   const sellOrdersQuery = useQuery({
     queryKey: sellOrdersQueryKey,
     queryFn: async () => {
-      const { orders: myOrders = [] } = await getMyOrders();
+      const { orders: myOrders = [] } = await getMyOrders(focusedOrderId || undefined);
       return myOrders.filter((order) => order.isTradeIn && order.tradeInDetails);
     },
     staleTime: 0,
@@ -325,9 +328,16 @@ const MySellOrdersPage = () => {
             <h1 className="text-4xl font-bold text-gray-900 mb-2">My Sell Orders</h1>
             <p className="text-gray-600">Track your device trade-in orders and manage pickup slots</p>
           </div>
-          <button type="button" onClick={loadOrders} disabled={sellOrdersQuery.isFetching} className="rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-wait disabled:opacity-60">
-            {sellOrdersQuery.isFetching ? 'Refreshing…' : 'Refresh'}
-          </button>
+          <div className="flex items-center gap-3">
+            {focusedOrderId && (
+              <Link to="/my-sell-orders" className="text-sm font-semibold text-emerald-800 underline">
+                All sell orders
+              </Link>
+            )}
+            <button type="button" onClick={loadOrders} disabled={sellOrdersQuery.isFetching} className="rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-wait disabled:opacity-60">
+              {sellOrdersQuery.isFetching ? 'Refreshing…' : 'Refresh'}
+            </button>
+          </div>
         </div>
 
         {error && (
@@ -338,10 +348,21 @@ const MySellOrdersPage = () => {
 
         {error && orders.length === 0 ? <button type="button" onClick={loadOrders} className="rounded-xl border border-red-200 bg-white px-4 py-3 font-semibold text-red-800">Retry loading orders</button> : orders.length === 0 ? (
           <div className="text-center py-16 bg-white rounded-3xl border border-gray-200">
-            <p className="text-gray-600 mb-4">You haven't placed any sell orders yet.</p>
-            <a href="/sell" className="text-emerald-600 hover:text-emerald-700 font-semibold">
-              Start selling your device →
-            </a>
+            {focusedOrderId ? (
+              <>
+                <p className="text-gray-600 mb-4">That trade-in order could not be found.</p>
+                <Link to="/my-sell-orders" className="text-emerald-600 hover:text-emerald-700 font-semibold">
+                  View all sell orders →
+                </Link>
+              </>
+            ) : (
+              <>
+                <p className="text-gray-600 mb-4">You haven't placed any sell orders yet.</p>
+                <a href="/sell" className="text-emerald-600 hover:text-emerald-700 font-semibold">
+                  Start selling your device →
+                </a>
+              </>
+            )}
           </div>
         ) : (
           <>
@@ -404,12 +425,16 @@ const MySellOrdersPage = () => {
 
             <div className="space-y-6">{orders.map((order) => {
               const dateExceeded = isDateExceeded(order.tradeInDetails.pickupSlot?.date);
-              const showExceededWarning = dateExceeded && ['pending', 'assigned'].includes(order.status);
+              const cancellationRequest = order.tradeInDetails.cancellationRequest;
+              const cancellationStatus = cancellationRequest?.status || 'none';
+              const cancellationPending = cancellationStatus === 'requested';
+              const showExceededWarning = dateExceeded && ['pending', 'assigned'].includes(order.status) && !cancellationPending;
               const pickupDate = order.tradeInDetails.pickupSlot?.date;
               const isTodaySlot =
                 pickupDate &&
                 isSameDay(pickupDate, new Date()) &&
-                ['pending', 'assigned'].includes(order.status);
+                ['pending', 'assigned'].includes(order.status) &&
+                !cancellationPending;
               
               return (
               <div key={order._id} className="bg-white rounded-3xl border border-gray-200 shadow-sm overflow-hidden">
@@ -437,13 +462,13 @@ const MySellOrdersPage = () => {
                 <div className={`bg-gradient-to-r ${showExceededWarning ? 'from-red-50 to-orange-50' : 'from-emerald-50 to-teal-50'} border-b border-gray-200 px-8 py-6`}>
                   <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                     <div className="flex items-center gap-4">
-                      {order.tradeInDetails.deviceId?.coverImage && (
-                        <img
-                          src={getOptimizedCloudinaryUrl(order.tradeInDetails.deviceId.coverImage, 240)}
-                          alt={order.tradeInDetails.deviceId.displayName || order.tradeInDetails.model}
-                          className="h-20 w-20 shrink-0 rounded-lg bg-white object-cover"
-                        />
-                      )}
+                      <PhoneCatalogImage
+                        model={order.tradeInDetails.deviceId?.model || order.tradeInDetails.model}
+                        coverImage={order.tradeInDetails.deviceId?.coverImage}
+                        label={order.tradeInDetails.deviceId?.displayName || order.tradeInDetails.model}
+                        width={240}
+                        className="h-20 w-20 shrink-0 rounded-lg bg-white object-contain"
+                      />
                       <div>
                         <p className="text-sm text-gray-600 mb-1">Order #{order._id.toString().slice(-8).toUpperCase()}</p>
                         <h3 className="text-2xl font-bold text-gray-900">
@@ -545,7 +570,7 @@ const MySellOrdersPage = () => {
                           )}
                           
                           {/* Check if date has exceeded 2-day window */}
-                          {isDateExceeded(order.tradeInDetails.pickupSlot.date) && ['pending', 'assigned'].includes(order.status) && (
+                          {isDateExceeded(order.tradeInDetails.pickupSlot.date) && ['pending', 'assigned'].includes(order.status) && !cancellationPending && (
                             <div className="bg-red-100 border-2 border-red-300 rounded-xl p-4 mb-4">
                               <div className="flex items-start gap-2 mb-3">
                                 <span className="text-xl">⚠️</span>
@@ -555,7 +580,7 @@ const MySellOrdersPage = () => {
                                   </p>
                                   <p className="text-xs text-red-700">
                                     This pickup date was {getDaysOverdue(order.tradeInDetails.pickupSlot.date)} days ago. 
-                                    Please extend your window or cancel the order.
+                                    Request a new window or cancellation review. The order stays active until a cancellation request is approved.
                                   </p>
                                 </div>
                               </div>
@@ -578,7 +603,7 @@ const MySellOrdersPage = () => {
                                   }}
                                   className="flex-1 bg-red-500 hover:bg-red-600 text-white font-semibold py-2 px-3 rounded-lg transition-colors text-sm"
                                 >
-                                  ❌ Cancel Order
+                                  ❌ Request Cancellation
                                 </button>
                               </div>
                             </div>
@@ -590,7 +615,7 @@ const MySellOrdersPage = () => {
                             </p>
                           )}
                           
-                          {['pending', 'assigned'].includes(order.status) && !isDateExceeded(order.tradeInDetails.pickupSlot.date) && (
+                          {['pending', 'assigned'].includes(order.status) && !isDateExceeded(order.tradeInDetails.pickupSlot.date) && !cancellationPending && (
                             <button
                               onClick={() => {
                                 setSelectedOrderId(order._id);
@@ -739,21 +764,26 @@ const MySellOrdersPage = () => {
                   )}
 
                   {/* Cancellation Section */}
-                  {order.tradeInDetails.cancellationRequest?.status !== 'none' && (
+                  {cancellationStatus !== 'none' && (
                     <div className="bg-red-50 border border-red-200 rounded-2xl p-6 mb-8">
                       <p className="text-sm font-semibold text-red-800 uppercase tracking-wide mb-4">⚠️ Cancellation Request</p>
                       <p className="text-sm text-gray-700 mb-2">
-                        <span>Status:</span>{' '}
-                        <span className={`font-semibold ${getCancellationStatusBadge(order.tradeInDetails.cancellationRequest.status)}`}>
-                          {order.tradeInDetails.cancellationRequest.status.toUpperCase()}
+                        <span>Request status:</span>{' '}
+                        <span className={`font-semibold ${getCancellationStatusBadge(cancellationStatus)}`}>
+                          {cancellationStatus.toUpperCase()}
                         </span>
                       </p>
+                      {cancellationPending && (
+                        <p className="text-sm text-gray-700 mb-2">
+                          Your order remains {order.status.replaceAll('-', ' ').toUpperCase()} until an admin reviews this request. It will be marked cancelled if approved.
+                        </p>
+                      )}
                       <p className="text-sm text-gray-700 mb-2">
-                        Reason: {order.tradeInDetails.cancellationRequest.reason}
+                        Reason: {cancellationRequest.reason}
                       </p>
-                      {order.tradeInDetails.cancellationRequest.rejectionNotes && (
+                      {cancellationRequest.rejectionNotes && (
                         <p className="text-sm text-red-700 mt-2">
-                          Admin Notes: {order.tradeInDetails.cancellationRequest.rejectionNotes}
+                          Admin Notes: {cancellationRequest.rejectionNotes}
                         </p>
                       )}
                     </div>
@@ -762,7 +792,7 @@ const MySellOrdersPage = () => {
                   {/* Action Buttons */}
                   <div className="flex flex-wrap gap-3">
                     {['pending', 'assigned'].includes(order.status) &&
-                      order.tradeInDetails.cancellationRequest?.status !== 'requested' && (
+                      cancellationStatus !== 'requested' && (
                         <button
                           onClick={() => {
                             setSelectedOrderId(order._id);

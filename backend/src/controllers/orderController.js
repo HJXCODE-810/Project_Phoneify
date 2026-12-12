@@ -106,7 +106,17 @@ async function createOrder(req, res, next) {
 
 async function getMyOrders(req, res, next) {
   try {
-    const orders = await Order.find({ customerId: req.user.id })
+    const orderFilter = { customerId: req.user.id };
+    if (req.query?.orderId !== undefined) {
+      const { orderId } = req.query;
+      if (typeof orderId !== 'string' || !/^[a-fA-F0-9]{24}$/.test(orderId)) {
+        return res.status(400).json({ message: 'orderId must be a valid ID' });
+      }
+      orderFilter._id = new mongoose.Types.ObjectId(orderId);
+      orderFilter.isTradeIn = true;
+    }
+
+    const orders = await Order.find(orderFilter)
       .populate({
         path: 'phoneId',
         select: 'model storage condition price images isAvailable',
@@ -772,6 +782,10 @@ async function updatePickupSlot(req, res, next) {
       return res.status(403).json({ message: 'Unauthorized' });
     }
 
+    if (hasPendingCancellationRequest(order)) {
+      return res.status(409).json({ message: 'Resolve the pending cancellation request before changing the pickup date' });
+    }
+
     // Store previous slot info
     const previousDate = order.tradeInDetails.pickupSlot?.date;
 
@@ -919,6 +933,10 @@ async function cancelByCustomer(req, res, next) {
 
     if (order.customerId.toString() !== req.user.id) {
       return res.status(403).json({ message: 'Unauthorized' });
+    }
+
+    if (hasPendingCancellationRequest(order)) {
+      return res.status(409).json({ message: 'Resolve the pending cancellation request before cancelling the order directly' });
     }
 
     if (isTerminalOrderStatus(order)) {

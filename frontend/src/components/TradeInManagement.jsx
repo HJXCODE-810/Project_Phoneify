@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import SellPricingPage from '../pages/SellPricingPage';
 import { getModelTradeIns, getCompletedDealPrice } from '../utils/tradeInInventory';
+import PhoneCatalogImage from './PhoneCatalogImage';
 
 const money = (value) => `₹${value.toLocaleString('en-IN')}`;
 const closed = new Set(['completed', 'cancelled', 'cancelled-by-customer', 'delivered']);
@@ -42,7 +43,7 @@ export default function TradeInManagement({ devices, orders, onRefresh, onAdd, o
             const pending = matching.filter((order) => !closed.has(order.status));
             const recorded = completed.map(getCompletedDealPrice).filter((amount) => amount !== null);
             return <article key={device._id} className="min-w-0 rounded-2xl border border-gray-200 bg-white p-5 text-gray-900 shadow-sm">
-              <div className="flex flex-wrap items-start justify-between gap-2"><h3 className="text-lg font-bold text-gray-900">{device.displayName || device.model}</h3><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${device.isActive === false ? 'bg-gray-100 text-gray-600' : 'bg-emerald-50 text-emerald-800'}`}>{device.isActive === false ? 'Disabled' : 'Accepting trade-ins'}</span></div>
+              <div className="flex flex-wrap items-start justify-between gap-2"><div className="flex items-center gap-3"><PhoneCatalogImage model={device.model} coverImage={device.coverImage} label={device.displayName || device.model} width={240} className="h-16 w-16 shrink-0 rounded-lg bg-gray-50 object-contain p-1" /><h3 className="text-lg font-bold text-gray-900">{device.displayName || device.model}</h3></div><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${device.isActive === false ? 'bg-gray-100 text-gray-600' : 'bg-emerald-50 text-emerald-800'}`}>{device.isActive === false ? 'Disabled' : 'Accepting trade-ins'}</span></div>
               <p className="mt-2 text-sm text-gray-500">{(device.variants || []).map((variant) => variant.storageLabel).join(' · ') || 'No storage variants'}</p>
               <dl className="my-4 grid grid-cols-3 gap-2"><div><dt className="text-xs text-gray-500">Requests placed</dt><dd className="text-xl font-bold text-gray-900">{matching.length}</dd></div><div><dt className="text-xs text-gray-500">In progress</dt><dd className="text-xl font-bold text-gray-900">{pending.length}</dd></div><div><dt className="text-xs text-gray-500">Phones acquired</dt><dd className="text-xl font-bold text-emerald-700">{completed.length}</dd></div></dl>
               <p className="text-sm text-gray-600">Recorded acquisition value: <strong>{money(recorded.reduce((sum, amount) => sum + amount, 0))}</strong>{recorded.length < completed.length && <span className="block text-xs">{completed.length - recorded.length} completed deal(s) have no recorded final price.</span>}</p>

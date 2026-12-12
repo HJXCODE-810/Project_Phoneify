@@ -4,7 +4,8 @@ export function getQueryUserId(user) {
 
 export const queryKeys = {
   adminOverview: (userId) => ['admin', 'overview', userId],
-  memberSellOrders: (userId) => ['member', 'sell-orders', userId],
+  adminOrders: (userId) => ['admin', 'orders', userId],
+  memberSellOrders: (userId, orderId = null) => ['member', 'sell-orders', userId, orderId],
   executiveWorklist: (userId) => ['executive', 'worklist', userId],
   sellCatalogFlow: ['sell', 'catalog-flow'],
 };

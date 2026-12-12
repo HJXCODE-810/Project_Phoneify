@@ -6,7 +6,7 @@ import { fetchAvailableSlots } from '../api/sell';
 import TradeInPriceSummary from '../components/TradeInPriceSummary';
 import { getIdVerificationLabel } from '../utils/tradeInPresentation';
 import LoadingSpinner from '../components/LoadingSpinner';
-import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
+import PhoneCatalogImage from '../components/PhoneCatalogImage';
 
 const DashboardPage = () => {
   const navigate = useNavigate();
@@ -414,13 +414,13 @@ const DashboardPage = () => {
                       <div key={order._id} className="bg-white rounded-xl shadow-lg border border-blue-200 p-6 hover:shadow-xl transition-shadow">
                         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                           <div className="flex-1 flex items-start gap-4">
-                            {order.phoneId?.images?.[0] && (
-                              <img
-                                src={getOptimizedCloudinaryUrl(order.phoneId.images[0], 240)}
-                                alt={order.phoneId.model || 'Ordered iPhone'}
-                                className="h-20 w-20 shrink-0 rounded-lg bg-gray-100 object-cover"
-                              />
-                            )}
+                            <PhoneCatalogImage
+                              model={order.phoneId?.model}
+                              coverImage={order.phoneId?.images?.[0]}
+                              label={order.phoneId?.model || 'Ordered iPhone'}
+                              width={240}
+                              className="h-20 w-20 shrink-0 rounded-lg bg-gray-100 object-contain"
+                            />
                             <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-3 mb-2">
                               <span className="text-xs font-mono bg-gray-100 px-3 py-1 rounded text-gray-900">
@@ -508,7 +508,7 @@ const DashboardPage = () => {
                             
                             <div className="space-y-1">
                               <TradeInPriceSummary order={order} compact />
-                              <Link to="/my-sell-orders" className="inline-block text-sm font-semibold text-emerald-800 underline">View trade-in details and offers</Link>
+                              <Link to={`/my-sell-orders?orderId=${encodeURIComponent(order._id)}`} className="inline-block text-sm font-semibold text-emerald-800 underline">View trade-in details and offers</Link>
                               <p className="text-sm text-gray-900">
                                 <span className="font-medium">Pickup:</span> {order.tradeInDetails?.pickupAddress || 'Not provided'}
                               </p>

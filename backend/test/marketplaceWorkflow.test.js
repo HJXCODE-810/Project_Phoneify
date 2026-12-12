@@ -30,6 +30,7 @@ const executiveController = require('../src/controllers/executiveController');
 const { generateAccessToken } = require('../src/services/tokenService');
 const { buildBuyCatalog } = require('../src/services/buyCatalogService');
 const { buildSellCatalogSnapshot } = require('../src/services/sellCatalogSnapshot');
+const { getAvailablePickupDates } = require('../src/utils/slotUtils');
 
 const originalMethods = new Map([
   [Phone, { find: Phone.find, findById: Phone.findById, create: Phone.create, findOneAndUpdate: Phone.findOneAndUpdate, updateOne: Phone.updateOne, updateMany: Phone.updateMany }],
@@ -829,6 +830,102 @@ test('admin and member cancellation paths close every still-open executive task'
   assert.equal(cancelled.statusCode, 200);
   assert.equal(memberCancelledOrder.status, 'cancelled-by-customer');
   assertTaskReconciliation(memberCancelledOrder._id, 'cancelled', undefined);
+});
+
+test('member trade-in details query filters by customer, trade-in type, and selected order in MongoDB', async () => {
+  const orderId = '507f1f77bcf86cd799439011';
+  const selectedOrder = { _id: orderId, customerId: 'test-customer', isTradeIn: true, tradeInDetails: { model: 'iPhone 13' } };
+  let databaseFilter;
+  stub(Order, 'find', (filter) => {
+    databaseFilter = filter;
+    return {
+      populate() { return this; },
+      sort() { return Promise.resolve([selectedOrder]); },
+    };
+  });
+
+  const response = await invokeController(orderController.getMyOrders, {
+    user: { id: 'test-customer' },
+    query: { orderId },
+  });
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(databaseFilter.customerId, 'test-customer');
+  assert.equal(databaseFilter._id.toString(), orderId);
+  assert.equal(databaseFilter.isTradeIn, true);
+  assert.deepEqual(response.body.orders, [selectedOrder]);
+});
+
+test('member trade-in details query rejects malformed order IDs before querying MongoDB', async () => {
+  let queried = false;
+  stub(Order, 'find', () => { queried = true; throw new Error('must not query with malformed ID'); });
+
+  const response = await invokeController(orderController.getMyOrders, {
+    user: { id: 'test-customer' },
+    query: { orderId: 'not-an-order-id' },
+  });
+
+  assert.equal(response.statusCode, 400);
+  assert.equal(queried, false);
+});
+
+test('an expired pickup cancellation request stays pending until admin approval', async () => {
+  const order = {
+    _id: '000000000000000000000016',
+    customerId: 'test-customer',
+    isTradeIn: true,
+    status: 'pending',
+    tradeInDetails: {
+      model: 'iPhone 13',
+      storage: '128 GB',
+      pickupSlot: { date: new Date('2026-12-01T00:00:00.000Z') },
+      cancellationRequest: { status: 'none' },
+    },
+    async save() {},
+  };
+  stub(Order, 'findById', async () => order);
+
+  const response = await invokeController(orderController.requestCancellation, {
+    params: { orderId: order._id },
+    user: { id: 'test-customer' },
+    body: { reason: 'Pickup date exceeded 2-day window' },
+  });
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(order.tradeInDetails.cancellationRequest.status, 'requested');
+  assert.equal(order.status, 'pending');
+});
+
+test('pending cancellation review prevents pickup rescheduling and immediate cancellation', async () => {
+  const order = {
+    _id: '000000000000000000000017',
+    customerId: 'test-customer',
+    isTradeIn: true,
+    status: 'pending',
+    tradeInDetails: {
+      pickupSlot: { date: new Date('2026-12-01T00:00:00.000Z') },
+      cancellationRequest: { status: 'requested', reason: 'Pickup date exceeded 2-day window' },
+    },
+    async save() { throw new Error('pending requests must not mutate the order'); },
+  };
+  stub(Order, 'findById', async () => order);
+  const pickupDate = getAvailablePickupDates(2)[1].date;
+
+  const reschedule = await invokeController(orderController.updatePickupSlot, {
+    params: { orderId: order._id },
+    user: { id: 'test-customer' },
+    body: { pickupDate },
+  });
+  assert.equal(reschedule.statusCode, 409);
+  assert.equal(new Date(order.tradeInDetails.pickupSlot.date).toISOString(), '2026-12-01T00:00:00.000Z');
+
+  const immediateCancel = await invokeController(orderController.cancelByCustomer, {
+    params: { orderId: order._id },
+    user: { id: 'test-customer' },
+    body: { feedback: 'Cancel it now' },
+  });
+  assert.equal(immediateCancel.statusCode, 409);
+  assert.equal(order.status, 'pending');
 });
 
 test('guest buy route stays public while the buy action sends guests to login', () => {

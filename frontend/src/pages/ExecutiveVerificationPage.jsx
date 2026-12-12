@@ -230,9 +230,12 @@ const ExecutiveVerificationPage = () => {
                 return (
                   <article key={task._id} className="rounded-xl border border-gray-200 p-4">
                     <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="font-semibold text-gray-900">{task.taskType === 'pickup' ? 'Pickup' : 'Delivery'} · {device || 'Device'}</p>
-                        <p className="mt-1 text-sm text-gray-600">Order #{order?._id?.slice(-8).toUpperCase() || 'Unavailable'}</p>
+                      <div className="flex items-center gap-3">
+                        {order && <PhoneCatalogImage model={device} coverImage={tradeIn ? order.tradeInDetails?.deviceId?.coverImage : order.phoneId?.images?.[0]} label={device || 'Device'} width={240} className="h-16 w-16 shrink-0 rounded-lg bg-gray-50 object-contain p-1" />}
+                        <div>
+                          <p className="font-semibold text-gray-900">{task.taskType === 'pickup' ? 'Pickup' : 'Delivery'} · {device || 'Device'}</p>
+                          <p className="mt-1 text-sm text-gray-600">Order #{order?._id?.slice(-8).toUpperCase() || 'Unavailable'}</p>
+                        </div>
                       </div>
                       <div className="flex flex-col items-end gap-1">
                         <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold capitalize text-gray-700">Task · {taskStatus.replaceAll('-', ' ')}</span>

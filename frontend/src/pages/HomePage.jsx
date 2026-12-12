@@ -75,10 +75,11 @@ function HeroPhoneFrames({ side }) {
 function PhoneCard({ phone, index }) {
   const storageOptions = [...new Set((phone.variants || []).map((variant) => variant.storageLabel).filter(Boolean))];
   const startingPrice = getStartingPrice(phone);
+  const catalogLink = `/buy?model=${encodeURIComponent(phone.model)}`;
 
   return (
     <article className="ph-product-card ph-reveal" data-reveal style={{ '--reveal-delay': `${index * 90}ms` }}>
-      <Link to="/buy" className="ph-product-image" aria-label={`Explore ${phone.model} in the phone catalog`}>
+      <Link to={catalogLink} className="ph-product-image" aria-label={`Explore ${phone.model} in the phone catalog`}>
         <span className={`ph-stock-pill ${phone.isAvailable ? 'is-available' : 'is-unavailable'}`}>
           <span className="ph-stock-dot" />
           {phone.isAvailable ? `${phone.availableUnits} available` : 'Out of stock'}
@@ -106,7 +107,7 @@ function PhoneCard({ phone, index }) {
             <span className="ph-price-label">{startingPrice ? 'Starting at' : 'Check listing prices'}</span>
             <strong>{startingPrice ? formatRupees(startingPrice) : 'View catalog'}</strong>
           </div>
-          <Link to="/buy" className="ph-round-link" aria-label={`View ${phone.model} listings`}>
+          <Link to={catalogLink} className="ph-round-link" aria-label={`View ${phone.model} listings`}>
             <ArrowIcon />
           </Link>
         </div>
