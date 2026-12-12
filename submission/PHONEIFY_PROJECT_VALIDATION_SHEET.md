@@ -41,4 +41,4 @@ This is a blank collection worksheet for real, voluntary conversations. It conta
 - Limitations, including small sample and any incomplete tasks: `___`
 - Changes made from observed evidence: `___`
 
-Until real responses are collected, report the research status as **not conducted**. The dev-only `/project-demo` page is a synthetic product storyboard, not user research or a live workflow result.
+Until real responses are collected, report the research status as **not conducted**. The `/project-demo` page is a synthetic product storyboard, not user research or a live workflow result.

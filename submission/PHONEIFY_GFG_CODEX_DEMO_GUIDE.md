@@ -2,7 +2,7 @@
 
 Use a demo account and synthetic phone/order data. Do not expose real identity documents, customer details, OTPs, or live secrets. Adapt the duration to the contest slot.
 
-For a local storyboard, run the frontend dev server and select **Explain the phone lifecycle** on the homepage, or open `/project-demo`. The link and route are dev-only and static: the page uses synthetic states and editable assumption values, makes no API calls, and does not demonstrate a completed live transaction. Use it to explain the intended lifecycle, then show real product screens only when a safe demo environment and synthetic records are available.
+The source includes a public synthetic project storyboard at `/project-demo` and a homepage link labeled **Explain the phone lifecycle**. The hosted URL will work after this route fix reaches `main` and Vercel builds it. The page uses synthetic states and editable assumption values, makes no API calls, and does not demonstrate a completed live transaction. Use it to explain the intended lifecycle, then show real product screens only when a safe demo environment and synthetic records are available.
 
 ## Walkthrough
 

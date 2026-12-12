@@ -42,9 +42,10 @@ Never put service credentials or other private keys in a `VITE_` variable.
 | `CRON_SECRET` | Authenticates Vercel Cron requests to this service. |
 | `BACKEND_URL` | Render API base URL called by the scheduler. |
 | `BACKEND_CRON_SECRET` | Must match the Render backend setting. |
+| `BACKEND_READY_TIMEOUT_MS` | Optional maximum wait for Render `/health` before starting the summary trigger (defaults to 40 seconds; capped at 45 seconds). |
 | `BACKEND_TRIGGER_TIMEOUT_MS` | Optional timeout for the backend trigger request. |
 
-Vercel Cron is the daily-summary scheduler. Render's worker only consumes queued jobs. Keep `CRON_SECRET`, `BACKEND_CRON_SECRET`, and `EMAIL_SERVICE_SECRET` distinct except for the documented matching pairs above.
+Vercel Cron is the daily-summary scheduler. The backend trigger normally processes the summary during the request; the Render worker retries failed or interrupted jobs. Keep `CRON_SECRET`, `BACKEND_CRON_SECRET`, and `EMAIL_SERVICE_SECRET` distinct except for the documented matching pairs above.
 
 ## Deployment branch policy
 

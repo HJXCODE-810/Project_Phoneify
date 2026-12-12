@@ -22,7 +22,7 @@ The project starts from two hypotheses: a buyer may lack useful details about th
 
 The current documented payout timing is 3–5 days after final price approval and ID verification. The project does not include a payment gateway. A completed trade-in does not automatically become Buy inventory; refurbishment and admin intake form a separate operational step.
 
-The code supports an operator-managed workflow, but the repository does not establish the exact legal title-transfer point, a launch service area, or a named refurbishment/delivery provider. The pitch should present those as decisions to confirm. A dev-only synthetic storyboard is available at `/project-demo`; it is not connected to the backend and is not evidence of a live transaction.
+The code supports an operator-managed workflow, but the repository does not establish the exact legal title-transfer point, a launch service area, or a named refurbishment/delivery provider. The pitch should present those as decisions to confirm. The current source includes a synthetic project storyboard at `/project-demo`; it is not connected to the backend and is not evidence of a live transaction. The route appears on the hosted site after the fix reaches `main` and Vercel builds it.
 
 ## Business model hypothesis
 
