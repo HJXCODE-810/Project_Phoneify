@@ -90,7 +90,7 @@ function ProjectDemoPage() {
       <main className="mx-auto max-w-6xl">
         <header className="rounded-[2rem] bg-slate-950 px-6 py-8 text-white shadow-xl sm:px-10 sm:py-10">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full border border-emerald-300/40 bg-emerald-300/10 px-3 py-1 text-xs font-bold uppercase tracking-[0.16em] text-emerald-200">Local project demo</span>
+            <span className="rounded-full border border-emerald-300/40 bg-emerald-300/10 px-3 py-1 text-xs font-bold uppercase tracking-[0.16em] text-emerald-200">Phoneify project demo</span>
             <span className="rounded-full border border-white/15 px-3 py-1 text-xs font-semibold text-slate-300">Synthetic scenario · no live order</span>
           </div>
           <div className="mt-6 grid gap-8 lg:grid-cols-[1.5fr_0.8fr] lg:items-end">
@@ -110,7 +110,7 @@ function ProjectDemoPage() {
 
         <section className="project-demo-boundary mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-5 sm:p-6" aria-labelledby="demo-boundary-title">
           <h2 id="demo-boundary-title" className="project-demo-boundary-title font-bold text-amber-950">Project boundary</h2>
-          <p className="mt-2 text-sm leading-6 text-amber-900">This page is a dev-only storyboard with editable illustrative assumptions. It does not call the API, create inventory, verify ID, or prove a live transaction. Trade-in orders and Buy inventory remain separate records in the current app; this scenario does not add a source-order link.</p>
+          <p className="mt-2 text-sm leading-6 text-amber-900">This static project storyboard uses editable illustrative assumptions. It does not call the API, create inventory, verify ID, or prove a live transaction. Trade-in orders and Buy inventory remain separate records in the current app; this scenario does not add a source-order link.</p>
         </section>
 
         <div className="mt-8 grid gap-8 lg:grid-cols-[1.15fr_0.85fr]">

@@ -11,6 +11,6 @@ The deck includes an AI/ML pilot concept clearly labeled as a proposal; no train
 - [`PHONEIFY_PROJECT_VALIDATION_SHEET.md`](PHONEIFY_PROJECT_VALIDATION_SHEET.md) is a blank worksheet for real buyer/seller conversations; it contains no fabricated responses.
 - [`assets/phoneify-contest-cover.png`](assets/phoneify-contest-cover.png) is the conceptual cover illustration used in the deck.
 
-For a local, synthetic storyboard, run the frontend dev server and select **Explain the phone lifecycle** on the homepage, or open `/project-demo`. The link and route are included only in Vite development mode; the storyboard is not a production customer feature and does not call the backend.
+The source now includes a public synthetic project storyboard at `/project-demo` and a homepage link labeled **Explain the phone lifecycle**. The hosted URL will work after this route fix reaches `main` and Vercel builds it. The page is static, uses illustrative assumptions, and does not call the backend or represent a live transaction.
 
 The material distinguishes implemented workflows from business hypotheses and unverified live behavior. Do not present proposed metrics or assumptions as results.

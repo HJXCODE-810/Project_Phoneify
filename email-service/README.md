@@ -16,6 +16,10 @@ EMAIL_SERVICE_SECRET=generate-a-long-random-secret
 CRON_SECRET=generate-a-different-long-random-secret
 BACKEND_URL=https://your-render-backend.example.com
 BACKEND_CRON_SECRET=generate-a-secret-matching-the-render-setting
+# Optional; defaults to 40000 and is capped at 45000
+BACKEND_READY_TIMEOUT_MS=40000
+# Optional; can lower the remaining Vercel function budget
+# BACKEND_TRIGGER_TIMEOUT_MS=<milliseconds>
 ```
 
 `EMAIL_SERVICE_SECRET` must match the Render backend setting. `BACKEND_CRON_SECRET` must match the Render web service setting. Set the same backend cron secret on the Render worker if it calls protected backend endpoints. Keep `CRON_SECRET` private to the Vercel cron project; it must be different from the backend secret.
@@ -35,7 +39,9 @@ vercel --prod
 
 The scheduled endpoint is `/api/trigger-daily-summary`. Its schedule is configured in `vercel.json` for **09:30 India Standard Time (04:00 UTC)**. Vercel Hobby cron timing is approximate within the scheduled hour; this is not a guarantee of delivery at exactly 09:30.
 
-The cron handler has a 60-second function budget and waits up to 55 seconds for one backend request (`BACKEND_TRIGGER_TIMEOUT_MS` can lower that limit). The backend queries MongoDB, sends the eligible summaries, records the result under one unique job ID per IST date, and returns delivery counts before the cron request completes. A repeated request for a completed date returns the saved result without sending again. A `202` means another request already owns that day's in-flight run. The Render worker remains available to retry failed or interrupted runs.
+Before starting a daily summary, the cron handler polls the Render `/health` endpoint to wake a sleeping backend and wait until it is ready. It uses bounded health probes for up to `BACKEND_READY_TIMEOUT_MS` (40 seconds by default, capped at 45 seconds). If the backend does not become ready, Vercel returns `504` without calling the summary trigger.
+
+The Vercel function has a 60-second limit. The handler caps its work at 58 seconds to leave time to return a response, then uses the remaining budget for the summary request. `BACKEND_TRIGGER_TIMEOUT_MS` can lower the request timeout; otherwise it is capped at 55 seconds. Once ready, the backend queries MongoDB, sends eligible summaries, records the result under one unique job ID per IST date, and returns delivery counts before the cron request completes. A repeated request for a completed date returns the saved result without sending again. A `202` means another request already owns that day's in-flight run. The Render worker remains available to retry failed or interrupted runs.
 
 The backend and admin test action use the shared summary sender. The test action may send while scheduled summaries are disabled; scheduled delivery still requires each admin's opt-in. The backend records per-job delivery counts and updates the last-send date only after confirmed delivery. The worker retries failed jobs at most three times with a delay; successful recipients are skipped on subsequent attempts. The optional authenticated `?force=1` parameter bypasses the daily-send check while retaining per-recipient deduplication. Summary dates use Asia/Kolkata independently of the host timezone.
 
