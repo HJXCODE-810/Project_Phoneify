@@ -7,6 +7,17 @@ const orderSchema = new mongoose.Schema(
     buyPriceAtOrder: { type: Number, min: 0 },
     executiveId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     isTradeIn: { type: Boolean, default: false },
+    // Admin-only operational notes; never drive order approval, pricing or stock.
+    lifecycleEvents: {
+      type: [{
+        _id: false,
+        stage: { type: String, enum: ['payout-demo', 'refurbishing', 'refurbished', 'qc-passed'], required: true },
+        recordedAt: { type: Date, required: true },
+        recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+      }],
+      default: undefined,
+      select: false,
+    },
     deliveryAddress: { type: String, trim: true },
     tradeInDetails: {
       model: { type: String, trim: true },

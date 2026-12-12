@@ -22,6 +22,7 @@ const AdminPage = lazy(() => import('./pages/AdminPage'));
 const SellPricingPage = lazy(() => import('./pages/SellPricingPage'));
 const ExecutiveVerificationPage = lazy(() => import('./pages/ExecutiveVerificationPage'));
 const ProjectDemoPage = lazy(() => import('./pages/ProjectDemoPage'));
+const InstallPage = lazy(() => import('./pages/InstallPage'));
 
 function App() {
   const user = getUser();
@@ -46,7 +47,7 @@ function App() {
   useVersionChecker({ intervalMs: 30000, autoReload: true });
 
   return (
-    <div className="flex flex-col min-h-screen">
+    <div className="phoneify-app-shell flex flex-col min-h-screen">
       <ConnectionStatus />
       <Navbar />
       <main className="flex-grow">
@@ -67,6 +68,7 @@ function App() {
             <Route path="/terms" element={<InformationPage page="terms" />} />
             <Route path="/cookies" element={<InformationPage page="cookies" />} />
             <Route path="/project-demo" element={<ProjectDemoPage />} />
+            <Route path="/install" element={<InstallPage />} />
             <Route path="/track" element={<Navigate to={user?.role === 'admin' ? '/admin' : user?.role === 'executive' ? '/executive/dashboard' : user ? '/dashboard' : '/login'} replace />} />
             <Route path="*" element={<section className="p-12 text-center"><h1 className="text-2xl font-bold">Page not found</h1><a href="/" className="text-emerald-700">Return to Phoneify</a></section>} />
             

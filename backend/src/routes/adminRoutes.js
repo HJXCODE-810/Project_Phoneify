@@ -79,6 +79,10 @@ router.post('/daily-summary-mark-sent', markDailySummaryPayloadsSent);
 
 router.use(authenticate, authorize('admin'));
 
+const { listPhoneLifecycles, recordPhoneLifecycle } = require('../controllers/phoneLifecycleController');
+router.get('/phone-lifecycles', listPhoneLifecycles);
+router.post('/phone-lifecycles/:orderId/events', recordPhoneLifecycle);
+
 router.get('/orders', getAllOrders);
 router.get('/executives', getAllExecutives);
 router.get('/debug/id-verifications', getIdVerifications);

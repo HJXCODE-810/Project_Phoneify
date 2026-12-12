@@ -39,6 +39,7 @@ import Button from '../components/Button';
 import DelayedLoadingSpinner from '../components/DelayedLoadingSpinner';
 import NotesCard from '../components/NotesCard';
 import AdminPhoneInventory from '../components/AdminPhoneInventory';
+import AdminPhoneLifecycle from '../components/AdminPhoneLifecycle';
 import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
 
 const ADMIN_ORDER_STATUS_OPTIONS = [
@@ -877,7 +878,7 @@ const AdminPage = () => {
         )}
 
         {/* Tabs */}
-        <div className="mb-6 grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <div className="mb-6 grid grid-cols-2 gap-2 lg:grid-cols-5">
           <button
             onClick={() => setActiveTab('orders')}
             className={`min-w-0 px-3 py-3 rounded-lg text-sm font-semibold transition-colors ${
@@ -918,7 +919,13 @@ const AdminPage = () => {
           >
             Buy Inventory
           </button>
+          <button type="button" onClick={() => setActiveTab('phone-lifecycle')}
+            className={`min-w-0 rounded-lg px-3 py-3 text-sm font-semibold ${activeTab === 'phone-lifecycle' ? 'bg-emerald-700 text-white' : 'bg-white text-gray-700 hover:bg-gray-100'}`}>
+            Phone Lifecycle
+          </button>
         </div>
+
+        {activeTab === 'phone-lifecycle' && <AdminPhoneLifecycle onOpenInventory={() => setActiveTab('buy-inventory')} />}
 
         {/* Orders Tab */}
         {activeTab === 'orders' && (

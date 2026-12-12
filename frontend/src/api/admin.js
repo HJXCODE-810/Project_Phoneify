@@ -1,5 +1,15 @@
 import api from './client';
 
+export async function getPhoneLifecycles(page = 1) {
+  const { data } = await api.get('/api/admin/phone-lifecycles', { params: { page } });
+  return data;
+}
+
+export async function recordPhoneLifecycle(orderId, stage, expectedRevision) {
+  const { data } = await api.post(`/api/admin/phone-lifecycles/${orderId}/events`, { stage, expectedRevision });
+  return data;
+}
+
 export async function getAllOrders() {
   const { data } = await api.get('/api/admin/orders');
   return data;

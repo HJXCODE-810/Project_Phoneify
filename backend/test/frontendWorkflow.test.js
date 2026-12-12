@@ -37,6 +37,31 @@ test('loading and saving existing GB/TB unit drafts preserves storage', () => {
   }
 });
 
+test('missing listing fields are explicit and restocking never copies checked evidence', () => {
+  const { listingEvidenceRows, copyListingDetails } = loadModule('src/utils/listingEvidence.js');
+  const details = [{ label: 'Age', value: '2 years', evidence: 'admin-checked', checkMethod: 'Receipt', checkedAt: '2026-12-12' }, { label: 'Color', value: 'Black' }];
+  const rows = listingEvidenceRows(details);
+  assert.equal(rows.filter((row) => row.missing).length, 3);
+  assert.equal(rows.some((row) => row.missing && row.label === 'Device age'), false);
+  assert.equal(listingEvidenceRows([]).filter((row) => row.missing).length, 4);
+  const copy = copyListingDetails(details);
+  assert.ok(copy.every((detail) => detail.evidence === 'admin-entered' && detail.checkMethod === '' && !detail.checkedAt));
+});
+
+test('buyer evidence renders checked claims only with provenance, missing values and escaped content', () => {
+  const { renderToStaticMarkup } = require('../../frontend/node_modules/react-dom/server');
+  const { default: ListingEvidence } = loadModule('src/components/ListingEvidence.jsx');
+  const markup = renderToStaticMarkup(React.createElement(ListingEvidence, { details: [
+    { label: 'Battery health', value: '86%', evidence: 'admin-checked', checkMethod: 'Read Settings', checkedAt: '2026-12-12T00:00:00Z' },
+    { label: 'Color', value: '<script>bad()</script>' },
+  ] }));
+  assert.match(markup, /Checked by admin/);
+  assert.match(markup, /How checked:.*Read Settings/);
+  assert.match(markup, /Admin-entered/);
+  assert.match(markup, /Not provided/);
+  assert.equal(markup.includes('<script>'), false);
+});
+
 test('protected routes send each authenticated role to a permitted dashboard', () => {
   let role;
   const { default: guard } = loadModule('src/components/ProtectedRoute.jsx', {

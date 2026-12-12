@@ -107,6 +107,7 @@ const Footer = () => {
                 Track Order
                 <span className="absolute bottom-0 left-0 w-0 h-0.5 bg-emerald-500 group-hover:w-full transition-all duration-300"></span>
               </Link></li>
+              <li><Link to="/install" className="text-gray-600 hover:text-emerald-600 inline-block text-sm md:text-base">Install Phoneify</Link></li>
             </ul>
           </div>
 
