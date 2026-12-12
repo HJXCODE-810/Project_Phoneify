@@ -21,7 +21,11 @@ function loadModule(relative, imports = {}) {
     console: { warn() {}, log() {}, error() {} },
     require(name) {
       if (name in imports) return imports[name];
-      return loadModule(path.relative(frontend, path.resolve(path.dirname(filename), (name.endsWith('.js') || name.endsWith('.json')) ? name : `${name}.js`)), imports);
+      const base = path.resolve(path.dirname(filename), name);
+      const resolved = path.extname(base)
+        ? base
+        : ['.js', '.jsx', '.json'].map((extension) => `${base}${extension}`).find((candidate) => fs.existsSync(candidate));
+      return loadModule(path.relative(frontend, resolved || base), imports);
     },
   };
   vm.runInNewContext(code, context, { filename });

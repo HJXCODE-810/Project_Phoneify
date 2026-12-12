@@ -92,6 +92,13 @@ test('buyer and seller walkthrough with synthetic data', async ({ page, context 
     await expect(page.getByText('Pending', { exact: true })).toHaveCount(2);
     await checkLayout(page);
     await capture(page, testInfo, 'buyer-and-seller-dashboard');
+
+    await page.getByRole('link', { name: 'View trade-in details and offers' }).click();
+    await expect(page).toHaveURL(/\/my-sell-orders\?orderId=000000000000000000000032$/);
+    await expect(page.getByRole('heading', { name: 'My Sell Orders', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'iPhone 13 (128 GB)', exact: true })).toHaveCount(1);
+    expect(calls.myOrderIds).toContain('000000000000000000000032');
+    await checkLayout(page);
   });
   expect(calls.unexpected).toEqual([]);
   expect(errors).toEqual([]);

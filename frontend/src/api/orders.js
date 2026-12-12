@@ -5,8 +5,8 @@ export async function createOrder(payload) {
   return data;
 }
 
-export async function getMyOrders() {
-  const { data } = await api.get('/api/orders/my');
+export async function getMyOrders(orderId) {
+  const { data } = await api.get('/api/orders/my', { params: orderId ? { orderId } : undefined });
   return data;
 }
 

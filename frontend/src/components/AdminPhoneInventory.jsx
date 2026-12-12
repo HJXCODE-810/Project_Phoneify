@@ -9,6 +9,7 @@ import { formatStorageLabel, parseStorageLabel } from '../utils/phoneStorage';
 import { copyListingDetails } from '../utils/listingEvidence';
 import ListingDetailFields from './ListingDetailFields';
 import AdminListingDetailsEditor from './AdminListingDetailsEditor';
+import PhoneCatalogImage from './PhoneCatalogImage';
 
 const emptyDraft = { model: '', storageAmount: '', storageUnit: 'GB', condition: '', price: '', details: [] };
 
@@ -225,9 +226,12 @@ export default function AdminPhoneInventory() {
               <article key={product.key} className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
                 <div>
                     <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <h3 className="text-lg font-bold text-gray-900">{product.model}</h3>
-                        <p className="text-sm text-gray-600">{availableUnits} / {listedUnits.length} available · {product.units.length} physical units tracked</p>
+                      <div className="flex items-center gap-3">
+                        <PhoneCatalogImage model={product.model} coverImage={product.image} label={product.model} width={240} className="h-16 w-16 shrink-0 rounded-lg bg-gray-50 object-contain p-1" />
+                        <div>
+                          <h3 className="text-lg font-bold text-gray-900">{product.model}</h3>
+                          <p className="text-sm text-gray-600">{availableUnits} / {listedUnits.length} available · {product.units.length} physical units tracked</p>
+                        </div>
                       </div>
                       <span className={`rounded-full px-3 py-1 text-xs font-semibold ${availableUnits > 0 ? 'bg-emerald-100 text-emerald-800' : listedUnits.length > 0 ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-700'}`}>
                         {status}

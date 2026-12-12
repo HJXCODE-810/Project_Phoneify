@@ -1,41 +1,28 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { getUser } from '../api/client';
 import { getAvailablePhones } from '../api/phones';
 import { createOrder } from '../api/orders';
 import LoadingSpinner from '../components/LoadingSpinner';
-import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
+import PhoneCatalogImage from '../components/PhoneCatalogImage';
 import './BuyPage.css';
 import ListingEvidence from '../components/ListingEvidence';
 
-const PhoneCardImage = ({ phone }) => {
-  const [failed, setFailed] = useState(false);
-  const imageUrl = phone.images?.[0];
-
-  if (!imageUrl || failed) {
-    return (
-      <svg className="h-32 w-32 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-label="Phone image unavailable">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
-      </svg>
-    );
-  }
-
-  return (
-    <img
-      src={getOptimizedCloudinaryUrl(imageUrl)}
-      alt={phone.model}
-      className="buy-phone-image"
-      loading="lazy"
-      decoding="async"
-      onError={() => setFailed(true)}
-    />
-  );
-};
+const PhoneCardImage = ({ phone }) => (
+  <PhoneCatalogImage model={phone.model} coverImage={phone.images?.[0]} label={phone.model} className="buy-phone-image" />
+);
 
 const BuyPage = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const user = getUser();
   const [selectedModel, setSelectedModel] = useState('all');
+  const linkedModel = searchParams.get('model')?.trim() || '';
+  const activeModel = linkedModel || selectedModel;
+  const chooseModel = (model) => {
+    setSelectedModel(model);
+    if (linkedModel) setSearchParams({}, { replace: true });
+  };
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -123,6 +110,7 @@ const BuyPage = () => {
   };
 
   const filteredProducts = products.filter(product => {
+    if (linkedModel) return product.model.toLowerCase() === linkedModel.toLowerCase();
     if (selectedModel === 'all') return true;
     return product.model.toLowerCase().includes(selectedModel.toLowerCase());
   });
@@ -173,10 +161,10 @@ const BuyPage = () => {
       <section className="buy-filter-section container mx-auto px-6 py-8" aria-label="Filter phones by model">
         <div className="buy-filter-scroll flex items-center space-x-4 overflow-x-auto" role="group" aria-label="Phone model filters">
           <button
-            onClick={() => setSelectedModel('all')}
-            aria-pressed={selectedModel === 'all'}
+            onClick={() => chooseModel('all')}
+            aria-pressed={activeModel === 'all'}
             className={`px-6 py-2 rounded-full font-medium transition-colors whitespace-nowrap ${
-              selectedModel === 'all' 
+              activeModel === 'all'
                 ? 'bg-emerald-700 text-white'
                 : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
             }`}
@@ -184,10 +172,10 @@ const BuyPage = () => {
             All Models
           </button>
           <button
-            onClick={() => setSelectedModel('15')}
-            aria-pressed={selectedModel === '15'}
+            onClick={() => chooseModel('15')}
+            aria-pressed={activeModel === '15'}
             className={`px-6 py-2 rounded-full font-medium transition-colors whitespace-nowrap ${
-              selectedModel === '15' 
+              activeModel === '15'
                 ? 'bg-emerald-700 text-white'
                 : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
             }`}
@@ -195,10 +183,10 @@ const BuyPage = () => {
             iPhone 15
           </button>
           <button
-            onClick={() => setSelectedModel('14')}
-            aria-pressed={selectedModel === '14'}
+            onClick={() => chooseModel('14')}
+            aria-pressed={activeModel === '14'}
             className={`px-6 py-2 rounded-full font-medium transition-colors whitespace-nowrap ${
-              selectedModel === '14' 
+              activeModel === '14'
                 ? 'bg-emerald-700 text-white'
                 : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
             }`}
@@ -206,10 +194,10 @@ const BuyPage = () => {
             iPhone 14
           </button>
           <button
-            onClick={() => setSelectedModel('13')}
-            aria-pressed={selectedModel === '13'}
+            onClick={() => chooseModel('13')}
+            aria-pressed={activeModel === '13'}
             className={`px-6 py-2 rounded-full font-medium transition-colors whitespace-nowrap ${
-              selectedModel === '13' 
+              activeModel === '13'
                 ? 'bg-emerald-700 text-white'
                 : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
             }`}
@@ -217,10 +205,10 @@ const BuyPage = () => {
             iPhone 13
           </button>
           <button
-            onClick={() => setSelectedModel('12')}
-            aria-pressed={selectedModel === '12'}
+            onClick={() => chooseModel('12')}
+            aria-pressed={activeModel === '12'}
             className={`px-6 py-2 rounded-full font-medium transition-colors whitespace-nowrap ${
-              selectedModel === '12' 
+              activeModel === '12'
                 ? 'bg-emerald-700 text-white'
                 : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
             }`}
@@ -228,6 +216,7 @@ const BuyPage = () => {
             iPhone 12
           </button>
         </div>
+        {linkedModel && <p className="mt-4 text-sm text-gray-600">Showing {linkedModel} listings</p>}
       </section>
 
       {/* Products Grid */}

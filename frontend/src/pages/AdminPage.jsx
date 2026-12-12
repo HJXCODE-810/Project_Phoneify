@@ -40,6 +40,7 @@ import DelayedLoadingSpinner from '../components/DelayedLoadingSpinner';
 import NotesCard from '../components/NotesCard';
 import AdminPhoneInventory from '../components/AdminPhoneInventory';
 import AdminPhoneLifecycle from '../components/AdminPhoneLifecycle';
+import PhoneCatalogImage from '../components/PhoneCatalogImage';
 import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
 
 const ADMIN_ORDER_STATUS_OPTIONS = [
@@ -189,18 +190,30 @@ const AdminPage = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [user, setUser] = useState(null);
+  const adminOrdersQueryKey = queryKeys.adminOrders(getQueryUserId(user));
+  const adminOrdersQuery = useQuery({
+    queryKey: adminOrdersQueryKey,
+    queryFn: async () => {
+      const ordersData = await getAllOrders();
+      return ordersData.orders || [];
+    },
+    enabled: user?.role === 'admin',
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    refetchInterval: 10_000,
+    refetchIntervalInBackground: false,
+    retry: 1,
+  });
   const adminOverviewQueryKey = queryKeys.adminOverview(getQueryUserId(user));
   const adminOverviewQuery = useQuery({
     queryKey: adminOverviewQueryKey,
     queryFn: async () => {
-      const [ordersData, executivesData, sellDevicesData, settingsData] = await Promise.all([
-        getAllOrders(),
+      const [executivesData, sellDevicesData, settingsData] = await Promise.all([
         getAllExecutives(),
         getAllSellDevices(),
         getAdminSettings(),
       ]);
       return {
-        orders: ordersData.orders || [],
         executives: executivesData.executives || [],
         sellDevices: sellDevicesData.devices || [],
         emailSettings: settingsData.settings?.emailNotifications || {
@@ -214,12 +227,15 @@ const AdminPage = () => {
     refetchOnWindowFocus: true,
     retry: 1,
   });
-  const orders = adminOverviewQuery.data?.orders || [];
+  const orders = adminOrdersQuery.data || [];
   const executives = adminOverviewQuery.data?.executives || [];
   const sellDevices = adminOverviewQuery.data?.sellDevices || [];
   const emailSettings = adminOverviewQuery.data?.emailSettings || { dailySummary: false, lastSummaryDate: null };
-  const loading = !user || adminOverviewQuery.isLoading;
-  const queryError = adminOverviewQuery.error?.response?.data?.message || adminOverviewQuery.error?.message;
+  const loading = !user || adminOrdersQuery.isLoading || adminOverviewQuery.isLoading;
+  const queryError = adminOrdersQuery.error?.response?.data?.message
+    || adminOrdersQuery.error?.message
+    || adminOverviewQuery.error?.response?.data?.message
+    || adminOverviewQuery.error?.message;
   const [activeTab, setActiveTab] = useState('orders'); // 'orders', 'executives', or 'sell-devices'
   const [error, setError] = useState('');
   const pageError = error || queryError;
@@ -320,6 +336,7 @@ const AdminPage = () => {
   const loadData = async () => {
     setError('');
     await Promise.all([
+      queryClient.invalidateQueries({ queryKey: adminOrdersQueryKey }),
       queryClient.invalidateQueries({ queryKey: adminOverviewQueryKey }),
       queryClient.invalidateQueries({ queryKey: queryKeys.sellCatalogFlow }),
     ]);
@@ -632,7 +649,7 @@ const AdminPage = () => {
           <div className="mt-6 max-w-md p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
             <p className="text-yellow-800 text-sm mb-2">⚠️ This is taking longer than expected.</p>
             <button
-              onClick={() => adminOverviewQuery.refetch()}
+              onClick={() => Promise.all([adminOrdersQuery.refetch(), adminOverviewQuery.refetch()])}
               className="text-sm text-yellow-700 hover:text-yellow-900 font-semibold underline"
             >
               Retry loading dashboard
@@ -1041,23 +1058,19 @@ const AdminPage = () => {
                         </div>
                       </td>
                       <td className="px-6 py-4">
-                        {order.isTradeIn ? (
-                          <span className="text-sm">
-                            <span className="font-semibold text-emerald-600">Sell</span>
-                            <br />
-                            <span className="text-xs text-gray-500">
-                              {order.tradeInDetails?.model}
-                            </span>
-                          </span>
-                        ) : (
+                        <div className="flex items-center gap-2">
+                          <PhoneCatalogImage
+                            model={order.isTradeIn ? order.tradeInDetails?.deviceId?.model || order.tradeInDetails?.model : order.phoneId?.model}
+                            coverImage={order.isTradeIn ? order.tradeInDetails?.deviceId?.coverImage : order.phoneId?.images?.[0]}
+                            label={order.isTradeIn ? order.tradeInDetails?.model || 'Trade-in phone' : order.phoneId?.model || 'Phone'}
+                            width={160}
+                            className="h-12 w-10 shrink-0 rounded bg-gray-50 object-contain"
+                          />
                           <div className="text-sm">
-                            <span className="font-semibold text-blue-600">Purchase</span>
-                            <br />
-                            <span className="text-xs text-gray-500">
-                              {order.phoneId?.model || 'Phone'}
-                            </span>
+                            <span className={`font-semibold ${order.isTradeIn ? 'text-emerald-600' : 'text-blue-600'}`}>{order.isTradeIn ? 'Sell' : 'Purchase'}</span>
+                            <p className="text-xs text-gray-500">{order.isTradeIn ? order.tradeInDetails?.model : order.phoneId?.model || 'Phone'}</p>
                           </div>
-                        )}
+                        </div>
                       </td>
                       <td className="px-6 py-4">
                         {order.isTradeIn && order.tradeInDetails?.verification?.imeiNumber ? (
@@ -2105,7 +2118,7 @@ const AdminPage = () => {
                   {imagePreview && (
                     <div className="relative w-24 h-32">
                       <img
-                        src={imagePreview}
+                        src={getOptimizedCloudinaryUrl(imagePreview, 240)}
                         alt="Preview"
                         className="w-full h-full object-contain rounded border border-gray-200"
                       />
@@ -2292,7 +2305,7 @@ const AdminPage = () => {
                   {imagePreview && (
                     <div className="relative w-24 h-32">
                       <img
-                        src={imagePreview}
+                        src={getOptimizedCloudinaryUrl(imagePreview, 240)}
                         alt="Preview"
                         className="w-full h-full object-contain rounded border border-gray-200"
                       />
@@ -2721,14 +2734,18 @@ const AdminPage = () => {
                 </p>
               </div>
 
-              {/* Current Status */}
+              {/* Request status and underlying order status */}
               <div className="bg-blue-50 rounded-xl p-4">
-                <h3 className="font-semibold text-gray-900 mb-2">Current Status</h3>
+                <h3 className="font-semibold text-gray-900 mb-2">Cancellation Request Status</h3>
                 <p className="text-sm text-gray-600">
                   <span className="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800">
-                    ⏳ Pending Review
+                    ⏳ Pending Admin Review
                   </span>
                 </p>
+                <p className="text-sm text-gray-700 mt-3">
+                  Order status: <span className="font-semibold">{(cancellationOrder.status || 'unknown').replaceAll('-', ' ').toUpperCase()}</span>
+                </p>
+                <p className="text-xs text-gray-600 mt-1">The order changes to CANCELLED only after you approve this request.</p>
                 <p className="text-xs text-gray-500 mt-2">
                   Requested on: {new Date(cancellationOrder.tradeInDetails?.cancellationRequest?.requestedAt).toLocaleString('en-IN')}
                 </p>
