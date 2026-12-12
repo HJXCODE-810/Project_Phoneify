@@ -34,6 +34,44 @@ function CheckIcon() {
   );
 }
 
+const HERO_PHONE_FRAMES = {
+  rear: [
+    '/phoneify-hero/rear-frame-1.png',
+    '/phoneify-hero/rear-frame-2.png',
+    '/phoneify-hero/rear-frame-3.png',
+  ],
+  front: [
+    '/phoneify-hero/front-frame-1.png',
+    '/phoneify-hero/front-frame-2.png',
+    '/phoneify-hero/front-frame-3.png',
+  ],
+};
+
+function HeroPhoneFrames({ side }) {
+  const frames = HERO_PHONE_FRAMES[side];
+  const [loadedFrames, setLoadedFrames] = useState(0);
+  const sequenceReady = loadedFrames === frames.length;
+
+  return (
+    <div className={`ph-device-frames ph-device-frames--${side}${sequenceReady ? ' is-ready' : ''}`}>
+      {frames.map((src, index) => (
+        <img
+          key={src}
+          className={`ph-device-frame ph-device-frame--${index + 1}`}
+          src={src}
+          alt=""
+          aria-hidden="true"
+          loading={index === 0 ? 'eager' : 'lazy'}
+          fetchPriority={index === 0 && side === 'front' ? 'high' : 'auto'}
+          decoding="async"
+          draggable="false"
+          onLoad={() => setLoadedFrames((loaded) => Math.min(frames.length, loaded + 1))}
+        />
+      ))}
+    </div>
+  );
+}
+
 function PhoneCard({ phone, index }) {
   const storageOptions = [...new Set((phone.variants || []).map((variant) => variant.storageLabel).filter(Boolean))];
   const startingPrice = getStartingPrice(phone);
@@ -165,6 +203,8 @@ export default function HomePage() {
 
     const clearScrollMotion = () => {
       frontPhone.style.removeProperty('transform');
+      art.style.removeProperty('opacity');
+      art.style.removeProperty('transition');
       rearPhone.style.removeProperty('transform');
       rearPhone.style.removeProperty('opacity');
       progressBar.style.removeProperty('transform');
@@ -186,19 +226,35 @@ export default function HomePage() {
         const stickyOffset = Number.parseFloat(window.getComputedStyle(hero).top) || 0;
         scrollStart = Math.max(0, storyTop - stickyOffset);
         scrollDistance = Math.max(1, story.offsetHeight - hero.offsetHeight);
+      } else {
+        const artTop = art.getBoundingClientRect().top + window.scrollY;
+        scrollStart = Math.max(0, artTop - (window.innerHeight * 0.72));
+        scrollDistance = Math.max(320, window.innerHeight * 0.68);
       }
 
       const progress = Math.max(0, Math.min(1, (window.scrollY - scrollStart) / scrollDistance));
+      const motionProgress = progress * (2 - progress);
       const artWidth = art.clientWidth;
       const artHeight = art.clientHeight;
-      const frontShift = -artWidth * (wideScreen.matches ? 0.15 : 0.11) * progress;
-      const frontRise = -artHeight * 0.08 * progress;
-      const frontScale = 1 + (0.3 * progress);
+      const frontShift = -artWidth * (wideScreen.matches ? 0.2 : 0.11) * motionProgress;
+      const frontRise = -artHeight * (wideScreen.matches ? 0.06 : 0.1) * motionProgress;
+      const frontScale = 1 + (0.36 * motionProgress);
+      const exitProgress = wideScreen.matches
+        ? Math.max(0, Math.min(1, (window.scrollY - (scrollStart + scrollDistance)) / Math.max(1, hero.offsetHeight)))
+        : progress;
+      const exitFade = Math.max(0, Math.min(1, (exitProgress - 0.88) / 0.12));
 
-      frontPhone.style.transform = `translate3d(${frontShift}px, ${frontRise}px, 0) rotateY(${-18 + (18 * progress)}deg) rotateZ(${7 - (7 * progress)}deg) scale(${frontScale})`;
-      rearPhone.style.transform = `translate3d(${-artWidth * 0.22 * progress}px, ${-artHeight * 0.09 * progress}px, 0) rotateY(${28 * progress}deg) rotateZ(${-20 * progress}deg) scale(${1 - (0.1 * progress)})`;
-      rearPhone.style.opacity = String(1 - (0.9 * progress));
-      progressBar.style.transform = `scaleX(${progress})`;
+      frontPhone.style.transform = `translate3d(${frontShift}px, ${frontRise}px, 0) rotateY(${-18 + (18 * motionProgress)}deg) rotateZ(${7 - (7 * motionProgress)}deg) scale(${frontScale})`;
+      if (exitFade > 0) {
+        art.style.transition = 'none';
+        art.style.opacity = String(1 - exitFade);
+      } else {
+        art.style.removeProperty('opacity');
+        art.style.removeProperty('transition');
+      }
+      rearPhone.style.transform = `translate3d(${-artWidth * 0.26 * motionProgress}px, ${-artHeight * 0.12 * motionProgress}px, 0) rotateY(${34 * motionProgress}deg) rotateZ(${-22 * motionProgress}deg) scale(${1 - (0.12 * motionProgress)})`;
+      rearPhone.style.opacity = String(1 - (0.7 * motionProgress));
+      progressBar.style.transform = `scaleX(${motionProgress})`;
     };
 
     const scheduleUpdate = () => {
@@ -237,6 +293,47 @@ export default function HomePage() {
       stopListening();
       motionPreference.removeEventListener('change', handleMotionPreference);
       wideScreen.removeEventListener('change', scheduleUpdate);
+    };
+  }, []);
+
+  useEffect(() => {
+    const panel = homeRef.current?.querySelector('.ph-upgrade-art');
+    if (!panel) return undefined;
+
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let frameId = 0;
+    const reset = () => {
+      ['--ph-swirl-angle', '--ph-swirl-x', '--ph-swirl-y', '--ph-swirl-orbit']
+        .forEach((property) => panel.style.removeProperty(property));
+    };
+    const update = () => {
+      frameId = 0;
+      if (motionPreference.matches) {
+        reset();
+        return;
+      }
+      const { top, height } = panel.getBoundingClientRect();
+      if (top > window.innerHeight || top + height < 0) return;
+      const progress = Math.max(0, Math.min(1, (window.innerHeight - top) / (window.innerHeight + height)));
+      const swirl = Math.sin(progress * Math.PI * 2);
+      panel.style.setProperty('--ph-swirl-angle', `${swirl * 3}deg`);
+      panel.style.setProperty('--ph-swirl-x', `${swirl * 8}px`);
+      panel.style.setProperty('--ph-swirl-y', `${-Math.sin(progress * Math.PI) * 6}px`);
+      panel.style.setProperty('--ph-swirl-orbit', `${progress * 24}deg`);
+    };
+    const scheduleUpdate = () => {
+      if (!frameId) frameId = window.requestAnimationFrame(update);
+    };
+    window.addEventListener('scroll', scheduleUpdate, { passive: true });
+    window.addEventListener('resize', scheduleUpdate, { passive: true });
+    motionPreference.addEventListener('change', scheduleUpdate);
+    scheduleUpdate();
+    return () => {
+      window.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('resize', scheduleUpdate);
+      motionPreference.removeEventListener('change', scheduleUpdate);
+      if (frameId) window.cancelAnimationFrame(frameId);
+      reset();
     };
   }, []);
 
@@ -282,13 +379,10 @@ export default function HomePage() {
             <div className="ph-orbit ph-orbit--one" aria-hidden="true" />
             <div className="ph-orbit ph-orbit--two" aria-hidden="true" />
             <div className="ph-device ph-device--rear" aria-hidden="true">
-              <span className="ph-device-cameras"><i /><i /><i /></span>
-              <span className="ph-device-flare" />
+              <HeroPhoneFrames side="rear" />
             </div>
             <div className="ph-device ph-device--front" aria-hidden="true">
-              <span className="ph-device-island" />
-              <span className="ph-device-screen-glow" />
-              <span className="ph-device-screen-line" />
+              <HeroPhoneFrames side="front" />
             </div>
             <div className="ph-hero-note ph-hero-note--top">
               <span className="ph-note-icon">↗</span>
