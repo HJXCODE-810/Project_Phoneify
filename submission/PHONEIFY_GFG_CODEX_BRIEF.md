@@ -22,7 +22,7 @@ The project starts from two hypotheses: a buyer may lack useful details about th
 
 The current documented payout timing is 3–5 days after final price approval and ID verification. The project does not include a payment gateway. A completed trade-in does not automatically become Buy inventory; refurbishment and admin intake form a separate operational step.
 
-The code supports an operator-managed workflow, but the repository does not establish the exact legal title-transfer point, a launch service area, or a named refurbishment/delivery provider. The pitch should present those as decisions to confirm. The current source includes a synthetic project storyboard at `/project-demo`; it is not connected to the backend and is not evidence of a live transaction. The route appears on the hosted site after the fix reaches `main` and Vercel builds it.
+The code supports an operator-managed workflow, but the repository does not establish the exact legal title-transfer point, a launch service area, or a named refurbishment/delivery provider. The pitch should present those as decisions to confirm. The [hosted synthetic project storyboard](https://phoneify.vercel.app/project-demo) at `/project-demo` is reachable; it is not connected to the backend and is not evidence of a live transaction.
 
 ## Business model hypothesis
 
@@ -42,14 +42,14 @@ Use “admin-entered details” unless a field has a documented verification pro
 
 | GFG criterion | Current evidence | Submission follow-up |
 |---|---|---|
-| Lifecycle Coverage and Depth (30) | `CODEX_EVIDENCE_PACK.md` maps understand, plan, design, build, test, review, ship, and automate stages. | Keep stage claims linked to actual artifacts and current results. |
-| Codex Capability Use and Fit (25) | The pack maps Codex turns to repository analysis, workflow design, implementation, testing, review, and release planning. | Include the original session export or judge-accessible screenshots. |
-| Model and Reasoning-Effort Discipline (20) | One session’s model and aggregate reasoning-effort counts are recorded from session metadata. | Attach the source evidence and avoid inferring effort by feature or turn. Add any other included sessions from their own metadata. |
-| Working Result and Engineering Craft (15) | The source is merged through PR #24. GitHub CI, CodeQL, secret scanning, and Vercel project checks report success on the merge commit. | Show the live URL or perform a clean local run. A provider status does not prove every workflow works end to end. |
+| Lifecycle Coverage and Depth (30) | `CODEX_EVIDENCE_PACK.md` maps Understand, Plan, Build, Test, Review, Document, Ship, and Automate, plus a Design row. | Keep stage claims linked to actual artifacts and current results. |
+| Codex Capability Use and Fit (25) | The pack identifies repository analysis, implementation, testing, review, documentation, and release support with artifact links. | Include the original session export or judge-accessible screenshots for turn-level evidence. |
+| Model and Reasoning-Effort Discipline (20) | The pack records session metadata where available and owner-confirmed `gpt-6-sol` / `medium` for the later work. | Attach source evidence where available; do not infer effort by individual feature or turn. |
+| Working Result and Engineering Craft (15) | Public `main` includes PR #33 and the hosted `/project-demo` page opens. The linked CI, CodeQL, secret-scan, and Vercel checks in the pack apply to the earlier `v1.9.2` release. | A provider status or synthetic page does not prove every workflow works end to end. |
 | Problem Worth Solving and Originality (10) | The project states a focused trust and price-transparency hypothesis and documents a competitor comparison. | Explain what is distinct without claiming novelty or customer impact that has not been established. |
 
 ## Current release evidence
 
-As of December 11, 2026, `v1.8` was merged to `main` through PR #24. CI run #88, CodeQL run #89, and secret-scan run #89 report success. Vercel project checks report success on the merge commit. The evidence pack does not record a live end-to-end customer walkthrough or a live scheduled-summary send.
+As of December 12, 2026, public `main` includes [PR #33](https://github.com/HJXCODE-810/Project_Phoneify/pull/33), and the [project storyboard](https://phoneify.vercel.app/project-demo) opens. The evidence pack links verified CI, CodeQL, secret-scan, and Vercel results for the earlier `v1.9.2` release. It does not record a live end-to-end customer walkthrough or a live scheduled-summary send, and those earlier checks should not be presented as checks of PR #33.
 
 See [`../CODEX_EVIDENCE_PACK.md`](../CODEX_EVIDENCE_PACK.md) and [`../README.md`](../README.md) for repository details and run instructions.

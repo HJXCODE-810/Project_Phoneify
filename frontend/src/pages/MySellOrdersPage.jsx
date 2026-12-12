@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import TradeInPriceSummary from '../components/TradeInPriceSummary';
 import { expectedTradeInOffer, getTradeInPrices, formatTradeInMoney, getIdVerificationLabel, getTradeInProgress } from '../utils/tradeInPresentation';
@@ -13,6 +13,7 @@ import { getQueryUserId, queryKeys } from '../utils/queryKeys';
 
 const MySellOrdersPage = () => {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const focusedOrderId = searchParams.get('orderId') || '';
   const sellOrdersQueryKey = queryKeys.memberSellOrders(getQueryUserId(getUser()), focusedOrderId || null);
@@ -20,7 +21,11 @@ const MySellOrdersPage = () => {
     queryKey: sellOrdersQueryKey,
     queryFn: async () => {
       const { orders: myOrders = [] } = await getMyOrders(focusedOrderId || undefined);
-      return myOrders.filter((order) => order.isTradeIn && order.tradeInDetails);
+      return myOrders.filter((order) => (
+        order.isTradeIn &&
+        order.tradeInDetails &&
+        (!focusedOrderId || order._id === focusedOrderId)
+      ));
     },
     staleTime: 0,
     refetchOnWindowFocus: true,
@@ -325,10 +330,29 @@ const MySellOrdersPage = () => {
       <div className="max-w-6xl mx-auto">
         <div className="mb-12 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-4xl font-bold text-gray-900 mb-2">My Sell Orders</h1>
-            <p className="text-gray-600">Track your device trade-in orders and manage pickup slots</p>
+            <h1 className="text-4xl font-bold text-gray-900 mb-2">
+              {focusedOrderId ? 'Trade-in Order Details' : 'My Sell Orders'}
+            </h1>
+            <p className="text-gray-600">
+              {focusedOrderId
+                ? 'Review this order’s offer, negotiation, and final bill.'
+                : 'Track your device trade-in orders and manage pickup slots'}
+            </p>
           </div>
           <div className="flex items-center gap-3">
+            {focusedOrderId && (
+              <button
+                type="button"
+                onClick={() => {
+                  const historyIndex = window.history.state?.idx;
+                  if (Number.isInteger(historyIndex) && historyIndex > 0) navigate(-1);
+                  else navigate('/dashboard');
+                }}
+                className="rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+              >
+                ← Back
+              </button>
+            )}
             {focusedOrderId && (
               <Link to="/my-sell-orders" className="text-sm font-semibold text-emerald-800 underline">
                 All sell orders

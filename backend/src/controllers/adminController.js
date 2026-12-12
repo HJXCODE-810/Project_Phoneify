@@ -1132,7 +1132,7 @@ async function approveCancellationRequest(req, res, next) {
     }
 
     if (isTerminalOrderStatus(order)) {
-      return res.status(409).json({ message: 'A completed, delivered, or cancelled order cannot be cancelled again' });
+      return res.status(409).json({ message: 'This order is already closed. Refresh the order list before reviewing its cancellation request.' });
     }
 
     if (order.tradeInDetails.cancellationRequest?.status !== 'requested') {
@@ -1192,6 +1192,10 @@ async function rejectCancellationRequest(req, res, next) {
 
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
+    }
+
+    if (isTerminalOrderStatus(order)) {
+      return res.status(409).json({ message: 'This order is already closed. Refresh the order list before reviewing its cancellation request.' });
     }
 
     if (order.tradeInDetails.cancellationRequest?.status !== 'requested') {

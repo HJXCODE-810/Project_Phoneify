@@ -896,6 +896,31 @@ test('an expired pickup cancellation request stays pending until admin approval'
   assert.equal(order.status, 'pending');
 });
 
+test('admin cannot approve or reject a pending cancellation request on a closed order', async () => {
+  const order = {
+    _id: '000000000000000000000018',
+    isTradeIn: true,
+    status: 'cancelled',
+    customerId: { email: '' },
+    tradeInDetails: { cancellationRequest: { status: 'requested', reason: 'No longer selling' } },
+    async save() { throw new Error('closed orders must not be mutated'); },
+  };
+  stub(Order, 'findById', () => ({
+    populate() { return this; },
+    then(resolve, reject) { return Promise.resolve(order).then(resolve, reject); },
+  }));
+
+  const request = { params: { orderId: order._id }, user: { id: 'test-admin' }, body: { rejectionNotes: 'Unable to proceed' } };
+  const approval = await invokeController(adminController.approveCancellationRequest, request);
+  const rejection = await invokeController(adminController.rejectCancellationRequest, request);
+
+  assert.equal(approval.statusCode, 409);
+  assert.equal(rejection.statusCode, 409);
+  assert.equal(order.status, 'cancelled');
+  assert.equal(order.tradeInDetails.cancellationRequest.status, 'requested');
+  assert.equal(taskReconciliationCalls.length, 0);
+});
+
 test('pending cancellation review prevents pickup rescheduling and immediate cancellation', async () => {
   const order = {
     _id: '000000000000000000000017',

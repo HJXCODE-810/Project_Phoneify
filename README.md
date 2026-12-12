@@ -6,9 +6,9 @@
 
 Phoneify is a comprehensive phone marketplace platform that connects buyers, sellers, and executives for smooth trading of pre-owned iPhones. Built with React, Node.js, and MongoDB, it features secure authentication, order management, and automated email notifications.
 
-Contest lifecycle and Codex evidence index: [CODEX_EVIDENCE_PACK.md](CODEX_EVIDENCE_PACK.md). Attach the original Codex session evidence and complete the model/reasoning-effort ledger before submitting.
+Contest lifecycle, Codex capabilities, and owner-confirmed model/effort details are indexed in [CODEX_EVIDENCE_PACK.md](CODEX_EVIDENCE_PACK.md). Attach the original Codex session evidence or judge-accessible screenshots before submitting.
 
-**Challenge build status (as of December 7, 2026):** The challenge work documented in the evidence pack had not been deployed to production by this date. This is a historical status; see [CODEX_EVIDENCE_PACK.md](CODEX_EVIDENCE_PACK.md) for the December 11 merge and current hosted-check record.
+**Challenge build status:** The public repository includes the later work through [PR #33](https://github.com/HJXCODE-810/Project_Phoneify/pull/33), and the [synthetic project demo](https://phoneify.vercel.app/project-demo) is reachable. See [CODEX_EVIDENCE_PACK.md](CODEX_EVIDENCE_PACK.md) for the exact scope and dates of verified hosted checks.
 
 **Project URL noted in deployment documentation:**
 - Frontend: https://phoneify.vercel.app
@@ -89,7 +89,7 @@ Contest lifecycle and Codex evidence index: [CODEX_EVIDENCE_PACK.md](CODEX_EVIDE
 ## 📂 Project Structure
 
 ```
-G_S_Delhi/
+Project_Phoneify/
 ├── frontend/                 # React frontend
 │   ├── src/
 │   │   ├── api/             # API client & endpoints
@@ -125,7 +125,7 @@ G_S_Delhi/
 ## ⚙️ Installation & Setup
 
 ### Prerequisites
-- Node.js 16+ and npm
+- Node.js satisfying Vite's `^20.19.0 || >=22.12.0` engine range, and npm
 - MongoDB Atlas account
 - Gmail account (for SMTP)
 
@@ -137,7 +137,6 @@ cd <repository-name>
 
 ### 2. Backend Setup
 ```bash
-cd backend
 npm install
 ```
 
@@ -175,13 +174,13 @@ BACKEND_CRON_SECRET=<set-in-render-and-email-service-vercel>
 
 **Start backend:**
 ```bash
-node src/server.js
+node backend/src/server.js
 # Backend runs on http://localhost:4000
 ```
 
 ### 3. Frontend Setup
 ```bash
-cd ../frontend
+cd frontend
 npm install
 ```
 
@@ -204,7 +203,7 @@ npm run dev
 ```
 
 ### 4. Email Service Setup (Optional)
-For production, deploy the email microservice to Vercel:
+From the repository root, deploy the email microservice to Vercel for production:
 ```bash
 cd email-service
 vercel --prod
@@ -411,7 +410,7 @@ Admins configure starting prices per enabled model/storage variant and set flat-
 
 ### Backend
 ```bash
-node src/server.js              # Start server
+node backend/src/server.js      # Start server from the repository root
 node scripts/seed.js            # Seed sample data
 node scripts/addPhones.js       # Add phones to inventory
 node scripts/testEmailServices.js  # Test email system

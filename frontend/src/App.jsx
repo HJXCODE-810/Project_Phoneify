@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
@@ -30,6 +30,12 @@ function App() {
   
   // Backend health monitoring is handled by ConnectionStatus component
   // No need for additional health checks here to avoid redundant API calls
+
+  // BrowserRouter keeps the current scroll offset during client-side navigation.
+  // Start each new page at the top, including focused trade-in details opened from Dashboard.
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
   
   // Enable idle timeout (hook handles user check internally)
   useIdleTimeout(user);
