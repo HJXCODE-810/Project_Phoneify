@@ -8,7 +8,7 @@ Phoneify is a comprehensive phone marketplace platform that connects buyers, sel
 
 Contest lifecycle, Codex capabilities, and owner-confirmed model/effort details are indexed in [CODEX_EVIDENCE_PACK.md](CODEX_EVIDENCE_PACK.md). Attach the original Codex session evidence or judge-accessible screenshots before submitting.
 
-**Challenge build status:** The public repository includes the later work through [PR #33](https://github.com/HJXCODE-810/Project_Phoneify/pull/33), and the [synthetic project demo](https://phoneify.vercel.app/project-demo) is reachable. See [CODEX_EVIDENCE_PACK.md](CODEX_EVIDENCE_PACK.md) for the exact scope and dates of verified hosted checks.
+**Challenge build status:** The evidence pack records hosted checks for `v1.9.2` and later work through [PR #33](https://github.com/HJXCODE-810/Project_Phoneify/pull/33). The [synthetic project demo](https://phoneify.vercel.app/project-demo) was verified separately. The 2026-12-17 work is recorded as local verification in [CODEX_EVIDENCE_PACK.md](CODEX_EVIDENCE_PACK.md).
 
 **Project URL noted in deployment documentation:**
 - Frontend: https://phoneify.vercel.app
@@ -17,6 +17,9 @@ Contest lifecycle, Codex capabilities, and owner-confirmed model/effort details 
 ---
 
 ## 🚀 Features
+
+For the optional customer voice desk and synthetic tool evaluations, see [ARIA local development](aria-worker/README.md).
+The [recorded model samples](aria-worker/customer-care-evaluation.md) document response quality and known limitations.
 
 ### 👥 User Roles
 
@@ -35,6 +38,7 @@ Contest lifecycle, Codex capabilities, and owner-confirmed model/effort details 
 
 **Admin:**
 - Manage phone inventory
+- Link completed, QC-passed trade-ins to matching resale units
 - Assign executives to orders
 - Monitor all orders and tasks
 - View business analytics
@@ -43,12 +47,13 @@ Contest lifecycle, Codex capabilities, and owner-confirmed model/effort details 
 ### 🔑 Core Functionality
 
 - **OTP Authentication**: Email login with a 6-digit OTP (5-minute expiry). Phone OTP is disabled until an SMS provider is configured.
-- **Buy Phones**: Browse and purchase pre-owned iPhones
+- **Buy Phones**: Browse and purchase pre-owned iPhones, search by model and price range, and see stock availability without exact unit counts.
 - **Trade-In**: Get instant quotes based on device condition
 - **Order Tracking**: Real-time status updates
 - **Executive Assignment**: Automated task allocation
 - **Email Notifications**: Order confirmations, status updates, daily summaries
-- **Session Management**: 30-minute idle timeout with activity tracking
+- **Session Management**: A 30-minute client-side idle timeout with cross-tab activity tracking and a warning at 28 minutes. JWTs have a separate configurable lifetime.
+- **ARIA**: Optional customer-only voice and text support for read-only order status and recorded trade-in valuations. Voice requires LiveKit and Groq configuration and is subject to usage limits.
 - **Responsive Design**: Mobile-first UI with Tailwind CSS
 
 ---
@@ -301,7 +306,9 @@ From the repository root, run:
 npm test
 ```
 
-The Node built-in test suite checks guest phone browsing, the purchase authentication guard, stock reservation and release, optional admin-entered listing details, the sell quote/negotiation path, and customer-only ID-status access. It uses in-memory mocks and synthetic data; it does not connect to MongoDB, Supabase, Cloudinary, or email. GitHub Actions runs it for pushes and pull requests.
+The Node built-in test suite checks marketplace workflows, stock reservation and release, trade-in linking, ARIA tool authorization, and customer-only ID-status access. It uses in-memory mocks and synthetic data. GitHub Actions runs it for pushes and pull requests.
+
+The browser suite also covers catalog filters and session inactivity regressions. On Windows, an installed Edge can be used with `$env:PHONEIFY_E2E_CHANNEL = 'msedge'` before running `npm run test:e2e` from `frontend/`. Browser tests use mocked APIs and do not verify live voice services or production transactions.
 
 ### Run Email Tests
 ```bash

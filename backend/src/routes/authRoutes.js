@@ -1,6 +1,6 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
-const { signup, sendOtp, verifyOtp } = require('../controllers/authController');
+const { signup, sendOtp, validateLoginInput, verifyOtp } = require('../controllers/authController');
 
 const router = express.Router();
 
@@ -25,6 +25,6 @@ const authLimiter = rateLimit({
 
 router.post('/signup', authLimiter, signup);
 router.post('/send-otp', otpLimiter, sendOtp);
-router.post('/verify-otp', otpLimiter, verifyOtp);
+router.post('/verify-otp', otpLimiter, validateLoginInput, verifyOtp);
 
 module.exports = router;

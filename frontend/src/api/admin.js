@@ -1,5 +1,9 @@
 import api from './client';
 
+export async function runAriaEvaluation() {
+  return (await api.post('/api/admin/aria-evaluation', {})).data;
+}
+
 export async function getPhoneLifecycles(page = 1) {
   const { data } = await api.get('/api/admin/phone-lifecycles', { params: { page } });
   return data;

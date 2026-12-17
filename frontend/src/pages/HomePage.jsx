@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getAvailablePhones } from '../api/phones';
 import PhoneCatalogImage from '../components/PhoneCatalogImage';
+import { stockLabel } from '../utils/stockStatus';
 
 const FEATURED_PHONE_LIMIT = 3;
 
@@ -82,7 +83,7 @@ function PhoneCard({ phone, index }) {
       <Link to={catalogLink} className="ph-product-image" aria-label={`Explore ${phone.model} in the phone catalog`}>
         <span className={`ph-stock-pill ${phone.isAvailable ? 'is-available' : 'is-unavailable'}`}>
           <span className="ph-stock-dot" />
-          {phone.isAvailable ? `${phone.availableUnits} available` : 'Out of stock'}
+          {stockLabel(phone.availableUnits)}
         </span>
         <PhoneCatalogImage
           model={phone.model}

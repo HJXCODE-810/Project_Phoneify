@@ -1,5 +1,6 @@
 const Task = require('../models/Task');
 const mongoose = require('mongoose');
+const { isObjectId } = require('../utils/objectId');
 const Order = require('../models/Order');
 const { releasePurchaseReservation } = require('../services/inventoryService');
 const { reconcileTaskForOrder, reconcileTasksForOrder } = require('../services/executiveTaskLifecycle');
@@ -34,7 +35,7 @@ async function getTasks(req, res, next) {
 async function updateTaskStatus(req, res, next) {
   try {
     const { taskId, status } = req.body;
-    if (!taskId || !status) {
+    if (!isObjectId(taskId) || !status) {
       return res.status(400).json({ message: 'taskId and status are required' });
     }
 
@@ -43,7 +44,10 @@ async function updateTaskStatus(req, res, next) {
       return res.status(400).json({ message: 'Invalid status' });
     }
 
-    const task = await Task.findOne({ _id: taskId, executiveId: req.user.id });
+    const task = await Task.findOne({
+      _id: new mongoose.Types.ObjectId(taskId),
+      executiveId: new mongoose.Types.ObjectId(req.user.id),
+    });
     if (!task) {
       return res.status(404).json({ message: 'Task not found' });
     }

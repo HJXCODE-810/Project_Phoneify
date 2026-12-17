@@ -73,6 +73,7 @@ const Navbar = () => {
             </>
           ) : user ? (
             <>
+              <Link to="/aria" className="text-gray-700 hover:text-emerald-500 transition-colors font-medium">ARIA 1800</Link>
               <Link to="/buy" className="text-gray-700 hover:text-emerald-500 transition-colors font-medium">Shop</Link>
               <Link to="/sell" className="text-gray-700 hover:text-emerald-500 transition-colors font-medium">Sell Phone</Link>
               <div className="flex items-center space-x-3">
@@ -185,6 +186,7 @@ const Navbar = () => {
               </>
             ) : user ? (
               <>
+                <Link to="/aria" onClick={() => setMobileMenuOpen(false)} className="block text-gray-700 hover:text-emerald-500 hover:bg-gray-50 px-4 py-3 rounded-lg font-medium">ARIA 1800</Link>
                 <Link 
                   to="/buy" 
                   onClick={() => setMobileMenuOpen(false)}

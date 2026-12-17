@@ -39,7 +39,7 @@ export default function AdminPhoneLifecycle({ onOpenInventory }) {
     setMessage('');
     try {
       const result = await recordPhoneLifecycle(phone.id, stage, phone.revision);
-      setData((current) => current ? { ...current, lifecycles: current.lifecycles.map((entry) => entry.id === phone.id ? result.lifecycle : entry) } : current);
+      setData((current) => current ? { ...current, lifecycles: current.lifecycles.map((entry) => entry.id === phone.id ? { ...result.lifecycle, inventoryUnit: entry.inventoryUnit } : entry) } : current);
       setMessage(stage === 'payout-demo' ? 'Payout simulation recorded. No payment was made.' : 'Lifecycle checkpoint recorded.');
     } catch (err) {
       setError(err.response?.data?.message || 'Could not record this checkpoint. Refresh before retrying.');
@@ -67,10 +67,12 @@ export default function AdminPhoneLifecycle({ onOpenInventory }) {
         </ol>
         <p className="mt-3 text-xs text-gray-500">Historical milestones without timestamps remain “Not recorded”. Use Orders Management for inspection, offers and approval actions.</p>
         {phone.operations.length > 0 && <ol className="mt-4 space-y-2" aria-label="Admin operational checkpoints">{phone.operations.map((entry) => <li key={entry.stage} className="rounded-lg bg-gray-50 p-3 text-sm"><strong>{entry.label}</strong><p className="mt-1 text-xs text-gray-600">{dateText(entry.at)} · Admin {entry.recordedBy}</p></li>)}</ol>}
+        {phone.inventoryUnit && <p className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">Resale unit #{phone.inventoryUnit.id.slice(-8).toUpperCase()} · {phone.inventoryUnit.state}</p>}
         {phone.status === 'completed' && <div className="mt-5 flex flex-wrap gap-3">
           {phone.nextStage && <button type="button" disabled={Boolean(busy) || loading} onClick={() => record(phone, phone.nextStage)} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">{busy === phone.id ? 'Saving…' : actions[phone.nextStage]}</button>}
           {phone.canSimulatePayout && <button type="button" disabled={Boolean(busy) || loading} onClick={() => record(phone, 'payout-demo')} className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold disabled:opacity-50">Record payout simulation</button>}
-          {!phone.nextStage && <button type="button" onClick={onOpenInventory} className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white">Open Buy Inventory</button>}
+          {phone.operations.some((entry) => entry.stage === 'qc-passed') && !phone.inventoryUnit && <button type="button" onClick={() => onOpenInventory(phone)} className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white">Add linked resale unit</button>}
+          {!phone.nextStage && <button type="button" onClick={() => onOpenInventory(null)} className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold">Open Buy Inventory</button>}
         </div>}
       </article>)}
       <nav className="flex items-center justify-between gap-3" aria-label="Lifecycle pages">

@@ -9,6 +9,7 @@ const phoneSchema = new mongoose.Schema(
     images: [{ type: String }],
     imagePublicId: { type: String, default: '' },
     stockRequestHash: { type: String },
+    sourceTradeInOrderId: { type: mongoose.Schema.Types.ObjectId, ref: 'Order', select: false },
     inventoryRemoved: { type: Boolean, default: false },
     // Optional, admin-defined details for this specific refurbished unit.
     details: [{
@@ -30,5 +31,11 @@ const phoneSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+// Keep the link on retained inventory records, including removed units.
+phoneSchema.index({ sourceTradeInOrderId: 1 }, {
+  name: 'phone_source_trade_in_unique', unique: true,
+  partialFilterExpression: { sourceTradeInOrderId: { $type: 'objectId' } },
+});
 
 module.exports = mongoose.model('Phone', phoneSchema);

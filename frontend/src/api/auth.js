@@ -7,8 +7,9 @@ export async function sendOtp(payload) {
 
 export async function verifyOtp(payload) {
   const { data } = await api.post('/api/auth/verify-otp', payload);
-  if (data?.token) setToken(data.token);
-  if (data?.user) setUser(data.user);
+  if (!data?.token || !data?.user) throw new Error('Incomplete login response');
+  setToken(data.token);
+  setUser(data.user);
   return data;
 }
 

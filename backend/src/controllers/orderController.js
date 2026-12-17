@@ -1,6 +1,7 @@
 const { matchesExpectedOffer } = require('../services/tradeInOfferPolicy');
 const Phone = require('../models/Phone');
 const mongoose = require('mongoose');
+const { isObjectId } = require('../utils/objectId');
 const Order = require('../models/Order');
 const User = require('../models/User');
 const { sendEmail } = require('../services/emailService');
@@ -136,11 +137,11 @@ async function getMyOrders(req, res, next) {
 async function cancelOrder(req, res, next) {
   try {
     const { orderId } = req.body;
-    if (!orderId) {
+    if (!isObjectId(orderId)) {
       return res.status(400).json({ message: 'orderId is required' });
     }
 
-    const order = await Order.findById(orderId)
+    const order = await Order.findById(new mongoose.Types.ObjectId(orderId))
       .populate('phoneId')
       .populate('customerId', 'name email');
       
@@ -202,7 +203,7 @@ async function proposeNegotiation(req, res, next) {
     const { orderId, proposedAmount, notes } = req.body;
 
     const normalizedAmount = Number(proposedAmount);
-    if (!orderId || !Number.isFinite(normalizedAmount) || normalizedAmount < 500) {
+    if (!isObjectId(orderId) || !Number.isFinite(normalizedAmount) || normalizedAmount < 500) {
       return res.status(400).json({ message: 'orderId and proposedAmount are required' });
     }
     if (typeof notes !== 'undefined' && (typeof notes !== 'string' || notes.length > 1000)) {
@@ -210,8 +211,8 @@ async function proposeNegotiation(req, res, next) {
     }
 
     const order = await Order.findOne({
-      _id: orderId,
-      customerId: req.user.id,
+      _id: new mongoose.Types.ObjectId(orderId),
+      customerId: new mongoose.Types.ObjectId(req.user.id),
       isTradeIn: true,
     });
 
@@ -320,13 +321,13 @@ async function acceptCounterOffer(req, res, next) {
   try {
     const { orderId } = req.body;
     
-    if (!orderId) {
+    if (!isObjectId(orderId)) {
       return res.status(400).json({ message: 'orderId is required' });
     }
 
     const order = await Order.findOne({
-      _id: orderId,
-      customerId: req.user.id,
+      _id: new mongoose.Types.ObjectId(orderId),
+      customerId: new mongoose.Types.ObjectId(req.user.id),
       isTradeIn: true,
     });
 

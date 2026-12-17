@@ -54,7 +54,9 @@ function controllerWith(Order) {
   const module = { exports: {} };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/controllers/phoneLifecycleController.js'), 'utf8'), {
     module, exports: module.exports, Date,
-    require: (name) => name === '../models/Order' ? Order : { lifecycleSummary, validateLifecycleAction },
+    require: (name) => name === '../models/Order' ? Order
+      : name === '../models/Phone' ? { find: () => ({ select() { return this; }, lean: async () => [] }) }
+        : { lifecycleSummary, validateLifecycleAction },
   });
   return module.exports;
 }

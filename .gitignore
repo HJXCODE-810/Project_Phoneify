@@ -77,3 +77,8 @@ coverage/
 
 # Temporary files
 Screenshot 202*.png
+
+.venv/
+__pycache__/
+*.pyc
+*.pyo

@@ -6,6 +6,8 @@ const User = require('../src/models/User');
 const Order = require('../src/models/Order');
 const { getSellQuote, submitSellRequest } = require('../src/controllers/sellController');
 const { getAvailablePickupDates } = require('../src/utils/slotUtils');
+const deviceId = '0123456789abcdef01234567';
+const variantId = 'abcdef0123456789abcdef01';
 const originals = [
   [SellDevice, 'countDocuments', SellDevice.countDocuments], [SellDevice, 'findOne', SellDevice.findOne],
   [SellQuestion, 'countDocuments', SellQuestion.countDocuments], [SellQuestion, 'find', SellQuestion.find],
@@ -26,19 +28,19 @@ async function invoke(handler, body) {
 
 test('quote endpoint rejects missing or invalid answers and calculates explicit healthy and faulty answers', async () => {
   for (const answers of [{}, { condition: 'unknown' }, { condition: ['good', 'fault'] }]) {
-    const res = await invoke(getSellQuote, { deviceId: 'device', variantId: 'variant', answers });
+    const res = await invoke(getSellQuote, { deviceId, variantId, answers });
     assert.equal(res.code, 400);
     assert.equal(res.body.issues[0].questionKey, 'condition');
   }
   for (const [answer, amount] of [['good', 10000], ['fault', 9000]]) {
-    const res = await invoke(getSellQuote, { deviceId: 'device', variantId: 'variant', answers: { condition: answer } });
+    const res = await invoke(getSellQuote, { deviceId, variantId, answers: { condition: answer } });
     assert.equal(res.code, 200);
     assert.equal(res.body.quote.calculatedPrice, amount);
   }
 });
 
 test('submission endpoint independently rejects skipped answers, missing pickup date and changed estimates', async () => {
-  const body = { deviceId: 'device', variantId: 'variant', customerName: 'Test customer', pickupAddress: 'Test address', declaredImeiNumber: '000000000000000', pickupDate: getAvailablePickupDates(2)[0].date, answers: { condition: 'good' }, expectedEstimate: { basePrice: 10000, calculatedPrice: 10000 } };
+  const body = { deviceId, variantId, customerName: 'Test customer', pickupAddress: 'Test address', declaredImeiNumber: '000000000000000', pickupDate: getAvailablePickupDates(2)[0].date, answers: { condition: 'good' }, expectedEstimate: { basePrice: 10000, calculatedPrice: 10000 } };
   const missingAnswers = await invoke(submitSellRequest, { ...body, answers: {} });
   assert.equal(missingAnswers.code, 400);
   const missingDate = await invoke(submitSellRequest, { ...body, pickupDate: undefined });

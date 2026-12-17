@@ -1,5 +1,6 @@
 const { matchesExpectedOffer } = require('../services/tradeInOfferPolicy');
 const mongoose = require('mongoose');
+const { isObjectId } = require('../utils/objectId');
 const User = require('../models/User');
 const Phone = require('../models/Phone');
 const Order = require('../models/Order');
@@ -357,11 +358,11 @@ async function getAllExecutives(req, res, next) {
 async function updateOrderStatus(req, res, next) {
   try {
     const { orderId, status } = req.body;
-    if (!orderId || !status) {
+    if (!isObjectId(orderId) || !status) {
       return res.status(400).json({ message: 'orderId and status are required' });
     }
 
-    const order = await Order.findById(orderId)
+    const order = await Order.findById(new mongoose.Types.ObjectId(orderId))
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
     }
@@ -409,11 +410,11 @@ async function addPhone(req, res, next) {
 async function removePhone(req, res, next) {
   try {
     const { phoneId } = req.body;
-    if (!phoneId) {
+    if (!isObjectId(phoneId)) {
       return res.status(400).json({ message: 'phoneId is required' });
     }
 
-    const deleted = await Phone.findByIdAndDelete(phoneId);
+    const deleted = await Phone.findByIdAndDelete(new mongoose.Types.ObjectId(phoneId));
     if (!deleted) {
       return res.status(404).json({ message: 'Phone not found' });
     }
@@ -427,11 +428,11 @@ async function addExecutive(req, res, next) {
   try {
     const { phoneNumber, email, name } = req.body;
     const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
-    if (!phoneNumber || !cleanEmail) {
+    if (typeof phoneNumber !== 'string' || !phoneNumber.trim() || phoneNumber.length > 32 || !cleanEmail) {
       return res.status(400).json({ message: 'phoneNumber and email are required' });
     }
 
-    let user = await User.findOne({ phoneNumber });
+    let user = await User.findOne({ phoneNumber: { $eq: phoneNumber.trim() } });
     if (user && user.role !== 'executive') {
       return res.status(400).json({ message: 'User exists with different role' });
     }
@@ -500,7 +501,7 @@ async function addExecutive(req, res, next) {
 async function assignTask(req, res, next) {
   try {
     const { orderId, executiveId, taskType } = req.body;
-    if (!orderId || !executiveId || !taskType) {
+    if (!isObjectId(orderId) || !isObjectId(executiveId) || !taskType) {
       return res.status(400).json({ message: 'orderId, executiveId, taskType are required' });
     }
 
@@ -508,7 +509,7 @@ async function assignTask(req, res, next) {
       return res.status(400).json({ message: 'Invalid taskType' });
     }
 
-    const order = await Order.findById(orderId)
+    const order = await Order.findById(new mongoose.Types.ObjectId(orderId))
       .populate('customerId', 'name email phoneNumber address')
       .populate('phoneId', 'model storage price');
     
@@ -530,7 +531,7 @@ async function assignTask(req, res, next) {
       return res.status(409).json({ message: 'Review the pending cancellation request before assigning an executive' });
     }
 
-    const exec = await User.findById(executiveId);
+    const exec = await User.findById(new mongoose.Types.ObjectId(executiveId));
     if (!exec || exec.role !== 'executive') {
       return res.status(404).json({ message: 'Executive not found' });
     }
@@ -654,11 +655,11 @@ async function assignTask(req, res, next) {
 async function updateExecutive(req, res, next) {
   try {
     const { executiveId, name, phoneNumber, email } = req.body;
-    if (!executiveId) {
+    if (!isObjectId(executiveId)) {
       return res.status(400).json({ message: 'executiveId is required' });
     }
 
-    const executive = await User.findById(executiveId);
+    const executive = await User.findById(new mongoose.Types.ObjectId(executiveId));
     if (!executive || executive.role !== 'executive') {
       return res.status(404).json({ message: 'Executive not found' });
     }
@@ -677,11 +678,11 @@ async function updateExecutive(req, res, next) {
 async function deleteExecutive(req, res, next) {
   try {
     const { executiveId } = req.body;
-    if (!executiveId) {
+    if (!isObjectId(executiveId)) {
       return res.status(400).json({ message: 'executiveId is required' });
     }
 
-    const executive = await User.findById(executiveId);
+    const executive = await User.findById(new mongoose.Types.ObjectId(executiveId));
     if (!executive || executive.role !== 'executive') {
       return res.status(404).json({ message: 'Executive not found' });
     }
@@ -698,7 +699,7 @@ async function deleteExecutive(req, res, next) {
       });
     }
 
-    await User.findByIdAndDelete(executiveId);
+    await User.findByIdAndDelete(new mongoose.Types.ObjectId(executiveId));
     return res.json({ message: 'Executive deleted successfully' });
   } catch (err) {
     return next(err);
@@ -778,7 +779,7 @@ async function respondToNegotiation(req, res, next) {
   try {
     const { orderId, action, counterAmount, notes } = req.body;
 
-    if (!orderId || !action) {
+    if (!isObjectId(orderId) || !action) {
       return res.status(400).json({ message: 'orderId and action are required' });
     }
 
@@ -794,7 +795,7 @@ async function respondToNegotiation(req, res, next) {
       return res.status(400).json({ message: 'notes must be 1000 characters or fewer' });
     }
 
-    const order = await Order.findById(orderId)
+    const order = await Order.findById(new mongoose.Types.ObjectId(orderId))
       .populate('customerId', 'name email phoneNumber');
 
     if (!order || !order.isTradeIn) {
@@ -924,7 +925,7 @@ async function approveFinalPrice(req, res, next) {
   try {
     const { orderId, approved, finalApprovedPrice, rejectionNotes } = req.body;
 
-    if (!orderId || typeof approved !== 'boolean') {
+    if (!isObjectId(orderId) || typeof approved !== 'boolean') {
       return res.status(400).json({ message: 'orderId and approved are required' });
     }
 
@@ -933,7 +934,7 @@ async function approveFinalPrice(req, res, next) {
       return res.status(400).json({ message: 'finalApprovedPrice required when approving' });
     }
 
-    const order = await Order.findById(orderId).populate('customerId', 'name email phoneNumber');
+    const order = await Order.findById(new mongoose.Types.ObjectId(orderId)).populate('customerId', 'name email phoneNumber');
 
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });

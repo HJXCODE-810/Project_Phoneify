@@ -23,8 +23,6 @@ api.interceptors.request.use((config) => {
   const token = localStorage.getItem('token');
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
-    // Update last activity timestamp on every API call
-    localStorage.setItem('lastActivity', Date.now().toString());
   }
   return config;
 });
@@ -57,10 +55,10 @@ api.interceptors.response.use(
       return api.request(originalRequest);
     }
     
-    console.error('API Error:', error.response?.data?.message || error.message);
-    
     // Handle token expiration
-    if (error.response?.status === 401) {
+    const requestToken = originalRequest?.headers?.Authorization;
+    const currentToken = error.response?.status === 401 && requestToken ? getToken() : null;
+    if (currentToken && requestToken === `Bearer ${currentToken}`) {
       const currentPath = window.location.pathname;
       // Only logout and redirect if not already on login page
       if (currentPath !== '/login') {
@@ -77,11 +75,12 @@ api.interceptors.response.use(
 export function setToken(token) {
   if (token) {
     localStorage.setItem('token', token);
-    // Store token creation time for expiration tracking
     localStorage.setItem('tokenCreatedAt', Date.now().toString());
+    updateLastActivity();
   } else {
     localStorage.removeItem('token');
     localStorage.removeItem('tokenCreatedAt');
+    localStorage.removeItem('lastActivity');
   }
 }
 
@@ -110,6 +109,18 @@ export function getToken() {
 export function isTokenExpired() {
   const token = getToken();
   if (!token) return true;
+
+  // The server remains authoritative. Read the JWT expiry for the local UI.
+  const payload = token.split('.')[1];
+  if (payload) {
+    try {
+      const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
+      const { exp } = JSON.parse(atob(base64));
+      if (Number.isFinite(exp)) return Date.now() >= exp * 1000;
+    } catch {
+      // Fall back to the legacy creation timestamp for opaque tokens.
+    }
+  }
   
   const tokenCreatedAt = localStorage.getItem('tokenCreatedAt');
   if (!tokenCreatedAt) return false; // Legacy tokens without creation time
@@ -118,7 +129,7 @@ export function isTokenExpired() {
   const currentTime = Date.now();
   const tokenAge = currentTime - createdTime;
   
-  // Token expires after 24 hours (matching backend JWT_EXPIRES_IN = '1d')
+  // Legacy tokens without an expiry use the previous 24-hour UI limit.
   const TOKEN_EXPIRATION = 24 * 60 * 60 * 1000; // 24 hours in ms
   
   return tokenAge > TOKEN_EXPIRATION;
@@ -137,16 +148,15 @@ export function updateLastActivity() {
 }
 
 export function getLastActivity() {
-  const lastActivity = localStorage.getItem('lastActivity');
-  return lastActivity ? parseInt(lastActivity, 10) : Date.now();
+  const lastActivity = Number(localStorage.getItem('lastActivity'));
+  return Number.isFinite(lastActivity) && lastActivity > 0 && lastActivity <= Date.now() ? lastActivity : null;
 }
+
+export const IDLE_TIMEOUT = 30 * 60 * 1000;
 
 export function isSessionExpired() {
   const lastActivity = getLastActivity();
-  const currentTime = Date.now();
-  const inactiveTime = currentTime - lastActivity;
-  const SESSION_TIMEOUT = 30 * 60 * 1000; // 30 minutes in milliseconds
-  return inactiveTime > SESSION_TIMEOUT;
+  return lastActivity !== null && Date.now() - lastActivity >= IDLE_TIMEOUT;
 }
 
 export default api;

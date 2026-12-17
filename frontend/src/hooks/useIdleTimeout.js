@@ -1,136 +1,86 @@
-import { useEffect, useRef, useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { logout, updateLastActivity, getLastActivity, isSessionExpired } from '../api/client';
+import { getLastActivity, getToken, IDLE_TIMEOUT, logout, updateLastActivity } from '../api/client';
 
-const IDLE_TIMEOUT = 30 * 60 * 1000; // 30 minutes in milliseconds
-const WARNING_TIME = 2 * 60 * 1000; // Show warning 2 minutes before logout
-const CHECK_INTERVAL = 60 * 1000; // Check every minute
+const WARNING_TIME = 2 * 60 * 1000;
+const WRITE_INTERVAL = 1000;
 
-/**
- * Hook to handle automatic logout after idle time
- * Tracks user activity (mouse, keyboard, touch, API calls) and logs out after 30 minutes of inactivity
- * Works across multiple tabs by using localStorage
- * @param {Object} user - Current user object (null if not logged in)
- */
-const useIdleTimeout = (user) => {
+export default function useIdleTimeout(user) {
   const navigate = useNavigate();
-  const timeoutIdRef = useRef(null);
-  const warningTimeoutRef = useRef(null);
-  const checkIntervalRef = useRef(null);
-  const lastActivityRef = useRef(getLastActivity());
-  // Don't set up idle timeout if user is not logged in
-  const isActive = Boolean(user);
-  const handleLogout = useCallback(() => {
-    logout();
-    const message = '⏱️ Your session has expired due to 30 minutes of inactivity.\n\nFor security reasons, please login again.';
-    alert(message);
-    navigate('/login', { replace: true });
-  }, [navigate]);
-
-  const showWarning = useCallback(() => {
-    const lastActivity = getLastActivity();
-    const remainingTime = Math.ceil((IDLE_TIMEOUT - (Date.now() - lastActivity)) / 1000 / 60);
-    if (remainingTime > 0 && remainingTime <= 2) {
-      const continueSession = confirm(
-        `⚠️ Your session will expire in ${remainingTime} minute(s) due to inactivity.\n\nClick OK to continue your session.`
-      );
-      
-      if (continueSession) {
-        resetTimer();
-      }
-    }
-  }, []);
-
-  const resetTimer = useCallback(() => {
-    const now = Date.now();
-    lastActivityRef.current = now;
-    updateLastActivity(); // Update in localStorage for cross-tab sync
-
-    // Clear existing timers
-    if (timeoutIdRef.current) {
-      clearTimeout(timeoutIdRef.current);
-    }
-    if (warningTimeoutRef.current) {
-      clearTimeout(warningTimeoutRef.current);
-    }
-
-    // Set warning timer (2 minutes before logout)
-    warningTimeoutRef.current = setTimeout(showWarning, IDLE_TIMEOUT - WARNING_TIME);
-
-    // Set logout timer
-    timeoutIdRef.current = setTimeout(handleLogout, IDLE_TIMEOUT);
-  }, [handleLogout, showWarning]);
+  const token = user ? getToken() : null;
+  const [showWarning, setShowWarning] = useState(false);
+  const recordActivityRef = useRef(null);
+  const continueSession = useCallback(() => recordActivityRef.current?.(), []);
 
   useEffect(() => {
-    // Don't set up event listeners if user is not logged in
-    if (!isActive) {
+    if (!token) {
+      setShowWarning(false);
       return;
     }
 
-    // Check if session is already expired on mount
-    if (isSessionExpired()) {
-      handleLogout();
-      return;
-    }
+    let timer;
+    let lastWrite = 0;
+    let warningVisible = false;
 
-    // Events that indicate user activity
-    const events = ['mousedown', 'mousemove', 'keypress', 'scroll', 'touchstart', 'click'];
-
-    // Throttle activity tracking to avoid too many resets
-    let isThrottled = false;
-    const handleActivity = () => {
-      if (!isThrottled) {
-        resetTimer();
-        isThrottled = true;
-        setTimeout(() => {
-          isThrottled = false;
-        }, 1000); // Throttle for 1 second
-      }
-    };
-
-    // Periodic check for session expiration (handles cross-tab activity)
     const checkSession = () => {
-      if (isSessionExpired()) {
-        handleLogout();
-      } else {
-        // Sync with localStorage (activity from other tabs)
-        const storedLastActivity = getLastActivity();
-        if (storedLastActivity > lastActivityRef.current) {
-          // Activity detected in another tab, sync timers
-          lastActivityRef.current = storedLastActivity;
-        }
+      clearTimeout(timer);
+      if (getToken() !== token) return;
+
+      if (getLastActivity() === null) updateLastActivity();
+      const remaining = IDLE_TIMEOUT - (Date.now() - getLastActivity());
+      if (remaining <= 0) {
+        logout();
+        setShowWarning(false);
+        navigate('/login', { replace: true });
+        alert('Your session expired after 30 minutes of inactivity. Please log in again.');
+        return;
       }
+
+      warningVisible = remaining <= WARNING_TIME;
+      setShowWarning(warningVisible);
+      timer = setTimeout(checkSession, remaining > WARNING_TIME ? remaining - WARNING_TIME : remaining);
     };
 
-    // Add event listeners
-    events.forEach((event) => {
-      window.addEventListener(event, handleActivity);
-    });
+    const recordActivity = (event) => {
+      if (event && (event.target?.closest?.('[data-session-warning]') || (warningVisible && event.type === 'pointermove'))) return;
+      if (getToken() !== token || Date.now() - lastWrite < WRITE_INTERVAL) return;
+      const lastActivity = getLastActivity();
+      if (lastActivity !== null && Date.now() - lastActivity >= IDLE_TIMEOUT) {
+        checkSession();
+        return;
+      }
+      updateLastActivity();
+      lastWrite = Date.now();
+      checkSession();
+    };
 
-    // Set up periodic session check
-    checkIntervalRef.current = setInterval(checkSession, CHECK_INTERVAL);
+    const onStorage = (event) => {
+      if (event.key === 'token' && getToken() !== token) {
+        window.location.reload();
+      } else if (event.key === 'lastActivity') {
+        checkSession();
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') checkSession();
+    };
+    const events = ['pointerdown', 'pointermove', 'keydown', 'scroll', 'touchstart'];
+    recordActivityRef.current = recordActivity;
+    events.forEach((event) => window.addEventListener(event, recordActivity, { passive: true }));
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('focus', checkSession);
+    document.addEventListener('visibilitychange', onVisibility);
+    checkSession();
 
-    // Initialize timer
-    resetTimer();
-
-    // Cleanup
     return () => {
-      events.forEach((event) => {
-        window.removeEventListener(event, handleActivity);
-      });
-      if (timeoutIdRef.current) {
-        clearTimeout(timeoutIdRef.current);
-      }
-      if (warningTimeoutRef.current) {
-        clearTimeout(warningTimeoutRef.current);
-      }
-      if (checkIntervalRef.current) {
-        clearInterval(checkIntervalRef.current);
-      }
+      clearTimeout(timer);
+      recordActivityRef.current = null;
+      events.forEach((event) => window.removeEventListener(event, recordActivity));
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('focus', checkSession);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [resetTimer, isActive, handleLogout]);
+  }, [token, navigate]);
 
-  return null;
-};
-
-export default useIdleTimeout;
+  return { showWarning, continueSession };
+}
