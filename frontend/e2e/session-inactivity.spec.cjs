@@ -47,6 +47,7 @@ test('cross-tab activity extends the deadline and true inactivity still logs out
   await page.clock.fastForward(3 * minute);
   await expect(page).toHaveURL(/\/buy$/);
   await expect(page.getByRole('button', { name: 'Stay signed in' })).toHaveCount(0);
+  await otherTab.close();
 
   await page.clock.fastForward(25 * minute);
   await expect(page.getByRole('button', { name: 'Stay signed in' })).toBeVisible();
