@@ -22,9 +22,15 @@ function canonicalStorage(value) {
   return formatStorageLabel(parsed.amount, parsed.unit);
 }
 
-export default function AdminPhoneInventory() {
+export default function AdminPhoneInventory({ initialSource = null, onSourceConsumed }) {
+  const [source, setSource] = useState(initialSource);
   const [products, setProducts] = useState([]);
-  const [newPhone, setNewPhone] = useState({ ...emptyDraft, quantity: '1' });
+  const [newPhone, setNewPhone] = useState(() => {
+    const storage = parseStorageLabel(initialSource?.storage);
+    return { ...emptyDraft, quantity: '1', ...(initialSource ? {
+      model: initialSource.model, storageAmount: storage.amount, storageUnit: storage.unit,
+    } : {}) };
+  });
   const [newImage, setNewImage] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -85,12 +91,15 @@ export default function AdminPhoneInventory() {
         formData.append(key, key === 'details' ? JSON.stringify(optionalDetails) : value);
       }
       formData.append('storage', formatStorageLabel(newPhone.storageAmount, newPhone.storageUnit));
-      const signature = JSON.stringify(newPhone) + (newImage ? `${newImage.name}:${newImage.size}:${newImage.lastModified}` : '');
+      if (source) formData.append('sourceTradeInOrderId', source.id);
+      const signature = JSON.stringify([newPhone, source?.id || '']) + (newImage ? `${newImage.name}:${newImage.size}:${newImage.lastModified}` : '');
       if (stockRequest.current?.signature !== signature) stockRequest.current = { signature, key: crypto.randomUUID() };
       formData.append('requestKey', stockRequest.current.key);
       if (newImage) formData.append('image', newImage);
       const result = await addBuyPhone(formData);
       stockRequest.current = null;
+      setSource(null);
+      onSourceConsumed?.();
       setNewPhone({ ...emptyDraft, quantity: '1' });
       setNewImage(null);
       form.reset();
@@ -157,6 +166,8 @@ export default function AdminPhoneInventory() {
   };
 
   const prepareVariantRestock = (product, variant) => {
+    setSource(null);
+    onSourceConsumed?.();
     const variantUnits = product.units.filter((phone) => canonicalStorage(phone.storage) === variant.storageLabel);
     const sourceUnit = variantUnits.find((phone) => phone.isListed !== false) || variantUnits[0];
     const storage = parseStorageLabel(variant.storageLabel);
@@ -188,6 +199,10 @@ export default function AdminPhoneInventory() {
       {message && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{message}</div>}
 
       <form ref={createFormRef} onSubmit={handleCreate} className="grid gap-3 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm md:grid-cols-2 lg:grid-cols-6">
+        {source && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900 md:col-span-2 lg:col-span-6">
+          <span>Linking one resale unit to trade-in #{source.id.slice(-8).toUpperCase()}.</span>
+          <button type="button" className="underline" onClick={() => { setSource(null); onSourceConsumed?.(); stockRequest.current = null; }}>Remove link</button>
+        </div>}
         <label className="text-sm font-medium text-gray-700">Model<input required value={newPhone.model} onChange={(event) => setNewPhone({ ...newPhone, model: event.target.value })} className={`${inputClass} mt-1`} placeholder="iPhone 16 Pro Max" /></label>
         <div className="text-sm font-medium text-gray-700">
           <label htmlFor="new-phone-storage-amount">Storage</label>
@@ -201,7 +216,7 @@ export default function AdminPhoneInventory() {
         </div>
         <label className="text-sm font-medium text-gray-700">Condition<input required value={newPhone.condition} onChange={(event) => setNewPhone({ ...newPhone, condition: event.target.value })} className={`${inputClass} mt-1`} placeholder="Like New" /></label>
         <label className="text-sm font-medium text-gray-700">Initial variant sell price (₹)<input required min="0" step="1" type="number" value={newPhone.price} onChange={(event) => setNewPhone({ ...newPhone, price: event.target.value })} className={`${inputClass} mt-1`} placeholder="164900" /><span className="mt-1 block text-xs font-normal text-gray-500">New variants start here; restocks inherit their saved variant price.</span></label>
-        <label className="text-sm font-medium text-gray-700">Units to add<input required min="1" max="500" step="1" type="number" value={newPhone.quantity} onChange={(event) => setNewPhone({ ...newPhone, quantity: event.target.value })} className={`${inputClass} mt-1`} /></label>
+        <label className="text-sm font-medium text-gray-700">Units to add<input required min="1" max="500" step="1" type="number" disabled={Boolean(source)} value={newPhone.quantity} onChange={(event) => setNewPhone({ ...newPhone, quantity: event.target.value })} className={`${inputClass} mt-1`} /></label>
         <label className="text-sm font-medium text-gray-700">Product image<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={(event) => setNewImage(event.target.files?.[0] || null)} className="mt-2 block w-full text-xs text-gray-600" /><span className="mt-1 block text-xs text-gray-500">Optional, up to 5 MB</span></label>
         <div className="space-y-3 md:col-span-2 lg:col-span-6">
           <div>

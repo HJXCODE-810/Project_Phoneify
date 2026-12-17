@@ -40,6 +40,7 @@ import DelayedLoadingSpinner from '../components/DelayedLoadingSpinner';
 import NotesCard from '../components/NotesCard';
 import AdminPhoneInventory from '../components/AdminPhoneInventory';
 import AdminPhoneLifecycle from '../components/AdminPhoneLifecycle';
+import AdminAriaEvaluation from '../components/AdminAriaEvaluation';
 import PhoneCatalogImage from '../components/PhoneCatalogImage';
 import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
 
@@ -245,6 +246,7 @@ const AdminPage = () => {
     || adminOverviewQuery.error?.response?.data?.message
     || adminOverviewQuery.error?.message;
   const [activeTab, setActiveTab] = useState('orders'); // 'orders', 'executives', or 'sell-devices'
+  const [inventorySource, setInventorySource] = useState(null);
   const [error, setError] = useState('');
   const pageError = error || queryError;
   const [loadTimeout, setLoadTimeout] = useState(false);
@@ -957,7 +959,7 @@ const AdminPage = () => {
             Trade-in Management
           </button>
           <button
-            onClick={() => setActiveTab('buy-inventory')}
+            onClick={() => { setInventorySource(null); setActiveTab('buy-inventory'); }}
             className={`min-w-0 px-3 py-3 rounded-lg text-sm font-semibold transition-colors ${
               activeTab === 'buy-inventory'
                 ? 'bg-emerald-500 text-white'
@@ -970,9 +972,14 @@ const AdminPage = () => {
             className={`min-w-0 rounded-lg px-3 py-3 text-sm font-semibold ${activeTab === 'phone-lifecycle' ? 'bg-emerald-700 text-white' : 'bg-white text-gray-700 hover:bg-gray-100'}`}>
             Phone Lifecycle
           </button>
+          <button type="button" onClick={() => setActiveTab('aria-evaluation')}
+            className={`min-w-0 rounded-lg px-3 py-3 text-sm font-semibold ${activeTab === 'aria-evaluation' ? 'bg-emerald-700 text-white' : 'bg-white text-gray-700 hover:bg-gray-100'}`}>
+            ARIA Evaluation
+          </button>
         </div>
 
-        {activeTab === 'phone-lifecycle' && <AdminPhoneLifecycle onOpenInventory={() => setActiveTab('buy-inventory')} />}
+        {activeTab === 'phone-lifecycle' && <AdminPhoneLifecycle onOpenInventory={(source) => { setInventorySource(source); setActiveTab('buy-inventory'); }} />}
+        {activeTab === 'aria-evaluation' && <AdminAriaEvaluation />}
 
         {/* Orders Tab */}
         {activeTab === 'orders' && (
@@ -1532,7 +1539,7 @@ const AdminPage = () => {
 
       {activeTab === 'buy-inventory' && (
         <div className="container mx-auto px-6 py-6">
-          <AdminPhoneInventory />
+          <AdminPhoneInventory initialSource={inventorySource} onSourceConsumed={() => setInventorySource(null)} />
         </div>
       )}
 

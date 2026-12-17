@@ -1,6 +1,7 @@
 const SellDevice = require('../models/SellDevice');
 const SellQuestion = require('../models/SellQuestion');
 const { ensureSellSeedData } = require('./sellSeedService');
+const { isObjectId } = require('../utils/objectId');
 
 const MIN_PAYOUT = 500;
 const answerRules = require('../../../shared/tradeInQuestionRules.json');
@@ -184,6 +185,11 @@ async function fetchQuestions() {
 }
 
 async function calculateSellQuote({ deviceId, variantId, answers = {} }) {
+  if (!isObjectId(deviceId) || !isObjectId(variantId)) {
+    const error = new Error('Invalid device or storage option');
+    error.statusCode = 400;
+    throw error;
+  }
   await ensureSellSeedData();
 
   const device = await SellDevice.findOne({ _id: deviceId, isActive: true });

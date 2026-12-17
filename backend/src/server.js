@@ -25,7 +25,10 @@ const orderRoutes = require('./routes/orderRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const executiveRoutes = require('./routes/executiveRoutes');
 const sellRoutes = require('./routes/sellRoutes');
+const ariaRoutes = require('./routes/ariaRoutes');
 const errorHandler = require('./middlewares/errorHandler');
+const { sanitizeRequest } = require('./utils/sanitizeRequest');
+const { isSupabaseSessionPooler } = require('./utils/databaseUrl');
 
 const app = express();
 
@@ -89,35 +92,15 @@ app.use(cors({
 
 app.use(express.json({ limit: '10mb' })); // Limit body size
 
-// Security sanitization middleware (Express 5.x compatible)
+// Construct a fresh, bounded object instead of assigning request-controlled keys.
 app.use((req, res, next) => {
-  // Sanitize NoSQL injection and XSS
-  const sanitize = (obj) => {
-    if (!obj || typeof obj !== 'object') return obj;
-    
-    Object.keys(obj).forEach(key => {
-      // Remove MongoDB operators (NoSQL injection)
-      if (/^\$/.test(key) || /\./.test(key)) {
-        delete obj[key];
-      } else if (typeof obj[key] === 'string') {
-        // XSS sanitization - escape dangerous characters
-        obj[key] = obj[key]
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;')
-          .replace(/'/g, '&#x27;')
-          .replace(/\//g, '&#x2F;');
-      } else if (typeof obj[key] === 'object') {
-        sanitize(obj[key]);
-      }
-    });
-    return obj;
-  };
-  
-  if (req.body) sanitize(req.body);
-  if (req.params) sanitize(req.params);
-  
-  next();
+  try {
+    if (req.body) req.body = sanitizeRequest(req.body);
+    if (req.params) req.params = sanitizeRequest(req.params);
+    return next();
+  } catch {
+    return res.status(400).json({ message: 'Invalid request body' });
+  }
 });
 
 // Request logging middleware (production-safe)
@@ -140,6 +123,7 @@ app.use('/api/orders', apiLimiter, orderRoutes);
 app.use('/api/admin', apiLimiter, adminRoutes);
 app.use('/api/executive', apiLimiter, executiveRoutes);
 app.use('/api/sell', apiLimiter, sellRoutes);
+app.use('/api/aria', apiLimiter, ariaRoutes);
 
 app.use(errorHandler);
 
@@ -164,8 +148,8 @@ async function validatePrismaConnections() {
     // which may fail due to network/host reachability while still keeping
     // the session-pooler specific log messages (works on Render).
     const dbUrl = process.env.DATABASE_URL || '';
-    if (dbUrl.includes('pooler.supabase.com') && dbUrl.includes(':5432/')) {
-      console.log('✅ Prisma/PostgreSQL (Session Pooler, port 5432) connection validated');
+    if (isSupabaseSessionPooler(dbUrl)) {
+      console.log('✅ Prisma/PostgreSQL (Session Pooler, port 5432) URL format recognized');
       console.log('   ✅ IPv4 compatible - works on Render');
       console.log('   ✅ Supports prepared statements - Prisma ORM operations work directly');
       results.transactionPooler = true;

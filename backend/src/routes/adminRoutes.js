@@ -79,6 +79,16 @@ router.post('/daily-summary-mark-sent', markDailySummaryPayloadsSent);
 
 router.use(authenticate, authorize('admin'));
 
+router.post('/aria-evaluation', async (req, res) => {
+  const { evaluateAria } = require('../services/ariaEvaluationService');
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json(await evaluateAria());
+  } catch {
+    return res.status(503).json({ message: 'Evaluation could not complete' });
+  }
+});
+
 const { listPhoneLifecycles, recordPhoneLifecycle } = require('../controllers/phoneLifecycleController');
 router.get('/phone-lifecycles', listPhoneLifecycles);
 router.post('/phone-lifecycles/:orderId/events', recordPhoneLifecycle);

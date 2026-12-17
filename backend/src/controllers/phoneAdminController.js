@@ -6,6 +6,7 @@ const Phone = require('../models/Phone');
 const Order = require('../models/Order');
 const { normalizeDetails, recordDetailChecks } = require('../services/listingEvidenceService');
 const { createRestockBatch } = require('../services/restockService');
+const { validSourceId, validateTradeInSource } = require('../services/tradeInInventoryService');
 const { getStorageKey, normalizeStorageLabel } = require('../services/phoneStorage');
 const { buildBuyCatalog, normalizeModelKey } = require('../services/buyCatalogService');
 const { refreshBuyStockAlert, variantKeyFor } = require('../services/buyStockAlertService');
@@ -180,6 +181,19 @@ function addPhone(req, res, next) {
     if (requestKey !== undefined && (typeof requestKey !== 'string' || !/^[a-f0-9-]{36}$/i.test(requestKey))) {
       return res.status(400).json({ message: 'Invalid stock request key' });
     }
+    const sourceId = req.body.sourceTradeInOrderId;
+    if (sourceId !== undefined) {
+      if (!validSourceId(sourceId) || !requestKey || quantity !== 1) {
+        return res.status(400).json({ message: 'A valid trade-in, request key and one unit are required.' });
+      }
+      const source = await Order.findById(sourceId).select('isTradeIn status tradeInDetails.model tradeInDetails.storage +lifecycleEvents').lean();
+      const problem = validateTradeInSource(source, model, storage);
+      if (problem) return res.status(409).json({ message: problem });
+      // Fail closed if the unique index has not been built in this environment.
+      if (!await Phone.collection.indexExists('phone_source_trade_in_unique')) {
+        return res.status(503).json({ message: 'Trade-in inventory linking is not ready. Check the inventory index.' });
+      }
+    }
 
     let cloudinaryAsset;
     try {
@@ -201,10 +215,12 @@ function addPhone(req, res, next) {
         imagePublicId: cloudinaryAsset?.publicId || '',
         isListed: true,
         isAvailable: true,
+        ...(sourceId ? { sourceTradeInOrderId: sourceId } : {}),
       }));
       const fingerprint = crypto.createHash('sha256').update(JSON.stringify({
         model, storage, condition, price, quantity, details: normalizedDetails.details || [],
         image: req.file ? crypto.createHash('sha256').update(req.file.buffer).digest('hex') : '',
+        ...(sourceId ? { sourceTradeInOrderId: sourceId.toLowerCase() } : {}),
       })).digest('hex');
       const phones = requestKey
         ? await createRestockBatch(Phone, { adminId: String(req.user.id), requestKey, records: phoneRecords, fingerprint })
@@ -224,7 +240,7 @@ async function updatePhone(req, res, next) {
   try {
     const { phoneId } = req.params;
     if (typeof phoneId !== 'string' || !/^[a-f0-9]{24}$/i.test(phoneId)) return res.status(400).json({ message: 'Invalid phone ID' });
-    const phone = await Phone.findById(phoneId);
+    const phone = await Phone.findById(phoneId, '+sourceTradeInOrderId');
     if (!phone) return res.status(404).json({ message: 'Phone not found' });
     if (phone.inventoryRemoved) return res.status(404).json({ message: 'Phone removed from inventory' });
     const previousVariant = { model: phone.model, storage: phone.storage };
@@ -274,6 +290,9 @@ async function updatePhone(req, res, next) {
       if (req.body[field] !== undefined) changes[field] = phone[field];
     }
     const variantChanged = variantKeyFor(previousVariant.model, previousVariant.storage) !== variantKeyFor(phone.model, phone.storage);
+    if (phone.sourceTradeInOrderId && variantChanged) {
+      return res.status(409).json({ message: 'The model and storage of a linked trade-in unit cannot be changed.' });
+    }
     if (variantChanged) {
       const destinationUnits = await findBuyVariantUnits(phone.model, phone.storage);
       const destinationPrices = [...new Set(destinationUnits.map((unit) => Number(unit.price || 0)))];

@@ -12,11 +12,8 @@ if (!process.env.JWT_SECRET) {
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
-// JWT Token Expiration Configuration
-// Set JWT_EXPIRES_IN=30m for 30 minutes, or JWT_EXPIRES_IN=1d for 1 day
-// Note: Frontend implements a 30-minute inactivity timeout regardless of JWT expiration
-// This means users will be logged out after 30 minutes of inactivity even if JWT is valid for 1 day
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '30m';
+// Absolute token lifetime. The frontend separately tracks 30-minute inactivity.
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '1d';
 
 function generateAccessToken(payload) {
   return jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });

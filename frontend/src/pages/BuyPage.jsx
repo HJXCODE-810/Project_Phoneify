@@ -7,21 +7,46 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import PhoneCatalogImage from '../components/PhoneCatalogImage';
 import './BuyPage.css';
 import ListingEvidence from '../components/ListingEvidence';
+import { stockLabel } from '../utils/stockStatus';
+import { filterCatalog, PRICE_RANGES } from '../utils/filterCatalog';
 
 const PhoneCardImage = ({ phone }) => (
   <PhoneCatalogImage model={phone.model} coverImage={phone.images?.[0]} label={phone.model} className="buy-phone-image" />
 );
 
+function StockBadge({ count }) {
+  const tone = count <= 0 ? 'bg-gray-100 text-gray-700'
+    : count < 10 ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-800';
+  return <span className={`rounded-full px-3 py-1 text-xs font-semibold ${tone}`}>{stockLabel(count)}</span>;
+}
+
+function FilterIcon({ name }) {
+  const paths = {
+    filters: <><path d="M4 7h10m4 0h2M4 17h2m4 0h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></>,
+    search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></>,
+    price: <><path d="M7 6h10M7 10h10M8 6c7 0 7 8 0 8H7l9 5" /></>,
+    chevron: <path d="m7 10 5 5 5-5" />,
+    reset: <><path d="M4 11a8 8 0 1 1 2 6M4 5v6h6" /></>,
+  };
+  return <svg className="buy-filter-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
+}
+
 const BuyPage = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const user = getUser();
-  const [selectedModel, setSelectedModel] = useState('all');
-  const linkedModel = searchParams.get('model')?.trim() || '';
-  const activeModel = linkedModel || selectedModel;
-  const chooseModel = (model) => {
-    setSelectedModel(model);
-    if (linkedModel) setSearchParams({}, { replace: true });
+  const modelQuery = searchParams.get('model') || '';
+  const [priceRange, setPriceRange] = useState('all');
+  const setModelQuery = (value) => {
+    const params = new URLSearchParams(searchParams);
+    if (value) params.set('model', value);
+    else params.delete('model');
+    setSearchParams(params, { replace: true });
+  };
+  const clearFilters = () => {
+    setPriceRange('all');
+    setModelQuery('');
   };
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -109,11 +134,7 @@ const BuyPage = () => {
     }
   };
 
-  const filteredProducts = products.filter(product => {
-    if (linkedModel) return product.model.toLowerCase() === linkedModel.toLowerCase();
-    if (selectedModel === 'all') return true;
-    return product.model.toLowerCase().includes(selectedModel.toLowerCase());
-  });
+  const filteredProducts = filterCatalog(products, modelQuery, priceRange);
 
   if (loading) {
     return (
@@ -157,73 +178,52 @@ const BuyPage = () => {
         </div>
       )}
 
-      {/* Filters */}
-      <section className="buy-filter-section container mx-auto px-6 py-8" aria-label="Filter phones by model">
-        <div className="buy-filter-scroll flex items-center space-x-4 overflow-x-auto" role="group" aria-label="Phone model filters">
-          <button
-            onClick={() => chooseModel('all')}
-            aria-pressed={activeModel === 'all'}
-            className={`px-6 py-2 rounded-full font-medium transition-colors whitespace-nowrap ${
-              activeModel === 'all'
-                ? 'bg-emerald-700 text-white'
-                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-            }`}
-          >
-            All Models
-          </button>
-          <button
-            onClick={() => chooseModel('15')}
-            aria-pressed={activeModel === '15'}
-            className={`px-6 py-2 rounded-full font-medium transition-colors whitespace-nowrap ${
-              activeModel === '15'
-                ? 'bg-emerald-700 text-white'
-                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-            }`}
-          >
-            iPhone 15
-          </button>
-          <button
-            onClick={() => chooseModel('14')}
-            aria-pressed={activeModel === '14'}
-            className={`px-6 py-2 rounded-full font-medium transition-colors whitespace-nowrap ${
-              activeModel === '14'
-                ? 'bg-emerald-700 text-white'
-                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-            }`}
-          >
-            iPhone 14
-          </button>
-          <button
-            onClick={() => chooseModel('13')}
-            aria-pressed={activeModel === '13'}
-            className={`px-6 py-2 rounded-full font-medium transition-colors whitespace-nowrap ${
-              activeModel === '13'
-                ? 'bg-emerald-700 text-white'
-                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-            }`}
-          >
-            iPhone 13
-          </button>
-          <button
-            onClick={() => chooseModel('12')}
-            aria-pressed={activeModel === '12'}
-            className={`px-6 py-2 rounded-full font-medium transition-colors whitespace-nowrap ${
-              activeModel === '12'
-                ? 'bg-emerald-700 text-white'
-                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-            }`}
-          >
-            iPhone 12
-          </button>
+      <section className="buy-filter-section container mx-auto px-6" aria-label="Filter phones">
+        <div className="buy-filter-panel">
+          <div className="buy-filter-heading">
+            <div className="buy-filter-title">
+              <span className="buy-filter-mark"><FilterIcon name="filters" /></span>
+              <div>
+                <h2>Refine your search</h2>
+                <p>Explore the catalog by model and budget.</p>
+              </div>
+            </div>
+            {!loading && !error && <p className="buy-filter-count" role="status"><span />
+              {filteredProducts.length} {filteredProducts.length === 1 ? 'model' : 'models'} found
+            </p>}
+          </div>
+          <div className="buy-filter-controls">
+            <div className="buy-filter-field">
+              <label htmlFor="buy-model">Model name</label>
+              <div className="buy-filter-control">
+                <FilterIcon name="search" />
+                <input id="buy-model" type="search" value={modelQuery} maxLength={100}
+                  onChange={(event) => setModelQuery(event.target.value)} placeholder="Search any model" />
+              </div>
+            </div>
+            <div className="buy-filter-field">
+              <label htmlFor="buy-price">Price range</label>
+              <div className="buy-filter-control">
+                <FilterIcon name="price" />
+                <select id="buy-price" value={priceRange} onChange={(event) => setPriceRange(event.target.value)}>
+                  {PRICE_RANGES.map((range) => <option key={range.value} value={range.value}>{range.label}</option>)}
+                </select>
+                <span className="buy-filter-chevron"><FilterIcon name="chevron" /></span>
+              </div>
+            </div>
+            <button type="button" className="buy-filter-reset" onClick={clearFilters}
+              disabled={!modelQuery && priceRange === 'all'}><FilterIcon name="reset" />Clear filters</button>
+          </div>
         </div>
-        {linkedModel && <p className="mt-4 text-sm text-gray-600">Showing {linkedModel} listings</p>}
       </section>
 
       {/* Products Grid */}
       <section className="buy-products-section container mx-auto px-6 pb-20" aria-label="Available phones">
         {error && filteredProducts.length === 0 ? null : filteredProducts.length === 0 ? (
           <div className="text-center py-12">
-            <p className="text-gray-500 text-lg">No phones available at the moment</p>
+            <p className="text-gray-500 text-lg">
+              {modelQuery || priceRange !== 'all' ? 'No phones match your filters' : 'No phones available at the moment'}
+            </p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -234,13 +234,8 @@ const BuyPage = () => {
                 </div>
                 
                 <div className="p-6">
-                  <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs font-semibold text-emerald-800 bg-emerald-50 px-3 py-1 rounded-full">
-                      {product.availableUnits} available
-                    </span>
-                    <span className={`rounded-full px-2 py-1 text-xs font-semibold ${product.isAvailable ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-700'}`}>
-                      {product.isAvailable ? 'In stock' : 'Out of stock'}
-                    </span>
+                  <div className="mb-2 flex justify-end">
+                    <StockBadge count={product.availableUnits} />
                   </div>
                   
                   <h3 className="text-xl font-bold text-gray-900 mb-4">{product.model}</h3>
@@ -250,7 +245,7 @@ const BuyPage = () => {
                       <section key={variant.storageLabel} className="rounded-xl border border-gray-200 p-3">
                         <div className="mb-2 flex items-center justify-between gap-2">
                           <h4 className="font-semibold text-gray-900">{variant.storageLabel}</h4>
-                          <span className="text-xs text-gray-500">{variant.availableUnits} / {variant.totalUnits} available</span>
+                          <StockBadge count={variant.availableUnits} />
                         </div>
                         <div className="space-y-2">
                           {variant.offers.map((offer) => (
@@ -259,9 +254,9 @@ const BuyPage = () => {
                                 <span className="text-sm font-medium text-gray-800">{offer.condition}</span>
                                 <span className="text-lg font-bold text-gray-900">₹{offer.price.toLocaleString('en-IN')}</span>
                               </div>
-                              <p className="mt-1 text-xs text-gray-500">{offer.availableUnits} available</p>
+                              {offer.availableUnits < 10 && <p className={`mt-1 text-xs font-semibold ${offer.availableUnits === 0 ? 'text-gray-600' : 'text-amber-900'}`}>{stockLabel(offer.availableUnits)}</p>}
                               <div className="mt-3 grid grid-cols-2 gap-2">
-                                <button type="button" onClick={() => setDetailsPhone(offer.samplePhone)} className="rounded-lg border border-gray-300 py-2 text-sm font-medium text-gray-800 hover:bg-white">
+                                <button type="button" onClick={() => setDetailsPhone({ ...offer.samplePhone, availableUnits: offer.availableUnits })} className="rounded-lg border border-gray-300 py-2 text-sm font-medium text-gray-800 hover:bg-white">
                                   View details
                                 </button>
                                 <button
@@ -304,9 +299,7 @@ const BuyPage = () => {
 
             <div className="mt-5 flex flex-wrap items-center gap-3">
               <p className="text-2xl font-bold text-emerald-700">₹{detailsPhone.price.toLocaleString('en-IN')}</p>
-              <span className={`rounded-full px-3 py-1 text-sm font-semibold ${detailsPhone.isAvailable ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-700'}`}>
-                {detailsPhone.isAvailable ? 'In stock' : 'Out of stock'}
-              </span>
+              <StockBadge count={detailsPhone.availableUnits ?? (detailsPhone.isAvailable ? 10 : 0)} />
             </div>
 
             <ListingEvidence details={detailsPhone.details} />

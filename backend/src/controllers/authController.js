@@ -1,8 +1,15 @@
 const { createAndSendOtp, verifyOtp } = require('../services/otpService');
 const { generateAccessToken } = require('../services/tokenService');
 const User = require('../models/User');
+const { isEmail } = require('validator');
 
 const ALLOWED_ROLES = ['customer', 'admin', 'executive'];
+
+function loginEmail(value) {
+  if (typeof value !== 'string' || value.length > 254) return null;
+  const email = value.trim().toLowerCase();
+  return isEmail(email) ? email : null;
+}
 
 async function signup(req, res) {
   try {
@@ -63,18 +70,15 @@ async function sendOtp(req, res) {
       return res.status(400).json({ message: 'phoneNumber or email is required' });
     }
 
-    const cleanPhoneNumber = phoneNumber && typeof phoneNumber === 'string' ? phoneNumber.trim() : null;
-    const cleanEmail = email && typeof email === 'string' ? email.trim().toLowerCase() : null;
+    const cleanEmail = loginEmail(email);
     
     if (!cleanEmail) {
-      return res.status(501).json({ message: 'Phone OTP delivery is not configured. Please sign in with email.' });
+      return email ? res.status(400).json({ message: 'A valid email is required' })
+        : res.status(501).json({ message: 'Phone OTP delivery is not configured. Please sign in with email.' });
     }
     
     // Check if user exists
-    let user;
-    if (cleanEmail) {
-      user = await User.findOne({ email: cleanEmail });
-    }
+    const user = await User.findOne({ email: cleanEmail });
 
     if (!user) {
       return res.status(404).json({ 
@@ -93,23 +97,20 @@ async function sendOtp(req, res) {
 
 async function verifyOtpAndLogin(req, res) {
   try {
-    const { phoneNumber, email, otp, role } = req.body;
-    const code = otp;
-    
-    if ((!phoneNumber && !email) || !code) {
-      return res.status(400).json({ message: 'phoneNumber/email and otp are required' });
-    }
-
-    const cleanPhoneNumber = phoneNumber && typeof phoneNumber === 'string' ? phoneNumber.trim() : null;
-    const cleanEmail = email && typeof email === 'string' ? email.trim().toLowerCase() : null;
-    const cleanCode = typeof code === 'string' ? code.trim() : String(code).trim();
+    const { email, otp, role } = req.body || {};
+    const cleanEmail = loginEmail(email);
+    const cleanCode = typeof otp === 'string' && otp.length <= 12 ? otp.trim() : '';
     
     if (!cleanEmail) {
-      return res.status(501).json({ message: 'Phone OTP delivery is not configured. Please sign in with email.' });
+      return res.status(400).json({ message: 'A valid email and OTP are required' });
+    }
+    if (cleanCode.length !== 6 || !Array.from(cleanCode).every((char) => char >= '0' && char <= '9')
+      || (role !== undefined && !ALLOWED_ROLES.includes(role))) {
+      return res.status(400).json({ message: 'Invalid login request' });
     }
 
     const validation = await verifyOtp(
-      cleanPhoneNumber,
+      null,
       cleanEmail,
       cleanCode
     );
@@ -118,21 +119,11 @@ async function verifyOtpAndLogin(req, res) {
       return res.status(400).json({ message: validation.reason });
     }
 
-    // Find user by phone or email
-    let user;
-    if (cleanEmail) {
-      user = await User.findOne({ email: cleanEmail });
-    }
+    // Login only the account associated with the verified email.
+    const user = await User.findOne({ email: cleanEmail });
+    if (!user) return res.status(404).json({ message: 'Account not found' });
 
-    if (!user) {
-      const resolvedRole = role === 'customer' ? 'customer' : 'customer';
-      const userData = cleanPhoneNumber 
-        ? { phoneNumber: cleanPhoneNumber, role: resolvedRole }
-        : { email: cleanEmail, role: resolvedRole };
-      user = await User.create(userData);
-    }
-
-    if (role && ALLOWED_ROLES.includes(role) && role !== user.role) {
+    if (role !== undefined && role !== user.role) {
       return res.status(403).json({ message: 'Role mismatch for this user' });
     }
 

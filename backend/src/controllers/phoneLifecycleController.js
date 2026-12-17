@@ -1,4 +1,5 @@
 const Order = require('../models/Order');
+const Phone = require('../models/Phone');
 const { lifecycleSummary, validateLifecycleAction } = require('../services/phoneLifecycleService');
 
 async function listPhoneLifecycles(req, res, next) {
@@ -8,7 +9,13 @@ async function listPhoneLifecycles(req, res, next) {
     const orders = await Order.find({ isTradeIn: true })
       .select('_id createdAt status isTradeIn tradeInDetails.model tradeInDetails.storage tradeInDetails.verification.verifiedAt tradeInDetails.priceApproval.offerSentAt tradeInDetails.priceApproval.approvedAt tradeInDetails.negotiation.agreedAt +lifecycleEvents')
       .sort({ createdAt: -1, _id: -1 }).skip((page - 1) * 25).limit(26).lean();
-    return res.json({ lifecycles: orders.slice(0, 25).map(lifecycleSummary), page, hasMore: orders.length > 25 });
+    const current = orders.slice(0, 25);
+    const units = current.length ? await Phone.find({ sourceTradeInOrderId: { $in: current.map((order) => order._id) } })
+      .select('+sourceTradeInOrderId _id isAvailable inventoryRemoved').lean() : [];
+    const linked = new Map(units.map((unit) => [String(unit.sourceTradeInOrderId), {
+      id: String(unit._id), state: unit.inventoryRemoved ? 'Removed' : unit.isAvailable ? 'Available' : 'Unavailable',
+    }]));
+    return res.json({ lifecycles: current.map((order) => ({ ...lifecycleSummary(order), inventoryUnit: linked.get(String(order._id)) || null })), page, hasMore: orders.length > 25 });
   } catch (error) { return next(error); }
 }
 

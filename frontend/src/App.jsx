@@ -23,6 +23,7 @@ const SellPricingPage = lazy(() => import('./pages/SellPricingPage'));
 const ExecutiveVerificationPage = lazy(() => import('./pages/ExecutiveVerificationPage'));
 const ProjectDemoPage = lazy(() => import('./pages/ProjectDemoPage'));
 const InstallPage = lazy(() => import('./pages/InstallPage'));
+const AriaPage = lazy(() => import('./pages/AriaPage'));
 
 function App() {
   const user = getUser();
@@ -38,11 +39,11 @@ function App() {
   }, [location.pathname]);
   
   // Enable idle timeout (hook handles user check internally)
-  useIdleTimeout(user);
+  const { showWarning, continueSession } = useIdleTimeout(user);
 
   // Check token expiration on route change
   useEffect(() => {
-    if (user && isTokenExpired()) {
+    if (user && getUser() && isTokenExpired()) {
       logout();
       alert('🔒 Your session has expired. Please login again.');
       window.location.href = '/login';
@@ -54,6 +55,12 @@ function App() {
 
   return (
     <div className="phoneify-app-shell flex flex-col min-h-screen">
+      {showWarning && (
+        <div role="status" data-session-warning className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-center justify-between gap-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 shadow-lg">
+          <span>Your session is about to expire due to inactivity.</span>
+          <button type="button" onClick={continueSession} className="shrink-0 rounded-lg bg-amber-900 px-3 py-2 font-semibold text-white">Stay signed in</button>
+        </div>
+      )}
       <ConnectionStatus />
       <Navbar />
       <main className="flex-grow">
@@ -79,6 +86,7 @@ function App() {
             <Route path="*" element={<section className="p-12 text-center"><h1 className="text-2xl font-bold">Page not found</h1><a href="/" className="text-emerald-700">Return to Phoneify</a></section>} />
             
             {/* Customer Routes */}
+            <Route path="/aria" element={<ProtectedRoute allowedRoles={['customer']}><AriaPage /></ProtectedRoute>} />
             <Route 
               path="/dashboard" 
               element={

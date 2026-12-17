@@ -322,3 +322,9 @@ Price displays consistently distinguish **Base trade-in offer**, **Estimated off
 Submitting a trade-in requires `expectedEstimate: { basePrice, calculatedPrice }`, matching the estimate reviewed by the customer; changed pricing returns HTTP 409 before order creation. Customer accept/counter actions and admin negotiation responses require `expectedOffer: { offerCount, amount, offeredBy }` matching the latest pending offer. An outdated response returns HTTP 409 and asks the user to refresh. Order saves use optimistic concurrency; conflicting updates require a refresh rather than overwriting another person's change. Frontend and backend should be released together; older browser tabs must refresh before submitting these actions.
 
 The executive records inspection findings and relays information at pickup. Customer offer acceptance remains in the customer's own account. Final admin approval completes the trade-in; there is no executive action that approves a payout or impersonates customer agreement. Ready-to-sell procurement remains an explicit intake action in Buy Inventory after refurbishment.
+
+### Linking a trade-in to resale inventory
+
+After a completed trade-in has a recorded QC pass, **Phone Lifecycle → Add linked resale unit** opens the existing inventory intake form with the model and storage filled in. Enter the condition and price and submit one unit. The lifecycle then displays the retained inventory unit and its availability. The link stays on the inventory record after removal, and a linked unit's model and storage cannot be moved to another variant.
+
+The backend requires the `phone_source_trade_in_unique` partial unique index before accepting a linked intake. Mongoose creates it when automatic index creation is enabled. Check the index as part of any future deployment where automatic index creation is disabled. Ordinary unlinked intake and existing stock request deduplication continue to work.

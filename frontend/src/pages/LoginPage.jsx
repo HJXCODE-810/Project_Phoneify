@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { sendOtp, verifyOtp, signup } from '../api/auth';
 import Button from '../components/Button';
 import FormField from '../components/FormField';
-import { setToken, setUser } from '../api/client';
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -84,12 +83,8 @@ export default function LoginPage() {
       const payload = loginMethod === 'phone'
         ? { phoneNumber, otp }
         : { email, otp };
-      const data = await verifyOtp(payload); // verifyOtp already returns data, no destructuring needed
-      if (data?.token) {
-        setToken(data.token);
-      }
+      const data = await verifyOtp(payload);
       if (data?.user) {
-        setUser(data.user);
         // Clear OTP field
         setOtp('');
         
