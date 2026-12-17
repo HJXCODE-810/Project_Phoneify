@@ -512,8 +512,11 @@ test('stock request keys reject objects and oversized uncontrolled strings befor
 });
 
 test('sell negotiation waits for final admin approval after customer accepts', async () => {
+  const customerId = '000000000000000000000001';
+  const proposalId = '000000000000000000000002';
+  const counterId = '000000000000000000000003';
   const proposalOrder = {
-    _id: 'trade-in-1',
+    _id: proposalId,
     status: 'awaiting-customer-approval',
     tradeInDetails: {
       model: 'iPhone 12',
@@ -530,8 +533,8 @@ test('sell negotiation waits for final admin approval after customer accepts', a
   stub(Order, 'findOne', async () => proposalOrder);
 
   const proposal = await invokeController(orderController.proposeNegotiation, {
-    user: { id: 'test-customer' },
-    body: { orderId: 'trade-in-1', proposedAmount: 33000, notes: 'Please review my offer', expectedOffer: { offerCount: 1, amount: 35000, offeredBy: 'admin' } },
+    user: { id: customerId },
+    body: { orderId: proposalId, proposedAmount: 33000, notes: 'Please review my offer', expectedOffer: { offerCount: 1, amount: 35000, offeredBy: 'admin' } },
   });
   assert.equal(proposal.statusCode, 200);
   assert.equal(proposalOrder.tradeInDetails.negotiation.status, 'admin-reviewing');
@@ -539,7 +542,7 @@ test('sell negotiation waits for final admin approval after customer accepts', a
   assert.equal(proposalOrder.tradeInDetails.verification.customerResponse, 'negotiating');
 
   const counterOrder = {
-    _id: 'trade-in-2',
+    _id: counterId,
     status: 'awaiting-customer-approval',
     tradeInDetails: {
       model: 'iPhone 12',
@@ -559,8 +562,8 @@ test('sell negotiation waits for final admin approval after customer accepts', a
   stub(Order, 'findOne', async () => counterOrder);
 
   const acceptance = await invokeController(orderController.acceptCounterOffer, {
-    user: { id: 'test-customer' },
-    body: { orderId: 'trade-in-2', expectedOffer: { offerCount: 1, amount: 33500, offeredBy: 'admin' } },
+    user: { id: customerId },
+    body: { orderId: counterId, expectedOffer: { offerCount: 1, amount: 33500, offeredBy: 'admin' } },
   });
   assert.equal(acceptance.statusCode, 200);
   assert.equal(acceptance.body.finalAmount, 33500);

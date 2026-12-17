@@ -57,7 +57,10 @@ test('lookup restricts ownership in the query and checks returned records', asyn
   const query = { select() { return this; }, async lean() { return { _id: orderId, customerId: other, status: 'pending' }; } };
   const orders = { findOne(value) { filter = value; return query; } };
   assert.deepEqual(await runAriaTool(customer, 'order_status', orderId, orders), { error: 'Order not found' });
-  assert.deepEqual(filter, { _id: orderId, customerId: customer });
+  assert.equal(String(filter._id), orderId);
+  assert.equal(String(filter.customerId), customer);
+  assert.ok(filter._id instanceof mongoose.Types.ObjectId);
+  assert.ok(filter.customerId instanceof mongoose.Types.ObjectId);
   query.lean = async () => ({ _id: orderId, customerId: customer, status: 'pending', isTradeIn: true, tradeInDetails: { ...details, declaredImeiNumber: 'private' } });
   const result = await runAriaTool(customer, 'explain_valuation', orderId, orders);
   assert.equal(result.valuation.inspected, 8000);
@@ -95,6 +98,18 @@ test('worker tools require the active session and its original customer', async 
   assert.equal(filter.started, true);
   assert.ok(filter.activeUntil.$gt instanceof Date);
   assert.equal(await hasActiveToolSession({ room: 'aria-room', sub: customer }), false);
+});
+
+test('usage charges write only fixed allowlisted fields', async (t) => {
+  const updates = [];
+  t.mock.method(mongoose.connection, 'collection', () => ({
+    async updateOne(filter, update) { updates.push(update); return { matchedCount: 1 }; },
+  }));
+  const { charge } = require('../src/services/ariaSessionService');
+  assert.equal(await charge('session', '__proto__', 1), false);
+  assert.equal(updates.length, 0);
+  assert.equal(await charge('session', 'stt', 1), true);
+  assert.deepEqual(Object.keys(updates[0][0].$set), ['stt']);
 });
 
 test('voice reservations allow two minutes and share a daily limit', async (t) => {

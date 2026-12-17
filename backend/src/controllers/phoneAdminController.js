@@ -186,7 +186,7 @@ function addPhone(req, res, next) {
       if (!validSourceId(sourceId) || !requestKey || quantity !== 1) {
         return res.status(400).json({ message: 'A valid trade-in, request key and one unit are required.' });
       }
-      const source = await Order.findById(sourceId).select('isTradeIn status tradeInDetails.model tradeInDetails.storage +lifecycleEvents').lean();
+      const source = await Order.findById(new mongoose.Types.ObjectId(sourceId)).select('isTradeIn status tradeInDetails.model tradeInDetails.storage +lifecycleEvents').lean();
       const problem = validateTradeInSource(source, model, storage);
       if (problem) return res.status(409).json({ message: problem });
       // Fail closed if the unique index has not been built in this environment.

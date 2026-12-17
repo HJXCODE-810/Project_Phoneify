@@ -25,8 +25,8 @@ function repository(records) {
     const chain = {
       select() { return chain; }, sort() { return chain; }, limit(n) { limit = n; return chain; },
       async lean() {
-        const matches = records.filter((record) => (!filter._id || record._id === filter._id)
-          && (!filter.customerId || record.customerId === filter.customerId));
+        const matches = records.filter((record) => (!filter._id || record._id === String(filter._id))
+          && (!filter.customerId || record.customerId === String(filter.customerId)));
         return one ? matches[0] || null : matches.slice(0, limit);
       },
     };

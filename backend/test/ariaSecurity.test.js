@@ -48,14 +48,17 @@ test('login only issues a token for the verified email and matching role', async
     _id: '0123456789abcdef01234567', role: 'customer', email: 'member@example.test',
   }));
   const issue = t.mock.method(tokenService, 'generateAccessToken', () => 'synthetic-token');
-  const { verifyOtp } = require('../src/controllers/authController');
+  const { validateLoginInput, verifyOtp } = require('../src/controllers/authController');
   async function login(body) {
     const res = {
       code: 200, body: null,
       status(code) { this.code = code; return this; },
       json(value) { this.body = value; return this; },
     };
-    return verifyOtp({ body }, res);
+    const req = { body };
+    let valid = false;
+    validateLoginInput(req, res, () => { valid = true; });
+    return valid ? verifyOtp(req, res) : res;
   }
 
   for (const body of [

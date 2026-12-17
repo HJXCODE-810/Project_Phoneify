@@ -95,19 +95,22 @@ async function sendOtp(req, res) {
   }
 }
 
+function validateLoginInput(req, res, next) {
+  const { email, otp, role } = req.body || {};
+  const cleanEmail = loginEmail(email);
+  const cleanCode = typeof otp === 'string' && otp.length <= 12 ? otp.trim() : '';
+  if (!cleanEmail || cleanCode.length !== 6
+    || !Array.from(cleanCode).every((char) => char >= '0' && char <= '9')
+    || (role !== undefined && !ALLOWED_ROLES.includes(role))) {
+    return res.status(400).json({ message: 'Invalid login request' });
+  }
+  req.loginInput = { email: cleanEmail, code: cleanCode, role };
+  return next();
+}
+
 async function verifyOtpAndLogin(req, res) {
   try {
-    const { email, otp, role } = req.body || {};
-    const cleanEmail = loginEmail(email);
-    const cleanCode = typeof otp === 'string' && otp.length <= 12 ? otp.trim() : '';
-    
-    if (!cleanEmail) {
-      return res.status(400).json({ message: 'A valid email and OTP are required' });
-    }
-    if (cleanCode.length !== 6 || !Array.from(cleanCode).every((char) => char >= '0' && char <= '9')
-      || (role !== undefined && !ALLOWED_ROLES.includes(role))) {
-      return res.status(400).json({ message: 'Invalid login request' });
-    }
+    const { email: cleanEmail, code: cleanCode, role } = req.loginInput;
 
     const validation = await verifyOtp(
       null,
@@ -153,5 +156,6 @@ async function verifyOtpAndLogin(req, res) {
 module.exports = {
   signup,
   sendOtp,
+  validateLoginInput,
   verifyOtp: verifyOtpAndLogin,
 };

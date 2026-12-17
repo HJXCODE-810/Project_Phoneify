@@ -92,13 +92,18 @@ async function charge(sessionId, kind, units) {
     input: { $ifNull: [`$${kind}`, []] }, as: 'r',
     cond: { $gt: ['$$r.at', new Date(now - 60000)] },
   } };
-  const result = await usage().updateOne({
+  const filter = {
     _id: 'global', sessionId, started: true, activeUntil: { $gt: now },
     $expr: { $let: { vars: { recent }, in: { $and: [
       { $lt: [{ $size: '$$recent' }, 10] },
       { $lte: [{ $sum: '$$recent.units' }, limit - units] },
     ] } } },
-  }, [{ $set: { [kind]: { $concatArrays: [recent, [{ at: now, units }]] } } }]);
+  };
+  const value = { $concatArrays: [recent, [{ at: now, units }]] };
+  const update = kind === 'stt' ? [{ $set: { stt: value } }]
+    : kind === 'llm' ? [{ $set: { llm: value } }]
+      : [{ $set: { tts: value } }];
+  const result = await usage().updateOne(filter, update);
   return result.matchedCount === 1;
 }
 

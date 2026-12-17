@@ -1,4 +1,5 @@
 const Order = require('../models/Order');
+const mongoose = require('mongoose');
 const { explainValuation, shortLabel } = require('./ariaValuationService');
 
 const { isObjectId } = require('../utils/objectId');
@@ -32,13 +33,14 @@ async function runAriaTool(customerId, action, orderId, orders = Order) {
   if (!isObjectId(customerId) || !validateAction(action, orderId)) {
     return { error: 'Invalid request' };
   }
+  const owner = new mongoose.Types.ObjectId(customerId);
   if (action === 'list_orders') {
-    const records = await orders.find({ customerId }).select(summaryFields)
+    const records = await orders.find({ customerId: owner }).select(summaryFields)
       .sort({ createdAt: -1 }).limit(5).lean();
     return { orders: records.filter((record) => String(record.customerId).toLowerCase() === customerId.toLowerCase()).map(summary) };
   }
   const fields = action === 'order_status' ? summaryFields : valuationFields;
-  const order = await orders.findOne({ _id: orderId, customerId }).select(fields).lean();
+  const order = await orders.findOne({ _id: new mongoose.Types.ObjectId(orderId), customerId: owner }).select(fields).lean();
   if (!order || String(order.customerId).toLowerCase() !== customerId.toLowerCase()) return { error: 'Order not found' };
   if (action === 'order_status') return { order: summary(order) };
   if (!order.isTradeIn) return { error: 'This order is not a trade-in' };
