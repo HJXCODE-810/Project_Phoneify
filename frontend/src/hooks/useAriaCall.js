@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { startAriaSession } from '../api/aria';
 
+const WORKER_CONNECT_TIMEOUT_MS = 35000;
+
 export default function useAriaCall(setMessage) {
   const [callState, setCallState] = useState('idle');
   const [playbackBlocked, setPlaybackBlocked] = useState(false);
@@ -70,8 +72,8 @@ export default function useAriaCall(setMessage) {
       });
       timers.current.push(setTimeout(() => endCall('Call time limit reached.'), session.seconds * 1000));
       timers.current.push(setTimeout(() => {
-        if (attempt.current === current && !room.remoteParticipants.size) endCall('Voice worker did not connect. Check the local worker.');
-      }, 20000));
+        if (attempt.current === current && !room.remoteParticipants.size) endCall('Voice worker did not connect. Try again or use text support.');
+      }, WORKER_CONNECT_TIMEOUT_MS));
       await room.connect(session.url, session.token);
       if (attempt.current !== current) { await room.disconnect(); return; }
       await room.localParticipant.setMicrophoneEnabled(true);

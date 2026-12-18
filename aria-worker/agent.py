@@ -25,7 +25,7 @@ from tools import build_tool_graph
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
 server_options = {"port": int(os.environ.get("PORT", "10000"))} if os.environ.get("RENDER") == "true" else {}
-server = AgentServer(log_level="WARN", num_idle_processes=0, **server_options)
+server = AgentServer(log_level="WARN", num_idle_processes=1, initialize_process_timeout=30, **server_options)
 logger = logging.getLogger("phoneify.aria")
 MAX_CALL_SECONDS = 120  # Match the backend session limit.
 
@@ -99,6 +99,7 @@ async def voice_session(ctx: JobContext):
                 or not token or not 0 < deadline - time.time() <= MAX_CALL_SECONDS):
             raise ValueError("Invalid session")
     except (ValueError, KeyError, TypeError):
+        logger.warning("ARIA rejected invalid session metadata")
         ctx.shutdown(reason="Invalid voice session")
         return
 
@@ -146,26 +147,34 @@ async def voice_session(ctx: JobContext):
                 budget.finished.set()
                 mic_ready.set()
 
+        phase = "room connection"
         try:
             async with asyncio.timeout(max(0, deadline - time.time())):
                 agent = Aria(build_tool_graph(tools_http, origin, token))
-                async with asyncio.timeout(16):
+                async with asyncio.timeout(20):
                     await ctx.connect()
+                    phase = "caller join"
                     caller = await ctx.wait_for_participant(identity=customer_identity)
                     for track in caller.track_publications.values():
                         published(track, caller)
+                    phase = "microphone publication"
                     await mic_ready.wait()
                 if budget.finished.is_set():
                     return
-                await session.start(room=ctx.room, agent=agent, record=False)
+                phase = "session startup"
+                async with asyncio.timeout(15):
+                    await session.start(room=ctx.room, agent=agent, record=False)
+                phase = "usage activation"
                 if budget.finished.is_set() or not await reserve("start"):
                     return
+                phase = "conversation"
                 await session.say("Hi, I'm ARIA. Ask about your orders or trade-in.", allow_interruptions=True)
                 await budget.finished.wait()
         except TimeoutError:
-            pass
+            if phase != "conversation":
+                logger.warning("ARIA %s timed out", phase)
         except Exception as error:
-            logger.warning("ARIA session failed (%s)", type(error).__name__)
+            logger.warning("ARIA %s failed (%s)", phase, type(error).__name__)
         finally:
             try:
                 await session.aclose()

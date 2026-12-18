@@ -63,7 +63,7 @@ $env:VITE_API_LOCAL_URL = 'http://localhost:4000'
 npm --prefix frontend run dev
 ```
 
-Open the local Vite URL, sign in as a customer, select **ARIA 1800**, and call. Allow microphone access. Ask for your latest order, then ask about a trade-in valuation. Try the text options if voice is unavailable. Calls stop no later than 120 seconds after reservation. Ending a call releases the room. If the worker is unreachable, the pending reservation expires after 20 seconds.
+Open the local Vite URL, sign in as a customer, select **ARIA 1800**, and call. Allow microphone access. Ask for your latest order, then ask about a trade-in valuation. Try the text options if voice is unavailable. Calls stop no later than 120 seconds after reservation. Ending a call releases the room. If the worker is unreachable, the pending reservation expires after 80 seconds.
 
 To test the device link, open **Admin → Phone Lifecycle** after completing a trade-in and recording its QC pass. Choose **Add linked resale unit** and submit the inventory form. Refresh the lifecycle to see the linked unit.
 
@@ -101,3 +101,5 @@ Set `ARIA_ENABLED=true`, `ARIA_FREE_TIER_CONFIRMED=true`, `PYTHONDONTWRITEBYTECO
 On the **Phoneify API** service, keep the existing ARIA variables and add `ARIA_WORKER_HEALTH_URL` with the ARIA service's exact HTTPS `onrender.com` root URL, such as `https://phoneify-aria.onrender.com/`. Keep `ARIA_TOOL_TOKEN_SECRET` on the API. Do not put provider keys in frontend variables.
 
 When a customer dials, the API requests the health endpoint and waits up to 80 seconds for LiveKit registration before reserving a call. Concurrent requests share the wake-up check within each API instance. If readiness fails, the customer can retry or use text options. Leave `ARIA_WORKER_HEALTH_URL` unset for an always-running background worker. The LiveKit SDK also exposes `/worker` metadata such as agent name, SDK version and active job count on this public web service. Review that exposure before using this setup beyond testing.
+
+The worker targets one prewarmed job process to reduce call startup delays. This increases memory use. If Render reports an out-of-memory restart, check the instance's memory usage before retrying. The two-minute call limit still includes startup time.

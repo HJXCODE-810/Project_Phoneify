@@ -176,7 +176,9 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
             ctx.delete_room.assert_awaited_once()
             post.reset_mock()
             ctx.connect.side_effect = TimeoutError
-            await agent.voice_session(ctx)
+            with self.assertLogs("phoneify.aria", level="WARNING") as logs:
+                await agent.voice_session(ctx)
+            self.assertIn("room connection timed out", logs.output[0])
             self.assertEqual([call.kwargs["json"]["kind"] for call in post.await_args_list], ["finish"])
             post.reset_mock()
             ctx.connect.reset_mock()
