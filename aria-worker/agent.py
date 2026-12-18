@@ -1,4 +1,5 @@
 import asyncio
+import importlib
 import json
 import logging
 import os
@@ -12,7 +13,7 @@ from livekit import rtc
 import httpx
 from dotenv import load_dotenv
 from livekit.agents import (
-    Agent, AgentServer, AgentSession, JobContext, SessionConnectOptions,
+    APIStatusError, Agent, AgentServer, AgentSession, JobContext, SessionConnectOptions,
     TurnHandlingOptions, cli, function_tool, inference,
 )
 from livekit.agents.types import APIConnectOptions
@@ -24,10 +25,34 @@ from instructions import CUSTOMER_CARE_INSTRUCTIONS
 from tools import build_tool_graph
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
+
+
+def prewarm(proc):
+    # Import before a call starts so lazy SDK imports do not block its event loop.
+    importlib.import_module("openai.pagination")
+
+
 server_options = {"port": int(os.environ.get("PORT", "10000"))} if os.environ.get("RENDER") == "true" else {}
-server = AgentServer(log_level="WARN", num_idle_processes=1, initialize_process_timeout=30, **server_options)
+server = AgentServer(log_level="WARN", num_idle_processes=1, initialize_process_timeout=30,
+                     setup_fnc=prewarm, **server_options)
 logger = logging.getLogger("phoneify.aria")
 MAX_CALL_SECONDS = 120  # Match the backend session limit.
+
+
+def provider_error_details(error):
+    # Log types and HTTP status only. Provider messages can contain user data.
+    current = getattr(error, "error", error)
+    types = []
+    status = None
+    seen = set()
+    while isinstance(current, BaseException) and id(current) not in seen and len(types) < 6:
+        seen.add(id(current))
+        types.append(type(current).__name__)
+        if isinstance(current, APIStatusError) and type(current.status_code) is int:
+            if 100 <= current.status_code <= 599:
+                status = current.status_code
+        current = current.__cause__
+    return " -> ".join(types) or "unknown", status
 
 
 def render_config_ready():
@@ -128,7 +153,9 @@ async def voice_session(ctx: JobContext):
         session.on("close", lambda _: budget.finished.set())
 
         def provider_error(event):
-            logger.warning("ARIA provider stopped (%s)", type(event.error).__name__)
+            causes, status = provider_error_details(event.error)
+            logger.warning("ARIA provider stopped (%s, causes=%s, HTTP=%s)",
+                           type(event.error).__name__, causes, status or "unknown")
             budget.finished.set()
 
         session.on("error", provider_error)

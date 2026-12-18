@@ -13,11 +13,32 @@ from contextlib import asynccontextmanager
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from budget import Budget, BudgetedSpeechSession, GroqTransport, multipart_parts, wav_seconds
+from budget import Budget, BudgetedSpeechSession, GroqTransport, VoiceBudgetExceeded, multipart_parts, wav_seconds
 from tools import build_tool_graph, valid_id
 
 
 class BudgetTests(unittest.IsolatedAsyncioTestCase):
+    async def test_provider_error_details_exclude_messages(self):
+        from livekit.agents import APIConnectionError, APIStatusError
+        from livekit.agents.tts import TTSError
+
+        with patch("dotenv.load_dotenv"):
+            import agent
+
+        status_error = APIStatusError("private provider message", status_code=429, body={"secret": "private"})
+        event_error = TTSError(timestamp=0, label="synthetic", error=status_error, recoverable=False)
+        details, status = agent.provider_error_details(event_error)
+        self.assertEqual((details, status), ("APIStatusError", 429))
+        self.assertNotIn("private", details)
+
+        connection_error = APIConnectionError()
+        connection_error.__cause__ = VoiceBudgetExceeded("private data")
+        event_error = TTSError(timestamp=0, label="synthetic", error=connection_error, recoverable=False)
+        self.assertEqual(agent.provider_error_details(event_error),
+                         ("APIConnectionError -> VoiceBudgetExceeded", None))
+        connection_error.__cause__ = connection_error
+        self.assertEqual(agent.provider_error_details(event_error), ("APIConnectionError", None))
+
     async def test_render_requires_worker_configuration(self):
         with patch("dotenv.load_dotenv"):
             import agent
