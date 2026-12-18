@@ -5,12 +5,15 @@ export default function useAriaCall(setMessage) {
   const [callState, setCallState] = useState('idle');
   const [playbackBlocked, setPlaybackBlocked] = useState(false);
   const roomRef = useRef(null);
+  const requestRef = useRef(null);
   const audioRef = useRef(null);
   const timers = useRef([]);
   const attempt = useRef(0);
 
   const disconnect = useCallback(() => {
     attempt.current += 1;
+    requestRef.current?.abort();
+    requestRef.current = null;
     timers.current.forEach(clearTimeout);
     timers.current = [];
     const room = roomRef.current;
@@ -40,7 +43,14 @@ export default function useAriaCall(setMessage) {
       if (attempt.current !== current) return;
       const { Room, RoomEvent, Track } = await import('livekit-client');
       if (attempt.current !== current) return;
-      const session = await startAriaSession();
+      const controller = new AbortController();
+      requestRef.current = controller;
+      let session;
+      try {
+        session = await startAriaSession(controller.signal);
+      } finally {
+        if (requestRef.current === controller) requestRef.current = null;
+      }
       if (attempt.current !== current) return;
       const room = new Room();
       roomRef.current = room;

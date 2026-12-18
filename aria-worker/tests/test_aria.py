@@ -18,6 +18,17 @@ from tools import build_tool_graph, valid_id
 
 
 class BudgetTests(unittest.IsolatedAsyncioTestCase):
+    async def test_render_requires_worker_configuration(self):
+        with patch("dotenv.load_dotenv"):
+            import agent
+        env = dict(ARIA_ENABLED="true", ARIA_FREE_TIER_CONFIRMED="true", LIVEKIT_URL="synthetic",
+                   LIVEKIT_API_KEY="synthetic", LIVEKIT_API_SECRET="synthetic", GROQ_API_KEY="synthetic",
+                   ARIA_BACKEND_URL="https://api.example.test")
+        with patch.dict(os.environ, env, clear=True):
+            self.assertTrue(agent.render_config_ready())
+            del os.environ["GROQ_API_KEY"]
+            self.assertFalse(agent.render_config_ready())
+
     async def test_limits_reject_before_network(self):
         budget = Budget()
         called = []

@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import sys
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -23,9 +24,16 @@ from instructions import CUSTOMER_CARE_INSTRUCTIONS
 from tools import build_tool_graph
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
-server = AgentServer(log_level="WARN", num_idle_processes=0)
+server_options = {"port": int(os.environ.get("PORT", "10000"))} if os.environ.get("RENDER") == "true" else {}
+server = AgentServer(log_level="WARN", num_idle_processes=0, **server_options)
 logger = logging.getLogger("phoneify.aria")
 MAX_CALL_SECONDS = 120  # Match the backend session limit.
+
+
+def render_config_ready():
+    required = ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "GROQ_API_KEY", "ARIA_BACKEND_URL")
+    return (os.environ.get("ARIA_ENABLED") == "true" and os.environ.get("ARIA_FREE_TIER_CONFIRMED") == "true"
+            and all(os.environ.get(key) for key in required))
 
 
 def backend_origin():
@@ -172,4 +180,8 @@ async def voice_session(ctx: JobContext):
 
 
 if __name__ == "__main__":
+    if os.environ.get("RENDER") == "true" and sys.argv[1:2] == ["start"]:
+        if not render_config_ready():
+            raise SystemExit("ARIA worker configuration is incomplete")
+        backend_origin()
     cli.run_app(server)

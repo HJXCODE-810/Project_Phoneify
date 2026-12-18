@@ -1,7 +1,7 @@
 import api from './client';
 
-export async function startAriaSession() {
-  return (await api.post('/api/aria/session', {})).data;
+export async function startAriaSession(signal) {
+  return (await api.post('/api/aria/session', {}, { signal, timeout: 100000 })).data;
 }
 
 export async function queryAria(action, orderId) {

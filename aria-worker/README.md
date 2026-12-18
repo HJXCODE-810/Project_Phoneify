@@ -83,3 +83,21 @@ npm --prefix frontend run build
 ```
 
 No Render settings or deployments are changed by this setup. A production rollout needs a separately hosted, always-running voice worker and a review of quotas, privacy and operational limits.
+
+## Optional Render Free web service for testing
+
+Create a separate **Web Service** for ARIA with the **Free** compute plan. Render can spin it down after 15 minutes without inbound traffic, and waking it can take about a minute. Free instances share the workspace's monthly hours and can be suspended. Use an always-running service for reliable production voice. See [Render's free instance limits](https://render.com/docs/free).
+
+Use the repository root and Python runtime. Set `PYTHON_VERSION` to a supported Python 3.11 or 3.12 patch version. Use these commands.
+
+```text
+Build: pip install -r aria-worker/requirements.txt && python aria-worker/agent.py download-files
+Start: python aria-worker/agent.py start
+Health check path: /
+```
+
+Set `ARIA_ENABLED=true`, `ARIA_FREE_TIER_CONFIRMED=true`, `PYTHONDONTWRITEBYTECODE=1`, `TIKTOKEN_CACHE_DIR=.cache/tiktoken`, `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `GROQ_API_KEY` and `ARIA_BACKEND_URL` on the ARIA service. `ARIA_BACKEND_URL` must be the HTTPS origin of the Phoneify API. The worker binds to Render's `PORT` automatically. The tokenizer cache is built in the repository directory so it is available at startup.
+
+On the **Phoneify API** service, keep the existing ARIA variables and add `ARIA_WORKER_HEALTH_URL` with the ARIA service's exact HTTPS `onrender.com` root URL, such as `https://phoneify-aria.onrender.com/`. Keep `ARIA_TOOL_TOKEN_SECRET` on the API. Do not put provider keys in frontend variables.
+
+When a customer dials, the API requests the health endpoint and waits up to 80 seconds for LiveKit registration before reserving a call. Concurrent requests share the wake-up check within each API instance. If readiness fails, the customer can retry or use text options. Leave `ARIA_WORKER_HEALTH_URL` unset for an always-running background worker. The LiveKit SDK also exposes `/worker` metadata such as agent name, SDK version and active job count on this public web service. Review that exposure before using this setup beyond testing.

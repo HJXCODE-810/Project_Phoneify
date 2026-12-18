@@ -2,6 +2,7 @@ const express = require('express');
 const { authenticate, authorize } = require('../middlewares/authMiddleware');
 const { activate, release, charge, getConfig, createVoiceSession, verifyToolToken, hasActiveToolSession } = require('../services/ariaSessionService');
 const { runAriaTool, validateAction } = require('../services/ariaToolsService');
+const { waitForAriaWorker } = require('../services/ariaWorkerReadiness');
 
 const router = express.Router();
 
@@ -50,6 +51,9 @@ router.post('/session', async (req, res) => {
   const config = getConfig();
   if (!config) return res.status(503).json({ message: 'Voice is unavailable. Use the text options below.' });
   try {
+    const ready = await waitForAriaWorker();
+    if (res.destroyed) return;
+    if (!ready) return res.status(503).json({ message: 'ARIA is still waking up. Try again or use the text options.' });
     const session = await createVoiceSession(req.user.id, config);
     if (!session) return res.status(429).json({ message: 'Voice limit reached or another call is active. Try again later.' });
     return res.json(session);
