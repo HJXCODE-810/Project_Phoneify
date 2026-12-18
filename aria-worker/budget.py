@@ -12,6 +12,12 @@ import tiktoken
 
 ENCODING = tiktoken.get_encoding("o200k_base")
 LOGGER = logging.getLogger("phoneify.aria")
+
+
+class VoiceBudgetExceeded(ValueError):
+    """A local voice usage limit prevented a provider request."""
+
+
 SPEECH_ERROR_CODES = frozenset({
     "authentication_error", "invalid_api_key", "invalid_request_error", "model_not_found",
     "model_permission_blocked_org", "model_permission_blocked_project", "model_terms_required",
@@ -52,7 +58,7 @@ class Budget:
 
     def deny(self):
         self.finished.set()
-        raise ValueError("Voice usage limit reached")
+        raise VoiceBudgetExceeded("Voice usage limit reached")
 
     async def check(self, kind, units):
         if self.finished.is_set() or (self.reserve and not await self.reserve(kind, units)):
