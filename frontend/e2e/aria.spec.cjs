@@ -1,6 +1,32 @@
 const { test, expect } = require('@playwright/test');
 const { mockDemoApi, customer, phone } = require('./demo-api.cjs');
 
+test('ending a connecting call cancels the pending wake-up request', async ({ context, page }) => {
+  await mockDemoApi(context);
+  await page.addInitScript((user) => {
+    localStorage.setItem('user', JSON.stringify(user));
+    localStorage.setItem('token', 'synthetic');
+    localStorage.setItem('lastActivity', String(Date.now()));
+    navigator.mediaDevices.getUserMedia = async () => new MediaStream();
+  }, customer);
+  let release;
+  const pending = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/aria/session', async (route) => {
+    await pending;
+    await route.fulfill({ status: 503, json: { message: 'Voice unavailable' } }).catch(() => {});
+  });
+  await page.goto('/aria');
+  const request = page.waitForRequest('**/api/aria/session');
+  await page.getByLabel('Extension').fill('1800');
+  await page.getByRole('button', { name: 'Call 1800' }).click();
+  await request;
+  await expect(page.getByText('Connecting to ARIA.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'End call' }).click();
+  release();
+  await expect(page.getByRole('button', { name: 'Call 1800' })).toBeEnabled();
+  await expect(page.getByText('Voice unavailable')).toHaveCount(0);
+});
+
 test('ARIA keeps order lookup available when voice is limited', async ({ context, page }) => {
   await mockDemoApi(context);
   await page.addInitScript((user) => {

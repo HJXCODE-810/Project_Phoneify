@@ -76,7 +76,7 @@ export default function AriaPage() {
         </div>
         <p className="aria-call-status" role="status">
           <span className={`aria-dot ${callState === 'connected' ? 'is-connected' : ''}`} aria-hidden="true" />
-          {callState === 'connecting' ? 'Connecting to ARIA…' : callState === 'connected' ? 'Connected · up to 2 minutes' : 'Ready to dial'}
+          {callState === 'connecting' ? 'Connecting to ARIA. Waking the service may take a minute…' : callState === 'connected' ? 'Connected · up to 2 minutes' : 'Ready to dial'}
         </p>
         <div ref={audioRef} />
       </div>

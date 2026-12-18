@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { startAriaSession } from '../api/aria';
 
+const WORKER_CONNECT_TIMEOUT_MS = 35000;
+
 export default function useAriaCall(setMessage) {
   const [callState, setCallState] = useState('idle');
   const [playbackBlocked, setPlaybackBlocked] = useState(false);
   const roomRef = useRef(null);
+  const requestRef = useRef(null);
   const audioRef = useRef(null);
   const timers = useRef([]);
   const attempt = useRef(0);
 
   const disconnect = useCallback(() => {
     attempt.current += 1;
+    requestRef.current?.abort();
+    requestRef.current = null;
     timers.current.forEach(clearTimeout);
     timers.current = [];
     const room = roomRef.current;
@@ -40,7 +45,14 @@ export default function useAriaCall(setMessage) {
       if (attempt.current !== current) return;
       const { Room, RoomEvent, Track } = await import('livekit-client');
       if (attempt.current !== current) return;
-      const session = await startAriaSession();
+      const controller = new AbortController();
+      requestRef.current = controller;
+      let session;
+      try {
+        session = await startAriaSession(controller.signal);
+      } finally {
+        if (requestRef.current === controller) requestRef.current = null;
+      }
       if (attempt.current !== current) return;
       const room = new Room();
       roomRef.current = room;
@@ -60,8 +72,8 @@ export default function useAriaCall(setMessage) {
       });
       timers.current.push(setTimeout(() => endCall('Call time limit reached.'), session.seconds * 1000));
       timers.current.push(setTimeout(() => {
-        if (attempt.current === current && !room.remoteParticipants.size) endCall('Voice worker did not connect. Check the local worker.');
-      }, 20000));
+        if (attempt.current === current && !room.remoteParticipants.size) endCall('Voice worker did not connect. Try again or use text support.');
+      }, WORKER_CONNECT_TIMEOUT_MS));
       await room.connect(session.url, session.token);
       if (attempt.current !== current) { await room.disconnect(); return; }
       await room.localParticipant.setMicrophoneEnabled(true);

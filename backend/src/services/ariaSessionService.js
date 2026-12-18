@@ -5,6 +5,7 @@ const { AccessToken, AgentDispatchClient, RoomServiceClient, TrackSource } = req
 const { isObjectId } = require('../utils/objectId');
 
 const LIMITS = Object.freeze({ seconds: 120, daily: 10 });
+const PENDING_MILLISECONDS = 80000;
 const ISSUER = 'phoneify-aria';
 const AUDIENCE = 'phoneify-aria-tools';
 
@@ -47,7 +48,7 @@ async function reserveUsage(customerId, now = new Date()) {
   };
   try {
     await usage().updateOne(filter, [{ $set: {
-      sessionId, customerId: customerId.toLowerCase(), day, activeUntil: new Date(now.getTime() + 20000), deadline: new Date(deadline), started: false,
+      sessionId, customerId: customerId.toLowerCase(), day, activeUntil: new Date(now.getTime() + PENDING_MILLISECONDS), deadline: new Date(deadline), started: false,
       count: { $cond: [{ $eq: ['$day', day] }, '$count', 0] },
     } }], { upsert: true });
     return { sessionId, deadline };

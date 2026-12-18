@@ -121,6 +121,7 @@ test('voice reservations allow two minutes and share a daily limit', async (t) =
   const reservation = await reserveUsage(customer, now);
   assert.deepEqual(LIMITS, { seconds: 120, daily: 10 });
   assert.equal(reservation.deadline - now.getTime(), 120000);
+  assert.equal(updates[0][1][0].$set.activeUntil - now, 80000);
   assert.equal(updates[0][0]._id, 'global');
   assert.equal(updates[0][0].$or[1].count.$lt, 10);
   assert.deepEqual(Object.keys(updates[0][0].$or[1]), ['count']);
