@@ -32,7 +32,7 @@ After trade-in completion, explain the operator steps: ID verification, the docu
 
 ### 6. Show the engineering evidence
 
-Point judges to the public repository, `AGENTS.md`, `CODEX_EVIDENCE_PACK.md`, and the current CI/security workflow runs recorded there. Distinguish mocked workflow tests and provider checks from an end-to-end live transaction.
+Point judges to the public repository, `AGENTS.md`, and the current CI and security workflow runs. Distinguish mocked workflow tests and provider checks from an end-to-end live transaction.
 
 ### Optional: explain the AI/ML proposal
 

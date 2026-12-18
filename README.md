@@ -6,9 +6,7 @@
 
 Phoneify is a comprehensive phone marketplace platform that connects buyers, sellers, and executives for smooth trading of pre-owned iPhones. Built with React, Node.js, and MongoDB, it features secure authentication, order management, and automated email notifications.
 
-Contest lifecycle, Codex capabilities, and owner-confirmed model/effort details are indexed in [CODEX_EVIDENCE_PACK.md](CODEX_EVIDENCE_PACK.md). Attach the original Codex session evidence or judge-accessible screenshots before submitting.
-
-**Challenge build status:** The evidence pack records hosted checks for `v1.9.2` and later work through [PR #33](https://github.com/HJXCODE-810/Project_Phoneify/pull/33). The [synthetic project demo](https://phoneify.vercel.app/project-demo) was verified separately. The 2026-12-17 work is recorded as local verification in [CODEX_EVIDENCE_PACK.md](CODEX_EVIDENCE_PACK.md).
+Explore the [synthetic project demo](https://phoneify.vercel.app/project-demo).
 
 **Project URL noted in deployment documentation:**
 - Frontend: https://phoneify.vercel.app

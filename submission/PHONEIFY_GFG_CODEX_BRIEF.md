@@ -34,7 +34,7 @@ A useful future prototype is an inspection-delta triage aid: compare the seller'
 
 ## Product distinction and limits
 
-The evidence pack’s competitor review notes that condition-based quotes, inspection, and refurbished-phone sales already exist in the market. Phoneify’s candidate distinction is its combination of optional per-unit disclosures with a recorded seller estimate, inspection adjustment, negotiation history, and final admin approval. This is a product hypothesis, not a proven competitive advantage.
+Condition-based quotes, inspection, and refurbished-phone sales already exist in the market. Phoneify’s candidate distinction is its combination of optional per-unit disclosures with a recorded seller estimate, inspection adjustment, negotiation history, and final admin approval. This is a product hypothesis, not a proven competitive advantage.
 
 Use “admin-entered details” unless a field has a documented verification process. Do not claim independent certification, warranty, returns, instant payout, or improved customer outcomes unless the project can demonstrate them.
 
@@ -42,7 +42,7 @@ Use “admin-entered details” unless a field has a documented verification pro
 
 | GFG criterion | Current evidence | Submission follow-up |
 |---|---|---|
-| Lifecycle Coverage and Depth (30) | `CODEX_EVIDENCE_PACK.md` maps Understand, Plan, Build, Test, Review, Document, Ship, and Automate, plus a Design row. | Keep stage claims linked to actual artifacts and current results. |
+| Lifecycle Coverage and Depth (30) | Show work across Understand, Plan, Build, Test, Review, Document, Ship, and Automate, plus Design. | Keep stage claims linked to actual artifacts and current results. |
 | Codex Capability Use and Fit (25) | The pack identifies repository analysis, implementation, testing, review, documentation, and release support with artifact links. | Include the original session export or judge-accessible screenshots for turn-level evidence. |
 | Model and Reasoning-Effort Discipline (20) | The pack records session metadata where available and owner-confirmed `gpt-6-sol` / `medium` for the later work. | Attach source evidence where available; do not infer effort by individual feature or turn. |
 | Working Result and Engineering Craft (15) | Public `main` includes PR #33 and the hosted `/project-demo` page opens. The linked CI, CodeQL, secret-scan, and Vercel checks in the pack apply to the earlier `v1.9.2` release. | A provider status or synthetic page does not prove every workflow works end to end. |
@@ -50,6 +50,6 @@ Use “admin-entered details” unless a field has a documented verification pro
 
 ## Current release evidence
 
-As of December 12, 2026, public `main` includes [PR #33](https://github.com/HJXCODE-810/Project_Phoneify/pull/33), and the [project storyboard](https://phoneify.vercel.app/project-demo) opens. The evidence pack links verified CI, CodeQL, secret-scan, and Vercel results for the earlier `v1.9.2` release. It does not record a live end-to-end customer walkthrough or a live scheduled-summary send, and those earlier checks should not be presented as checks of PR #33.
+As of December 12, 2026, public `main` includes [PR #33](https://github.com/HJXCODE-810/Project_Phoneify/pull/33), and the [project storyboard](https://phoneify.vercel.app/project-demo) opens. Verify checks for PR #33 separately from earlier release checks. Confirm any claims about a live customer walkthrough or scheduled-summary send before submitting.
 
-See [`../CODEX_EVIDENCE_PACK.md`](../CODEX_EVIDENCE_PACK.md) and [`../README.md`](../README.md) for repository details and run instructions.
+See [`../README.md`](../README.md) for repository details and run instructions.
