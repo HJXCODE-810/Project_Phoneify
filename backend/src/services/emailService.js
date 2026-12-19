@@ -55,16 +55,23 @@ async function fetchWithTimeout(url, opts = {}, timeoutMs = 5000, attempts = 2) 
   }
 }
 
-async function sendEmail(to, subject, text, html) {
-  if (!to) {
-    console.warn('❌ Email service: missing recipient');
-    return;
+function plainTextHtml(text) {
+  let escaped = '';
+  for (const char of text) {
+    if (char === '&') escaped += '&amp;';
+    else if (char === '<') escaped += '&lt;';
+    else if (char === '>') escaped += '&gt;';
+    else if (char === '"') escaped += '&quot;';
+    else if (char === "'") escaped += '&#39;';
+    else escaped += char;
   }
+  return `<pre style="font:inherit;white-space:pre-wrap">${escaped}</pre>`;
+}
 
-  if (!subject || !html) {
-    console.error('❌ Missing subject or html content');
-    return;
-  }
+async function sendEmail(to, subject, text, html) {
+  if (!to || !subject) throw new Error('Email recipient and subject are required');
+  if (!html && typeof text === 'string' && text.trim()) html = plainTextHtml(text);
+  if (!html) throw new Error('Email HTML or text content is required');
 
   const emailServiceUrl = process.env.EMAIL_SERVICE_URL;
   const emailServiceSecret = process.env.EMAIL_SERVICE_SECRET;

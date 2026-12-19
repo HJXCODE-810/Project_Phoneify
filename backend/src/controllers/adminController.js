@@ -536,24 +536,30 @@ async function assignTask(req, res, next) {
       return res.status(404).json({ message: 'Executive not found' });
     }
 
-    if (order.isTradeIn) {
-      await Task.updateMany({
-        orderId: order._id,
-        taskType: 'pickup',
-        status: { $in: ['pending', 'in-progress'] },
-      }, { $set: { status: 'cancelled' } });
+    let task;
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        await Task.updateMany({
+          orderId: order._id,
+          status: { $in: ['pending', 'in-progress'] },
+        }, { $set: { status: 'cancelled' }, $inc: { __v: 1 } }, { session });
+
+        order.executiveId = exec._id;
+        order.status = 'assigned';
+        order.increment();
+        await order.save({ session });
+
+        [task] = await Task.create([{
+          orderId: order._id,
+          executiveId: exec._id,
+          taskType,
+          status: 'pending',
+        }], { session });
+      });
+    } finally {
+      await session.endSession();
     }
-
-    order.executiveId = exec._id;
-    order.status = 'assigned';
-    await order.save();
-
-    const task = await Task.create({
-      orderId: order._id,
-      executiveId: exec._id,
-      taskType,
-      status: 'pending',
-    });
 
     // Send email to executive with customer details
     if (exec.email) {
@@ -648,6 +654,9 @@ async function assignTask(req, res, next) {
 
     return res.status(201).json({ task });
   } catch (err) {
+    if (err.name === 'VersionError' || err.code === 112 || err.hasErrorLabel?.('TransientTransactionError')) {
+      return res.status(409).json({ message: 'The assignment changed. Refresh the order and try again.' });
+    }
     return next(err);
   }
 }
@@ -838,7 +847,6 @@ async function respondToNegotiation(req, res, next) {
       negotiation.finalAgreedAmount = latestOffer.amount;
       negotiation.agreedAt = new Date();
       negotiation.isActive = false;
-      order.tradeInDetails.verification.revisedPrice = latestOffer.amount;
       order.tradeInDetails.verification.customerResponse = 'accepted';
       order.tradeInDetails.priceApproval.approvalStatus = 'customer-agreed';
       order.status = 'awaiting-final-approval';
@@ -983,7 +991,6 @@ async function approveFinalPrice(req, res, next) {
       negotiation.isActive = true;
       negotiation.status = 'admin-countered';
       order.tradeInDetails.negotiation = negotiation;
-      order.tradeInDetails.verification.revisedPrice = normalizedFinalPrice;
       order.tradeInDetails.verification.customerResponse = 'pending';
       order.tradeInDetails.priceApproval.afterVisitPrice = normalizedFinalPrice;
       order.tradeInDetails.priceApproval.approvalStatus = 'offer-sent';

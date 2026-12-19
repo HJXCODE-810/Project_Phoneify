@@ -375,7 +375,6 @@ async function acceptCounterOffer(req, res, next) {
       return res.status(409).json({ message: 'Trade-in inspection data is missing' });
     }
     order.tradeInDetails.priceApproval = order.tradeInDetails.priceApproval || {};
-    order.tradeInDetails.verification.revisedPrice = latestOffer.amount;
     order.tradeInDetails.verification.customerResponse = 'accepted';
     order.tradeInDetails.priceApproval.approvalStatus = 'customer-agreed';
     order.status = 'awaiting-final-approval';

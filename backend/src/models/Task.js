@@ -11,7 +11,7 @@ const taskSchema = new mongoose.Schema(
       default: 'pending',
     },
   },
-  { timestamps: true }
+  { timestamps: true, optimisticConcurrency: true }
 );
 
 module.exports = mongoose.model('Task', taskSchema);

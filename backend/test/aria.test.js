@@ -43,6 +43,35 @@ test('unreleased, incomplete and inconsistent inspections are never invented or 
   assert.deepEqual(mismatch.changes, []);
 });
 
+test('older approved orders recover inspection from verified saved rules after the price was overwritten', () => {
+  const legacy = explainValuation({
+    ...details,
+    verification: { ...details.verification, revisedPrice: 7700 },
+    priceApproval: { ...details.priceApproval, approvalStatus: 'approved', finalApprovedPrice: 7700 },
+  });
+  assert.equal(legacy.inspected, 8000);
+  assert.equal(legacy.agreed, 7700);
+  assert.deepEqual(legacy.changes, [{ question: 'Screen', before: ['Good'], after: ['Cracked'], deductionChange: 2000 }]);
+  assert.match(legacy.explanation, /reconstructed/);
+
+  const incomplete = explainValuation({
+    ...details,
+    conditionRuleSnapshot: [],
+    verification: { ...details.verification, revisedPrice: 7700 },
+    priceApproval: { ...details.priceApproval, approvalStatus: 'approved', finalApprovedPrice: 7700 },
+  });
+  assert.equal(incomplete.inspected, null);
+  assert.deepEqual(incomplete.changes, []);
+
+  const inconsistent = explainValuation({
+    ...details,
+    priceApproval: { ...details.priceApproval, beforeVisitPrice: 9500, approvalStatus: 'approved', finalApprovedPrice: 7700 },
+    verification: { ...details.verification, revisedPrice: 7700 },
+  });
+  assert.equal(inconsistent.inspected, null);
+  assert.deepEqual(inconsistent.changes, []);
+});
+
 test('tool requests accept only known actions and bounded hexadecimal IDs', () => {
   assert.equal(isObjectId(customer), true);
   for (const value of [null, {}, { $ne: null }, 'a'.repeat(100000), 'g'.repeat(24)]) assert.equal(isObjectId(value), false);
