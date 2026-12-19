@@ -272,7 +272,7 @@ const AdminPage = () => {
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [selectedExecutive, setSelectedExecutive] = useState('');
-  const [taskType, setTaskType] = useState('pickup');
+  const [taskType, setTaskType] = useState('delivery');
   
   // Price Deduction Modal State
   const [showPriceModal, setShowPriceModal] = useState(false);
@@ -1275,6 +1275,7 @@ const AdminPage = () => {
                             ) : (
                               <button
                                 onClick={() => {
+                                  setTaskType(order.isTradeIn ? 'pickup' : 'delivery');
                                   setSelectedOrder(order);
                                   setShowAssignModal(true);
                                 }}
@@ -1290,6 +1291,7 @@ const AdminPage = () => {
                           ) : (
                             <button
                               onClick={() => {
+                                setTaskType(order.isTradeIn ? 'pickup' : 'delivery');
                                 setSelectedOrder(order);
                                 setShowAssignModal(true);
                               }}

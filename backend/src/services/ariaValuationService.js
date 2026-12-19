@@ -30,11 +30,19 @@ function explainValuation(details = {}) {
   result.offered = approval.afterVisitPrice ?? null;
   if (['customer-agreed', 'approved'].includes(approval.approvalStatus)) result.agreed = details.negotiation?.finalAgreedAmount ?? null;
   if (approval.approvalStatus === 'approved') result.approved = approval.finalApprovedPrice ?? null;
+  // Older orders may have had the inspection price replaced by an admin offer or agreed amount.
+  const overwrittenInspection = Number.isFinite(result.inspected) && (
+    (Number.isFinite(result.offered) && result.inspected === result.offered)
+    || (Number.isFinite(result.agreed) && result.inspected === result.agreed)
+  );
   const questions = snapshotSellQuestions(details.conditionRuleSnapshot || []);
   if (!questions.length || !verification.verifiedAt || !Number.isFinite(details.basePrice)
     || !Number.isFinite(result.initial) || !Number.isFinite(result.inspected)
     || validateSellAnswers(details.rawAnswers, questions).length
-    || validateSellAnswers(verification.actualAnswers, questions).length) return result;
+    || validateSellAnswers(verification.actualAnswers, questions).length) {
+    if (result.inspected === result.agreed && ['customer-agreed', 'approved'].includes(approval.approvalStatus)) result.inspected = null;
+    return result;
+  }
 
   const quote = calculateConditionAdjustedQuote({
     basePrice: details.basePrice,
@@ -43,10 +51,17 @@ function explainValuation(details = {}) {
     actualAnswers: verification.actualAnswers,
     questions,
   });
-  if (quote.declaredQuote.finalPrice !== result.initial || quote.finalPrice !== result.inspected) {
+  if (quote.declaredQuote.finalPrice !== result.initial) {
+    if (result.inspected === result.agreed && ['customer-agreed', 'approved'].includes(approval.approvalStatus)) result.inspected = null;
     result.explanation = 'The saved amounts differ from the reconstructed rules. Review the order for details.';
     return result;
   }
+  const reconstructedInspection = quote.finalPrice !== result.inspected && overwrittenInspection;
+  if (quote.finalPrice !== result.inspected && !reconstructedInspection) {
+    result.explanation = 'The saved amounts differ from the reconstructed rules. Review the order for details.';
+    return result;
+  }
+  if (reconstructedInspection) result.inspected = quote.finalPrice;
 
   for (const question of questions) {
     const before = quote.declaredQuote.answers[question.key];
@@ -64,6 +79,7 @@ function explainValuation(details = {}) {
     });
   }
   result.explanation = 'Calculated using the rules saved with this request. Positive deduction changes reduce the offer. A minimum payout can affect the final amount.';
+  if (reconstructedInspection) result.explanation += ' The inspection value was reconstructed from the saved rules because the recorded value matched a later offer.';
   return result;
 }
 

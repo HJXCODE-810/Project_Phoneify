@@ -31,12 +31,13 @@ const { generateAccessToken } = require('../src/services/tokenService');
 const { buildBuyCatalog } = require('../src/services/buyCatalogService');
 const { buildSellCatalogSnapshot } = require('../src/services/sellCatalogSnapshot');
 const { getAvailablePickupDates } = require('../src/utils/slotUtils');
+const { explainValuation } = require('../src/services/ariaValuationService');
 
 const originalMethods = new Map([
   [Phone, { find: Phone.find, findById: Phone.findById, create: Phone.create, findOneAndUpdate: Phone.findOneAndUpdate, updateOne: Phone.updateOne, updateMany: Phone.updateMany }],
   [User, { findById: User.findById, find: User.find }],
   [Order, { create: Order.create, find: Order.find, findById: Order.findById, findOne: Order.findOne, exists: Order.exists, bulkWrite: Order.bulkWrite }],
-  [Task, { find: Task.find, updateMany: Task.updateMany }],
+  [Task, { find: Task.find, findOne: Task.findOne, create: Task.create, updateMany: Task.updateMany }],
   [BuyStockAlert, { findOne: BuyStockAlert.findOne, findOneAndUpdate: BuyStockAlert.findOneAndUpdate, create: BuyStockAlert.create, updateOne: BuyStockAlert.updateOne }],
 ]);
 let taskReconciliationCalls = [];
@@ -571,7 +572,61 @@ test('sell negotiation waits for final admin approval after customer accepts', a
   assert.equal(counterOrder.tradeInDetails.negotiation.status, 'agreed');
   assert.equal(counterOrder.tradeInDetails.negotiation.isActive, false);
   assert.equal(counterOrder.tradeInDetails.priceApproval.approvalStatus, 'customer-agreed');
+  assert.equal(counterOrder.tradeInDetails.verification.revisedPrice, 34000);
   assert.equal(counterOrder.status, 'awaiting-final-approval');
+});
+
+test('completed trade-in retains the inspected deduction after a negotiated agreement', async () => {
+  const order = {
+    _id: '000000000000000000000016', isTradeIn: true, status: 'in-verification',
+    customerId: { name: 'Synthetic Customer', email: '' },
+    tradeInDetails: {
+      model: 'iPhone 12', basePrice: 10000, calculatedPrice: 10000,
+      rawAnswers: { screen: 'good' },
+      conditionRuleSnapshot: [{ key: 'screen', title: 'Screen', options: [
+        { key: 'good', label: 'Good', penaltyType: 'flat', penaltyValue: 0 },
+        { key: 'cracked', label: 'Cracked', penaltyType: 'percent', penaltyValue: 20 },
+      ] }],
+      verification: { verifiedAt: new Date(), actualAnswers: { screen: 'cracked' }, revisedPrice: 8000 },
+      priceApproval: { beforeVisitPrice: 10000, afterVisitPrice: 8000, approvalStatus: 'pending' },
+      negotiation: { isActive: false, status: 'none', history: [] },
+    },
+    async save() {},
+  };
+  stub(Order, 'findById', () => ({
+    populate() { return this; },
+    then(resolve, reject) { return Promise.resolve(order).then(resolve, reject); },
+  }));
+
+  const offer = await invokeController(adminController.approveFinalPrice, {
+    user: { id: 'test-admin' },
+    body: { orderId: order._id, approved: true, finalApprovedPrice: 7800 },
+  });
+  assert.equal(offer.statusCode, 200);
+  assert.equal(order.tradeInDetails.verification.revisedPrice, 8000);
+  const previousOffer = order.tradeInDetails.negotiation.history[0];
+  previousOffer.response = 'countered';
+  order.tradeInDetails.negotiation.history.push({ offeredBy: 'customer', amount: 7700, response: 'pending' });
+  order.tradeInDetails.negotiation.status = 'admin-reviewing';
+
+  const agreement = await invokeController(adminController.respondToNegotiation, {
+    user: { id: 'test-admin' },
+    body: { orderId: order._id, action: 'accept', expectedOffer: { offerCount: 2, amount: 7700, offeredBy: 'customer' } },
+  });
+  assert.equal(agreement.statusCode, 200);
+  assert.equal(order.tradeInDetails.verification.revisedPrice, 8000);
+
+  const approval = await invokeController(adminController.finalizeTradeInDeal, {
+    user: { id: 'test-admin' }, body: { orderId: order._id },
+  });
+  assert.equal(approval.statusCode, 200);
+  const valuation = explainValuation(order.tradeInDetails);
+  assert.equal(valuation.initial, 10000);
+  assert.equal(valuation.inspected, 8000);
+  assert.equal(valuation.offered, 7800);
+  assert.equal(valuation.agreed, 7700);
+  assert.equal(valuation.approved, 7700);
+  assert.deepEqual(valuation.changes, [{ question: 'Screen', before: ['Good'], after: ['Cracked'], deductionChange: 2000 }]);
 });
 
 test('trade-in final approval and inspection reject invalid IDs before querying orders', async () => {
@@ -659,6 +714,63 @@ test('executive task list repairs a stale open task using its populated order st
   assert.equal(response.statusCode, 200);
   assert.equal(response.body.tasks[0].status, 'completed');
   assert.equal(saves, 1);
+});
+
+test('purchase reassignment leaves one open delivery task and retains cancelled task history', async () => {
+  const orderId = '000000000000000000000021';
+  const previousExecutive = '000000000000000000000022';
+  const nextExecutive = '000000000000000000000023';
+  const order = {
+    _id: orderId, isTradeIn: false, status: 'assigned', executiveId: previousExecutive,
+    customerId: { email: '' }, increment() {}, async save(options) { assert.equal(options.session, session); },
+  };
+  const tasks = [
+    { orderId, executiveId: previousExecutive, taskType: 'delivery', status: 'in-progress' },
+    { orderId, executiveId: previousExecutive, taskType: 'pickup', status: 'pending' },
+  ];
+  const session = { async withTransaction(work) { await work(); }, async endSession() {} };
+  const originalStartSession = mongoose.startSession;
+  mongoose.startSession = async () => session;
+  try {
+    stub(Order, 'findById', () => ({
+      populate() { return this; },
+      then(resolve, reject) { return Promise.resolve(order).then(resolve, reject); },
+    }));
+    stub(User, 'findById', async (id) => ({ _id: id, role: 'executive' }));
+    stub(Task, 'updateMany', async (filter, update, options) => {
+      assert.equal(options.session, session);
+      assert.equal(String(filter.orderId), orderId);
+      assert.deepEqual(filter.status.$in, ['pending', 'in-progress']);
+      assert.deepEqual(update, { $set: { status: 'cancelled' }, $inc: { __v: 1 } });
+      for (const task of tasks) if (['pending', 'in-progress'].includes(task.status)) task.status = 'cancelled';
+    });
+    stub(Task, 'create', async (records, options) => {
+      assert.equal(options.session, session);
+      tasks.push(records[0]);
+      return records;
+    });
+    stub(Task, 'findOne', async () => ({ ...tasks[0], status: 'pending' }));
+
+    const assignment = await invokeController(adminController.assignTask, {
+      body: { orderId, executiveId: nextExecutive, taskType: 'delivery' },
+    });
+    assert.equal(assignment.statusCode, 201);
+    assert.equal(order.status, 'assigned');
+    assert.equal(String(order.executiveId), nextExecutive);
+    assert.equal(tasks.length, 3);
+    assert.equal(tasks.filter((task) => ['pending', 'in-progress'].includes(task.status)).length, 1);
+    assert.equal(tasks.at(-1).taskType, 'delivery');
+    assert.deepEqual(tasks.slice(0, 2).map((task) => task.status), ['cancelled', 'cancelled']);
+
+    const stale = await invokeController(executiveController.updateTaskStatus, {
+      user: { id: previousExecutive },
+      body: { taskId: '000000000000000000000024', status: 'completed' },
+    });
+    assert.equal(stale.statusCode, 409);
+    assert.equal(order.status, 'assigned');
+  } finally {
+    mongoose.startSession = originalStartSession;
+  }
 });
 
 test('executive inspection uses the saved deduction rules and ignores client price input', async () => {

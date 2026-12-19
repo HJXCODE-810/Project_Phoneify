@@ -53,6 +53,10 @@ async function updateTaskStatus(req, res, next) {
     }
 
     const order = await Order.findById(task.orderId);
+    if (!order || !['pending', 'in-progress'].includes(task.status)
+      || String(order.executiveId) !== String(req.user.id)) {
+      return res.status(409).json({ message: 'This task is no longer assigned to you' });
+    }
     if (order && isTerminalOrderStatus(order)) {
       await reconcileTaskForOrder(task, order);
       return res.status(409).json({ message: 'This order is already closed; its task cannot be changed' });
