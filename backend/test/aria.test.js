@@ -83,7 +83,7 @@ test('tool requests accept only known actions and bounded hexadecimal IDs', () =
 
 test('lookup restricts ownership in the query and checks returned records', async () => {
   let filter;
-  const query = { select() { return this; }, async lean() { return { _id: orderId, customerId: other, status: 'pending' }; } };
+  const query = { select() { return this; }, populate() { return this; }, async lean() { return { _id: orderId, customerId: other, status: 'pending' }; } };
   const orders = { findOne(value) { filter = value; return query; } };
   assert.deepEqual(await runAriaTool(customer, 'order_status', orderId, orders), { error: 'Order not found' });
   assert.equal(String(filter._id), orderId);
@@ -94,6 +94,35 @@ test('lookup restricts ownership in the query and checks returned records', asyn
   const result = await runAriaTool(customer, 'explain_valuation', orderId, orders);
   assert.equal(result.valuation.inspected, 8000);
   assert.equal(JSON.stringify(result).includes('private'), false);
+});
+
+test('ARIA identifies owned purchases and trade-ins with only model, storage, date and status', async () => {
+  const makeId = i => String(i).padStart(24, '0');
+  const records = [
+    { _id: makeId(1), customerId: customer, status: 'pending', phoneId: { model: 'iPhone 13', storage: '128 GB', imei: 'private-phone-id' }, createdAt: '2026-12-20' },
+    { _id: makeId(2), customerId: customer, status: 'delivered', phoneId: { model: 'iPhone 15', storage: '256 GB', price: 999 }, createdAt: '2026-12-21' },
+    { _id: makeId(3), customerId: customer, status: 'completed', isTradeIn: true, tradeInDetails: { model: 'iPhone SE', storage: '64 GB', pickupAddress: 'private-address' } },
+    { _id: makeId(4), customerId: customer, status: 'cancelled', phoneId: null, createdAt: 'invalid' },
+    { _id: makeId(5), customerId: other, status: 'pending', phoneId: { model: 'private-model', storage: '1 TB' } },
+  ];
+  let filter;
+  const chain = {
+    select(fields) { assert.ok(fields.includes('phoneId')); assert.ok(fields.includes('tradeInDetails.storage')); return this; },
+    populate(options) { assert.deepEqual(options, { path: 'phoneId', select: 'model storage -_id' }); return this; },
+    sort() { return this; }, limit(n) { assert.equal(n, 5); return this; }, async lean() { return records; },
+  };
+  const repository = { find(value) { filter = value; return chain; }, findOne(value) { filter = value; return { ...chain, async lean() { return records.find(record => record._id === String(value._id)); } }; } };
+  const { orders } = await runAriaTool(customer, 'list_orders', null, repository);
+  assert.equal(String(filter.customerId), customer);
+  assert.deepEqual(orders.map(({ model, storage, type }) => [model, storage, type]), [
+    ['iPhone 13', '128 GB', 'purchase'], ['iPhone 15', '256 GB', 'purchase'], ['iPhone SE', '64 GB', 'trade-in'], [null, null, 'purchase'],
+  ]);
+  assert.equal(orders[3].createdAt, null);
+  assert.deepEqual(Object.keys(orders[0]).sort(), ['createdAt', 'model', 'orderId', 'status', 'storage', 'type']);
+  assert.equal(JSON.stringify(orders).includes('private'), false);
+  assert.deepEqual((await runAriaTool(customer, 'order_status', makeId(2), repository)).order, orders[1]);
+  assert.deepEqual(await runAriaTool(customer, 'order_status', makeId(5), repository), { error: 'Order not found' });
+  assert.deepEqual(await runAriaTool(customer, 'explain_valuation', makeId(2), repository), { error: 'This order is not a trade-in' });
 });
 
 test('voice is opt-in and tool tokens are scoped and expire', () => {
@@ -167,21 +196,37 @@ test('customer and admin projections share the valuation without leaking unrelea
   const { presentOrder } = require('../src/services/orderPresentation');
   const pending = { isTradeIn: true, status: 'in-verification', tradeInDetails: {
     ...details, priceApproval: { ...details.priceApproval, approvalStatus: 'pending', afterVisitPrice: 8000, executiveNotes: 'internal inspection' },
-    verification: { ...details.verification, actualConditionNotes: 'internal inspection' },
+    verification: { ...details.verification, imeiNumber: '111111111111111', actualConditionNotes: 'internal inspection' },
+    declaredImeiNumber: '111111111111111',
+    idDocument: { haveId: true, idUrl: 'private-file', adminNotes: 'private ID note' },
+    negotiation: { isActive: true, status: 'admin-countered', finalAgreedAmount: 7700,
+      history: [{ offeredBy: 'admin', amount: 7800, response: 'pending' }] },
   } };
   const original = JSON.stringify(pending);
   const customer = presentOrder(pending);
   assert.equal(customer.valuation.inspected, null);
   assert.equal(customer.tradeInDetails.verification, undefined);
   assert.equal(customer.tradeInDetails.priceApproval.afterVisitPrice, undefined);
+  assert.equal(customer.tradeInDetails.negotiation, undefined);
+  assert.equal(customer.tradeInDetails.declaredImeiNumber, undefined);
+  assert.equal(customer.tradeInDetails.idDocument.idUrl, undefined);
+  assert.equal(customer.tradeInDetails.idDocument.adminNotes, undefined);
   assert.equal(JSON.stringify(customer).includes('internal inspection'), false);
   assert.equal(presentOrder(pending, { admin: true }).valuation.inspected, 8000);
   assert.equal(JSON.stringify(pending), original);
   const released = { ...pending, status: 'awaiting-customer-approval', tradeInDetails: {
-    ...details, negotiation: { isActive: true, history: [{ offeredBy: 'admin', amount: 7800, response: 'pending' }] },
+    ...pending.tradeInDetails, priceApproval: details.priceApproval,
   } };
   assert.equal(presentOrder(released).valuation.currentOffer, 7800);
   assert.equal(presentOrder(released).valuation.inspected, 8000);
+  assert.equal(presentOrder(released).tradeInDetails.verification, undefined);
+  assert.equal(presentOrder(released).tradeInDetails.priceApproval.executiveNotes, undefined);
+  assert.equal(presentOrder(released).tradeInDetails.negotiation.finalAgreedAmount, undefined);
+  assert.equal(presentOrder(released, { admin: true }).tradeInDetails.verification.imeiNumber, '111111111111111');
+  const inconsistent = { ...released, tradeInDetails: { ...released.tradeInDetails,
+    priceApproval: { ...released.tradeInDetails.priceApproval, approvalStatus: 'pending' } } };
+  assert.equal(presentOrder(inconsistent).valuation.currentOffer, null);
+  assert.equal(presentOrder(inconsistent).tradeInDetails.negotiation, undefined);
   assert.equal(presentOrder({ ...released, status: 'cancelled' }).valuation.currentOffer, null);
   const legacyCompleted = { ...pending, status: 'completed', tradeInDetails: {
     ...pending.tradeInDetails, priceApproval: { beforeVisitPrice: 10000, finalApprovedPrice: 7700 },
@@ -189,4 +234,25 @@ test('customer and admin projections share the valuation without leaking unrelea
   assert.equal(presentOrder(legacyCompleted).valuation.approved, 7700);
   assert.equal(presentOrder(legacyCompleted).valuation.inspected, null);
   assert.equal(presentOrder(legacyCompleted).tradeInDetails.priceApproval.finalApprovedPrice, 7700);
+});
+
+test('a Mongoose order without a saved inspection cannot accept an offer', () => {
+  const Order = require('../src/models/Order');
+  const { canRespondToTradeInOffer } = require('../src/services/tradeInOfferPolicy');
+  const { presentOrder } = require('../src/services/orderPresentation');
+  const order = new Order({
+    customerId: customer, isTradeIn: true, status: 'awaiting-customer-approval',
+    tradeInDetails: {
+      priceApproval: { approvalStatus: 'offer-sent', beforeVisitPrice: 10000 },
+      negotiation: { isActive: true, status: 'admin-countered',
+        history: [{ offeredBy: 'admin', amount: 7800, response: 'pending' }] },
+    },
+  });
+  assert.equal(canRespondToTradeInOffer(order), false);
+  assert.equal(presentOrder(order).valuation.currentOffer, null);
+  order.tradeInDetails.verification.verifiedAt = new Date();
+  order.tradeInDetails.verification.revisedPrice = 8000;
+  assert.equal(canRespondToTradeInOffer(order), true);
+  assert.equal(presentOrder(order).valuation.currentOffer, 7800);
+  assert.equal(presentOrder(order).tradeInDetails.verification, undefined);
 });

@@ -109,7 +109,7 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_graph_only_shares_allowlisted_fields_and_uses_local_references(self):
         order_id = "0123456789abcdef01234567"
-        order = {"orderId": order_id, "type": "trade-in", "status": "assigned", "model": "iPhone",
+        order = {"orderId": order_id, "type": "trade-in", "status": "assigned", "model": "iPhone", "storage": "128 GB",
                  "createdAt": "2026-01-01", "email": "private@example.test", "imei": "private-id"}
         requests = []
 
@@ -128,6 +128,7 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
             run = build_tool_graph(client, "http://localhost:4000", "test-token")
             listed = await run("list_orders")
             self.assertIn('"orderRef":"order-1"', listed)
+            self.assertEqual(json.loads(listed)["orders"][0]["storage"], "128 GB")
             self.assertNotIn(order_id, listed)
             self.assertNotIn("private", listed)
             self.assertIn("Invalid request", await run("order_status", order_id))

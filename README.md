@@ -409,6 +409,19 @@ Admins configure starting prices per enabled model/storage variant and set flat-
 - App includes automatic retry and status indicator
 - Consider upgrading to paid tier for instant response
 
+### HTTP 429 (request limits)
+- API limits are per 15 minutes: public catalog 120/IP, customer 300/user, executive 300/user, and admin 500/user. A general 1,000/IP guard also covers ARIA. ARIA keeps its existing login, signed worker token, and voice quota without an additional per-customer HTTP limit. Auth/OTP limits are unchanged. The four existing secret-authenticated cron endpoints have no API limiter; their existing secret checks and job deduplication remain in force.
+- The frontend respects `Retry-After`, avoids automatic retries of throttled requests, and retains previously loaded dashboard data. Admin and executive polling runs at 30s and 60s respectively, and public Buy inventory refreshes at most once per minute in the foreground (manual or post-purchase refresh remains available).
+- Counters are process-local; a restart resets them. Deploy with a shared rate-limit store if multiple API instances or durable quota enforcement are needed. Render uses its one trusted reverse-proxy hop; direct local requests do not trust forwarded IP headers.
+- Do not cache authenticated API responses in a shared CDN. A CDN is not required for resolving this throttle.
+
+#### Production rate-limit monitoring (Render)
+- Open the backend service in Render → Logs and search for `rate_limit_summary`. While requests are flowing, one JSON event per process is emitted every 60 seconds, with total completed API requests, 429 count, rejection percentage, request groups, and rejecting policy counts. Health checks and CORS preflights are excluded. A final partial window is emitted on graceful shutdown.
+- Example: `{"event":"rate_limit_summary","requests":100,"rejected429":3,"rejectionRatePercent":3,"groups":{"admin":{"requests":100,"rejected429":3}},"rejectedByPolicy":{"admin":3}}` (synthetic; timestamps omitted here).
+- `ip` indicates the shared outer abuse guard; `auth` covers auth/OTP throttles; `aria-quota` is the existing voice/usage limit rather than the ARIA HTTP limiter. Compare the per-group request count and rejection count before tuning any limit. An initial investigation trigger is sustained unexpected 429s across three active one-minute windows; expected voice or OTP restrictions are not automatically incidents.
+- Logs contain aggregate counts only (no IPs, raw paths, user/order identifiers, tokens, body, or conversation content). Not a durable audit trail; instance restarts reset counters and retention follows Render's plan. Multiple instances emit separate windows. No external service or new credentials are needed.
+- Vercel Observability is useful for the frontend/CDN and email-service functions; direct browser-to-Render API throttles should be investigated on Render. This monitoring does not cover CDN/provider responses that never reach Express. If you later need automatic alerts, cross-service dashboards or longer retention, consider a log drain/observability provider rather than adding a public metrics endpoint or storing all request logs in the application database.
+
 ---
 
 ## 📝 Scripts

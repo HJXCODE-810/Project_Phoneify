@@ -68,9 +68,14 @@ function buildSellDisplayName(brand, value) {
   return `Apple ${formattedModel}`;
 }
 
+function getLegacySellModelNames(device) {
+  return [...new Set([device?.displayName, device?.model].map(normalizeSellModel).filter(Boolean))];
+}
+
 module.exports = {
   MAX_SELL_MODEL_LENGTH,
   buildSellDisplayName,
+  getLegacySellModelNames,
   normalizeSellModel,
   slugifySellModel,
 };

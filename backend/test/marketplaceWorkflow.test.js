@@ -140,8 +140,9 @@ test('guest phone catalog includes listed out-of-stock devices and optional deta
 
   const route = phoneRoutes.stack.find((layer) => layer.route?.path === '/' && layer.route.methods.get);
   assert.ok(route, 'GET /api/phones route should exist');
-  assert.equal(route.route.stack.length, 1, 'guest listing should not have authentication middleware');
-  const response = await invokeController(route.route.stack[0].handle, {});
+  assert.equal(route.route.stack.length, 2, 'guest listing should only have public rate limiting and its controller');
+  assert.equal(route.route.stack[0].handle, require('../src/middlewares/rateLimits').publicLimiter);
+  const response = await invokeController(route.route.stack[1].handle, {});
   assert.equal(response.statusCode, 200);
   assert.equal(response.body.phones.length, 2);
   assert.equal(response.body.phones[0].isAvailable, false);
@@ -163,7 +164,8 @@ test('anonymous users can browse, while order creation and ID status stay custom
   assert.ok(purchaseRoute, 'POST /api/orders route should exist');
   assert.ok(idStatusRoute, 'ID status route should exist');
   assert.equal(purchaseRoute.route.stack[0].name, 'authenticate');
-  assert.equal(purchaseRoute.route.stack[2].name, 'createOrder');
+  assert.equal(purchaseRoute.route.stack[2].handle, require('../src/middlewares/rateLimits').customerLimiter);
+  assert.equal(purchaseRoute.route.stack.at(-1).name, 'createOrder');
 
   const anonymousResponse = createResponse();
   purchaseRoute.route.stack[0].handle({ headers: {} }, anonymousResponse, () => assert.fail('anonymous purchase must not continue'));
@@ -512,6 +514,41 @@ test('stock request keys reject objects and oversized uncontrolled strings befor
   }
 });
 
+test('customers cannot accept or counter unreleased or inconsistent offers', async () => {
+  const orderId = '000000000000000000000002';
+  const user = { id: '000000000000000000000001' };
+  const expectedOffer = { offerCount: 1, amount: 7800, offeredBy: 'admin' };
+  const makeOrder = () => ({
+    _id: orderId, status: 'awaiting-customer-approval',
+    tradeInDetails: {
+      verification: { verifiedAt: new Date(), revisedPrice: 8000 },
+      priceApproval: { approvalStatus: 'offer-sent' },
+      negotiation: { isActive: true, status: 'admin-countered',
+        history: [{ offeredBy: 'admin', amount: 7800, response: 'pending' }] },
+    },
+    async save() { assert.fail('An invalid offer must not be saved'); },
+  });
+  const changes = [
+    (order) => { order.tradeInDetails.priceApproval.approvalStatus = 'pending'; },
+    (order) => { order.tradeInDetails.priceApproval.approvalStatus = 'customer-agreed'; },
+    (order) => { order.tradeInDetails.negotiation.status = 'admin-reviewing'; },
+    (order) => { order.tradeInDetails.negotiation.history[0].response = 'accepted'; },
+    (order) => { delete order.tradeInDetails.verification; },
+    (order) => { order.tradeInDetails.cancellationRequest = { status: 'requested' }; },
+  ];
+  for (const change of changes) {
+    for (const handler of [orderController.proposeNegotiation, orderController.acceptCounterOffer]) {
+      const order = makeOrder();
+      change(order);
+      const before = JSON.stringify(order);
+      stub(Order, 'findOne', async () => order);
+      const result = await invokeController(handler, { user, body: { orderId, proposedAmount: 7700, expectedOffer } });
+      assert.equal(result.statusCode, 409);
+      assert.equal(JSON.stringify(order), before);
+    }
+  }
+});
+
 test('sell negotiation waits for final admin approval after customer accepts', async () => {
   const customerId = '000000000000000000000001';
   const proposalId = '000000000000000000000002';
@@ -522,7 +559,8 @@ test('sell negotiation waits for final admin approval after customer accepts', a
     tradeInDetails: {
       model: 'iPhone 12',
       storage: '128GB',
-      verification: { revisedPrice: 35000, customerResponse: 'pending' },
+      verification: { verifiedAt: new Date(), revisedPrice: 35000, customerResponse: 'pending' },
+      priceApproval: { approvalStatus: 'offer-sent' },
       negotiation: {
         isActive: true,
         status: 'admin-countered',
@@ -550,7 +588,7 @@ test('sell negotiation waits for final admin approval after customer accepts', a
       storage: '128GB',
       customerName: 'Test Customer',
       contactEmail: '',
-      verification: { revisedPrice: 34000, customerResponse: 'negotiating' },
+      verification: { verifiedAt: new Date(), revisedPrice: 34000, customerResponse: 'negotiating' },
       priceApproval: { approvalStatus: 'offer-sent' },
       negotiation: {
         isActive: true,

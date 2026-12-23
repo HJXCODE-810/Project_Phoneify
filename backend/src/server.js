@@ -29,12 +29,16 @@ const ariaRoutes = require('./routes/ariaRoutes');
 const errorHandler = require('./middlewares/errorHandler');
 const { sanitizeRequest } = require('./utils/sanitizeRequest');
 const { isSupabaseSessionPooler } = require('./utils/databaseUrl');
+const { apiIpLimiter } = require('./middlewares/rateLimits');
+const { createRateLimitMonitor } = require('./middlewares/rateLimitMonitor');
 
 const app = express();
+const rateLimitMonitor = createRateLimitMonitor();
+const rateLimitLogTimer = setInterval(rateLimitMonitor.flush, 60_000);
+rateLimitLogTimer.unref();
 
-// CRITICAL: Enable trust proxy for deployment behind reverse proxy (Render/Vercel)
-// This allows express-rate-limit and other middleware to correctly identify client IPs
-app.set('trust proxy', 1);
+// Render has a reverse proxy; direct local requests must not trust forwarded IP headers.
+app.set('trust proxy', process.env.RENDER === 'true' ? 1 : false);
 
 // Enable HTTP keep-alive for better performance
 app.use((req, res, next) => {
@@ -57,21 +61,6 @@ const authLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-const apiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // 100 requests per window
-  message: 'Too many requests, please try again later.',
-  standardHeaders: true,
-  legacyHeaders: false,
-  skip: (req) => {
-    // Skip rate limiting for cron job endpoint (multiple path variations)
-    const path = req.path || req.url;
-    return path === '/api/admin/trigger-daily-summary' || 
-           path === '/trigger-daily-summary' ||
-           path.endsWith('/trigger-daily-summary');
-  }
-});
-
 const configuredCorsOrigins = [
   process.env.FRONTEND_URL,
   ...(process.env.CORS_ALLOWED_ORIGINS || '').split(','),
@@ -87,8 +76,11 @@ app.use(cors({
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  exposedHeaders: ['Retry-After', 'RateLimit-Limit', 'RateLimit-Remaining', 'RateLimit-Reset']
 }));
+
+app.use(rateLimitMonitor.middleware);
 
 app.use(express.json({ limit: '10mb' })); // Limit body size
 
@@ -118,12 +110,12 @@ app.use((req, res, next) => {
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 
 app.use('/api/auth', authLimiter, authRoutes); // Rate limit auth endpoints
-app.use('/api/phones', apiLimiter, phoneRoutes);
-app.use('/api/orders', apiLimiter, orderRoutes);
-app.use('/api/admin', apiLimiter, adminRoutes);
-app.use('/api/executive', apiLimiter, executiveRoutes);
-app.use('/api/sell', apiLimiter, sellRoutes);
-app.use('/api/aria', apiLimiter, ariaRoutes);
+app.use('/api/phones', apiIpLimiter, phoneRoutes);
+app.use('/api/orders', apiIpLimiter, orderRoutes);
+app.use('/api/admin', adminRoutes); // IP guard is inside the router, after cron routes.
+app.use('/api/executive', apiIpLimiter, executiveRoutes);
+app.use('/api/sell', apiIpLimiter, sellRoutes);
+app.use('/api/aria', apiIpLimiter, ariaRoutes);
 
 app.use(errorHandler);
 
@@ -239,6 +231,8 @@ Promise.all([
 
     // Graceful shutdown handlers
     const gracefulShutdown = async (signal) => {
+      clearInterval(rateLimitLogTimer);
+      rateLimitMonitor.flush();
       console.log(`\n${signal} received. Starting graceful shutdown...`);
       try {
         await prisma.$disconnect();

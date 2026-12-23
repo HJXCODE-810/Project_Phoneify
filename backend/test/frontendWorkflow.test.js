@@ -32,6 +32,85 @@ function loadModule(relative, imports = {}) {
   return module.exports;
 }
 
+test('429 cooldown prevents additional API requests without replaying mutations or blocking ARIA voice quotas', () => {
+  const { createRateLimitTracker, retryAfterMs, retryQuery } = loadModule('src/utils/apiRateLimit.js');
+  const tracker = createRateLimitTracker();
+  const now = 1_000_000;
+  const config = { url: '/api/admin/orders', method: 'get' };
+  const error = { config, response: { status: 429, headers: { 'retry-after': '60' }, data: 'Too many requests' } };
+  tracker.record(error, now);
+  assert.equal(error.rateLimitUntil, now + 60_000);
+  assert.equal(retryQuery(0, error), false);
+  assert.equal(retryQuery(0, { response: { status: 503 } }), true);
+  assert.equal(retryQuery(1, { response: { status: 503 } }), false);
+  assert.equal(tracker.blocked({ url: '/api/admin/settings', method: 'post' }, now + 1000).response.status, 429);
+  assert.equal(tracker.blocked({ url: '/api/phones', method: 'get' }, now + 1000), null);
+  assert.equal(tracker.blocked(config, now + 60_000), null);
+  assert.equal(retryAfterMs({ headers: { 'retry-after': new Date(now + 90000).toUTCString() } }, now), 90000);
+  const voice = { config: { url: '/api/aria/session', method: 'post' }, response: { status: 429, data: { message: 'Voice limit reached' } } };
+  tracker.record(voice, now);
+  assert.equal(voice.response.data.message, 'Voice limit reached');
+  assert.equal(tracker.blocked({ url: '/api/aria/query', method: 'post' }, now), null);
+  tracker.record({ config, response: { status: 429, headers: {}, data: { scope: 'ip', retryAfterSeconds: 45 } } }, now);
+  assert.equal(tracker.blocked({ url: '/api/phones', method: 'get' }, now).response.status, 429);
+  assert.equal(tracker.blocked({ url: '/api/aria/query', method: 'post' }, now), null);
+});
+
+test('hosted API config uses the configured Render origin, never the Vite local override', () => {
+  const { resolveApiBase, isTrustedApiPath } = loadModule('src/utils/apiBase.js');
+  const { requestScope } = loadModule('src/utils/apiRateLimit.js');
+  const hosted = 'https://phoneify-api.example.test';
+  const page = 'https://phoneify.example.test/admin';
+  const local = 'http://localhost:4000';
+  assert.equal(resolveApiBase({ DEV: false, VITE_API_BASE: hosted, VITE_API_LOCAL_URL: local }, page), hosted);
+  assert.equal(resolveApiBase({ DEV: false, VITE_API_URL: hosted }, page), hosted);
+  assert.equal(resolveApiBase({ DEV: false, VITE_API_LOCAL_URL: local }, page), null);
+  assert.equal(resolveApiBase({ DEV: false, VITE_API_BASE: local }, page), null);
+  assert.equal(resolveApiBase({ DEV: true, VITE_API_LOCAL_URL: local, VITE_API_BASE: hosted }, 'http://localhost:5173'), local);
+  assert.equal(resolveApiBase({ DEV: true }), local);
+  assert.equal(resolveApiBase({ DEV: false, VITE_API_BASE: 'https://user:password@example.test' }, page), null);
+  assert.equal(isTrustedApiPath('/api/admin/orders?page=1', hosted), true);
+  assert.equal(isTrustedApiPath('/health', hosted), true);
+  for (const path of ['https://attacker.example/api/orders', '//attacker.example/api/orders', '/api/../../private', '/api/\\\\attacker.example']) {
+    assert.equal(isTrustedApiPath(path, hosted), false);
+  }
+  for (const baseURL of [hosted, local]) {
+    assert.equal(requestScope({ baseURL, url: '/api/admin/orders?page=1', method: 'get' }), 'admin');
+    assert.equal(requestScope({ baseURL, url: '/api/sell/catalog', method: 'get' }), 'public');
+  }
+  assert.equal(requestScope({ url: hosted + '/api/aria/query', method: 'post' }), 'aria');
+  assert.equal(requestScope({ baseURL: hosted, url: '/health' }), null);
+});
+
+test('admin action queue derives exclusive, legal actions with cancellation precedence', () => {
+  const { buildAdminActionQueue, getAdminOrderAction } = loadModule('src/utils/adminActionQueue.js');
+  const purchase = { _id: 'purchase', status: 'pending', isTradeIn: false };
+  const inspection = { _id: 'inspection', isTradeIn: true, status: 'in-verification', tradeInDetails: {
+    verification: { revisedPrice: 8000 }, priceApproval: { approvalStatus: 'pending' },
+  } };
+  const counter = { _id: 'counter', isTradeIn: true, status: 'awaiting-customer-approval', tradeInDetails: {
+    negotiation: { isActive: true, history: [{ offeredBy: 'customer', response: 'pending', amount: 7700 }] },
+  } };
+  const final = { _id: 'final', isTradeIn: true, status: 'awaiting-final-approval', tradeInDetails: {
+    negotiation: { status: 'agreed', finalAgreedAmount: 7700 },
+  } };
+  const cancellation = { ...counter, _id: 'cancellation', tradeInDetails: { ...counter.tradeInDetails, cancellationRequest: { status: 'requested' } } };
+  const orders = [purchase, inspection, counter, final, cancellation,
+    { ...final, _id: 'closed', status: 'completed', tradeInDetails: cancellation.tradeInDetails },
+    { ...purchase, _id: 'assigned', status: 'assigned', executiveId: 'executive' },
+    { ...counter, _id: 'waiting-on-member', tradeInDetails: { negotiation: { isActive: true, history: [{ offeredBy: 'admin', response: 'pending' }] } } },
+    { ...inspection, _id: 'missing-inspection', tradeInDetails: { priceApproval: { approvalStatus: 'pending' } } },
+    { ...final, _id: 'mismatch', tradeInDetails: { ...final.tradeInDetails, verification: { imeiMatchesDeclared: false } } },
+  ];
+  const { queue, counts } = buildAdminActionQueue(orders);
+  assert.deepEqual(JSON.parse(JSON.stringify(counts)), { cancellation: 1, final: 1, counter: 1, inspection: 1, assignment: 1 });
+  assert.equal(queue.length, 5);
+  assert.equal(queue[0].order._id, 'cancellation');
+  assert.equal(new Set(queue.map(item => item.order._id)).size, 5);
+  assert.equal(getAdminOrderAction({ ...inspection, tradeInDetails: { ...inspection.tradeInDetails, negotiation: { isActive: true } } }), null);
+  assert.equal(getAdminOrderAction({ ...purchase, status: 'delivered' }), null);
+});
+
 test('loading and saving existing GB/TB unit drafts preserves storage', () => {
   const { createInventoryDraft } = loadModule('src/utils/inventoryDraft.js');
   const { formatStorageLabel } = loadModule('src/utils/phoneStorage.js');
@@ -196,7 +275,7 @@ test('completed trade-in price history keeps the first admin offer and shows all
     status: 'completed',
     tradeInDetails: {
       calculatedPrice: 124600,
-      priceApproval: { beforeVisitPrice: 124600, afterVisitPrice: 95100, finalApprovedPrice: 95475 },
+      priceApproval: { beforeVisitPrice: 124600, afterVisitPrice: 95100, finalApprovedPrice: 95475, approvalStatus: 'approved' },
       negotiation: {
         finalAgreedAmount: 95475,
         history: [
@@ -233,7 +312,7 @@ test('legacy completed trade-ins omit an unrecorded admin offer instead of recon
   const { default: Summary } = loadModule('src/components/TradeInPriceSummary.jsx');
   const order = {
     status: 'completed',
-    tradeInDetails: { priceApproval: { afterVisitPrice: 95475, finalApprovedPrice: 95475 }, negotiation: { finalAgreedAmount: 95475, history: [] } },
+    tradeInDetails: { priceApproval: { afterVisitPrice: 95475, finalApprovedPrice: 95475, approvalStatus: 'approved' }, negotiation: { finalAgreedAmount: 95475, history: [] } },
   };
   const html = renderToString(React.createElement(Summary, { order }));
   assert.equal(html.includes('Original admin offer'), false);
@@ -251,7 +330,7 @@ test('completed trade-in bill contains the saved price story, escapes member tex
     customerId: { name: '<script>alert("x")</script>' },
     tradeInDetails: {
       model: 'Apple iPhone 17 Pro', storage: '512 GB', calculatedPrice: 124600,
-      priceApproval: { beforeVisitPrice: 124600, finalApprovedPrice: 95475 },
+      priceApproval: { beforeVisitPrice: 124600, finalApprovedPrice: 95475, approvalStatus: 'approved' },
       negotiation: {
         finalAgreedAmount: 95475,
         history: [{ offeredBy: 'admin', amount: 96000 }, { offeredBy: 'customer', amount: 95475, response: 'accepted' }],
@@ -314,6 +393,50 @@ test('executive phone images try Cloudinary first, then the matching local image
   assert.match(fallbackHtml, /^<svg\b/);
   assert.match(fallbackHtml, /aria-label="Unmapped phone image unavailable"/);
   assert.doesNotMatch(fallbackHtml, /<img(?:\s|>)/);
+});
+
+test('catalog combines storage, condition, model and price without changing selected units or stock totals', () => {
+  const { filterCatalog, getCatalogFilterOptions } = loadModule('src/utils/filterCatalog.js');
+  const offer = (condition, price, availableUnits, id) => ({ condition, price, availableUnits, totalUnits: availableUnits + 1, samplePhone: { _id: id } });
+  const variant = (storageLabel, offers) => ({ storageLabel, offers });
+  const products = [{ model: 'iPhone 16 Plus', variants: [
+    variant('1 TB', [offer('Good', 65000, 0, 'tb')]),
+    variant('512 GB', [offer('Good', 45000, 2, '512')]),
+    variant('Unknown storage', [offer('Good', 10000, 1, 'unknown')]),
+    variant('128 GB', [offer('Good', 35000, 0, '128g'), offer('Excellent', 36000, 1, '128e')]),
+    variant('64 GB', [offer('Good', 18000, 1, '64')]),
+    variant('256 GB', [offer('Good', 40000, 2, '256')]),
+  ] }];
+  const original = JSON.stringify(products);
+  const sorted = filterCatalog(products, '', 'all');
+  assert.equal(sorted[0].variants.map(v => v.storageLabel).join(','), '64 GB,128 GB,256 GB,512 GB,1 TB,Unknown storage');
+  const options = getCatalogFilterOptions(products);
+  assert.equal(options.storage.join(','), '64 GB,128 GB,256 GB,512 GB,1 TB');
+  assert.equal(options.conditions.map(c => c.value).join(','), 'excellent,good');
+  const filtered = filterCatalog(products, '16 plus', '20to40', { storage: '128GB', condition: 'good' });
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].availableUnits, 0);
+  assert.equal(filtered[0].totalUnits, 1);
+  assert.equal(filtered[0].isAvailable, false);
+  assert.equal(filtered[0].variants[0].offers[0].samplePhone._id, '128g');
+  assert.equal(filterCatalog(products, '16 plus', '20to40', { storage: '128 GB', condition: 'excellent' })[0].variants[0].offers[0].samplePhone._id, '128e');
+  assert.equal(filterCatalog(products, '16 plus', '20to40', { storage: '256 GB', condition: 'good' }).length, 0);
+  assert.equal(filterCatalog(products, '', 'all', { storage: '1024 GB' })[0].variants[0].storageLabel, '1 TB');
+  assert.equal(JSON.stringify(products), original);
+});
+
+test('missing exact catalog images use labeled neutral placeholder rather than another model', () => {
+  const { default: PhoneCatalogImage, getPhoneImageCandidates } = loadModule('src/components/PhoneCatalogImage.jsx', { react: React });
+  const { iphoneImages } = loadModule('src/config/phoneImages.js');
+  const { renderToString } = require('../../frontend/node_modules/react-dom/server');
+  for (const image of Object.values(iphoneImages)) assert.ok(fs.existsSync(path.join(frontend, 'public', image)));
+  for (const model of ['iPhone 16 Plus', 'iPhone SE 2020', 'iPhone SE 2022']) {
+    assert.equal(getPhoneImageCandidates({ model, coverImage: '/iphones/default-iphone.svg' }).length, 0);
+    const html = renderToString(React.createElement(PhoneCatalogImage, { model, showUnavailableLabel: true }));
+    assert.match(html, /Image unavailable/);
+    assert.doesNotMatch(html, /<img(?:\s|>)/);
+  }
+  assert.equal(getPhoneImageCandidates({ model: 'Apple iPhone 13', coverImage: '/iphones/default-iphone.svg' })[0], '/iphones/iphone-13.avif');
 });
 
 test('executive member answers render with dark text on white cards', () => {
@@ -382,10 +505,10 @@ test('role-aware price summaries show the saved inspection and never show a comp
   } };
   const render = (o) => renderToString(React.createElement(Summary, { order: o }));
   assert.doesNotMatch(render(presentOrder(order)), /8,000|Cracked/);
-  assert.match(render(presentOrder(order, { admin: true })), /8,000/);
+  assert.match(renderToString(React.createElement(Summary, { order: presentOrder(order, { admin: true }), admin: true })), /8,000/);
   order.status = 'awaiting-customer-approval';
   order.tradeInDetails.priceApproval = { ...order.tradeInDetails.priceApproval, approvalStatus: 'offer-sent', afterVisitPrice: 7800 };
-  order.tradeInDetails.negotiation = { isActive: true, history: [{ offeredBy: 'admin', amount: 7800, response: 'pending' }] };
+  order.tradeInDetails.negotiation = { isActive: true, status: 'admin-countered', history: [{ offeredBy: 'admin', amount: 7800, response: 'pending' }] };
   const released = presentOrder(order);
   const visible = render(released);
   for (const expected of ['10,000', '8,000', '7,800', 'Cracked', '2,000']) assert.ok(visible.includes(expected));
@@ -400,4 +523,31 @@ test('role-aware price summaries show the saved inspection and never show a comp
   assert.equal(getTradeInPrices(completed).approved, 7700);
   assert.match(render(completed), /payment is not verified here/);
   assert.doesNotMatch(render(completed), /Current admin offer/);
+});
+
+test('an unreleased legacy offer cannot appear as a current or agreed amount', () => {
+  const { renderToString } = require('../../frontend/node_modules/react-dom/server');
+  const { default: Summary } = loadModule('src/components/TradeInPriceSummary.jsx');
+  const { getTradeInPrices, canRespondToTradeInOffer } = loadModule('src/utils/tradeInPresentation.js');
+  const order = {
+    status: 'awaiting-customer-approval',
+    tradeInDetails: { calculatedPrice: 10000,
+      priceApproval: { beforeVisitPrice: 10000, afterVisitPrice: 7800, approvalStatus: 'pending' },
+      negotiation: { isActive: true, status: 'admin-countered', finalAgreedAmount: 7700,
+        history: [{ offeredBy: 'admin', amount: 7800, response: 'pending' }] } },
+    valuation: { inspected: 8000, initialAdminOffer: 7800, agreed: 7700,
+      changes: [{ question: 'Screen', before: ['Good'], after: ['Cracked'], deductionChange: 2000 }] },
+  };
+  assert.equal(canRespondToTradeInOffer(order), false);
+  assert.equal(getTradeInPrices(order).amount, 10000);
+  for (const key of ['inspection', 'initialAdminOffer', 'proposed', 'agreed']) {
+    assert.equal(getTradeInPrices(order)[key], undefined);
+  }
+  const html = renderToString(React.createElement(Summary, { order }));
+  assert.doesNotMatch(html, /7,800|7,700|8,000|Cracked/);
+  order.tradeInDetails.priceApproval.approvalStatus = 'offer-sent';
+  order.valuation.currentOffer = 7800;
+  order.valuation.currentOfferedBy = 'admin';
+  assert.equal(canRespondToTradeInOffer(order), true);
+  assert.equal(getTradeInPrices(order).amount, 7800);
 });
