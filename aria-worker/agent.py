@@ -13,8 +13,8 @@ from livekit import rtc
 import httpx
 from dotenv import load_dotenv
 from livekit.agents import (
-    APIStatusError, Agent, AgentServer, AgentSession, JobContext, SessionConnectOptions,
-    TurnHandlingOptions, cli, function_tool, inference,
+    APIStatusError, Agent, AgentServer, AgentSession, AutoSubscribe, JobContext, SessionConnectOptions,
+    TurnHandlingOptions, cli, function_tool, inference, room_io,
 )
 from livekit.agents.types import APIConnectOptions
 from livekit.plugins import groq
@@ -179,7 +179,8 @@ async def voice_session(ctx: JobContext):
             async with asyncio.timeout(max(0, deadline - time.time())):
                 agent = Aria(build_tool_graph(tools_http, origin, token))
                 async with asyncio.timeout(20):
-                    await ctx.connect()
+                    # ARIA handles audio, never images or video frames.
+                    await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
                     phase = "caller join"
                     caller = await ctx.wait_for_participant(identity=customer_identity)
                     for track in caller.track_publications.values():
@@ -190,7 +191,8 @@ async def voice_session(ctx: JobContext):
                     return
                 phase = "session startup"
                 async with asyncio.timeout(15):
-                    await session.start(room=ctx.room, agent=agent, record=False)
+                    await session.start(room=ctx.room, agent=agent, record=False,
+                                        room_options=room_io.RoomOptions(video_input=False))
                 phase = "usage activation"
                 if budget.finished.is_set() or not await reserve("start"):
                     return
