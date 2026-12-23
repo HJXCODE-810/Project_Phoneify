@@ -3,7 +3,6 @@ import { listingEvidenceRows } from '../utils/listingEvidence';
 export default function ListingEvidence({ details }) {
   return <section className="mt-6" aria-labelledby="listing-evidence-title">
     <h3 id="listing-evidence-title" className="font-semibold text-gray-900">Device details & evidence</h3>
-    <p className="mt-2 text-sm text-gray-600">Admin-entered details come from the listing. “Checked by admin” means the admin recorded how that individual detail was checked.</p>
     <dl className="mt-3 divide-y divide-gray-100 rounded-xl border border-gray-200 px-4">
       {listingEvidenceRows(details).map((detail, index) => {
         const checked = detail.evidence === 'admin-checked' && detail.checkMethod?.trim() && detail.checkedAt && Number.isFinite(new Date(detail.checkedAt).getTime());
@@ -17,6 +16,5 @@ export default function ListingEvidence({ details }) {
         </div>;
       })}
     </dl>
-    <p className="mt-3 text-xs text-gray-500">Checks apply only to the detail shown and are not independent certification. “Not provided” means this listing contains no information for that field.</p>
   </section>;
 }

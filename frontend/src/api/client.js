@@ -69,7 +69,7 @@ api.interceptors.response.use(
       if (currentPath !== '/login') {
         logout();
         alert('🔒 Your session has expired. Please login again.');
-        window.location.href = '/login';
+        window.location.replace('/login');
       }
     }
     
