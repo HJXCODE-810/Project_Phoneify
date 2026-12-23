@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import TradeInPriceSummary from '../components/TradeInPriceSummary';
-import { expectedTradeInOffer, getTradeInPrices, formatTradeInMoney, getIdVerificationLabel, getTradeInProgress } from '../utils/tradeInPresentation';
+import { canRespondToTradeInOffer, expectedTradeInOffer, getTradeInPrices, formatTradeInMoney, getIdVerificationLabel, getTradeInProgress } from '../utils/tradeInPresentation';
 import { canGenerateTradeInBill, openTradeInBill } from '../utils/tradeInBill';
 import Button from '../components/Button';
 import { getMyOrders, updatePickupSlot, requestCancellation, cancelByCustomer, uploadIdDocument, getIdVerificationStatus, proposeNegotiation, acceptCounterOffer } from '../api/orders';
@@ -28,8 +28,6 @@ const MySellOrdersPage = () => {
       ));
     },
     staleTime: 0,
-    refetchOnWindowFocus: true,
-    retry: 1,
   });
   const orders = sellOrdersQuery.data || [];
   const loading = sellOrdersQuery.isLoading;
@@ -675,12 +673,16 @@ const MySellOrdersPage = () => {
 
                   {(() => {
                     const negotiation = order.tradeInDetails.negotiation;
-                    const latestOffer = negotiation?.history?.[negotiation.history.length - 1];
-                    const isAdminOffer = order.status === 'awaiting-customer-approval'
-                      && negotiation?.isActive && latestOffer?.offeredBy === 'admin' && latestOffer.response === 'pending'
-                      && order.tradeInDetails?.cancellationRequest?.status !== 'requested';
+                    const released = ['offer-sent', 'customer-agreed', 'approved'].includes(order.tradeInDetails.priceApproval?.approvalStatus);
+                    const candidate = negotiation?.history?.[negotiation.history.length - 1];
+                    const currentMatches = candidate && order.valuation?.currentOffer === candidate.amount
+                      && order.valuation?.currentOfferedBy === candidate.offeredBy;
+                    const latestOffer = released && (order.status !== 'awaiting-customer-approval' || currentMatches) ? candidate : undefined;
+                    const isAdminOffer = canRespondToTradeInOffer(order);
                     const isWaitingOnAdmin = order.status === 'awaiting-customer-approval' && negotiation?.isActive
-                      && negotiation.status === 'admin-reviewing' && order.tradeInDetails?.cancellationRequest?.status !== 'requested';
+                      && order.tradeInDetails.priceApproval?.approvalStatus === 'offer-sent'
+                      && negotiation.status === 'admin-reviewing' && latestOffer?.offeredBy === 'customer'
+                      && latestOffer.response === 'pending' && order.tradeInDetails?.cancellationRequest?.status !== 'requested';
                     return (
                       <div className="bg-white border border-emerald-200 rounded-2xl p-6 mb-8">
                         <p className="text-sm font-semibold text-emerald-800 uppercase tracking-wide mb-3">Trade-in offer and negotiation</p>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { pollingInterval } from '../utils/apiRateLimit';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Button from '../components/Button';
 import DelayedLoadingSpinner from '../components/DelayedLoadingSpinner';
@@ -48,11 +49,9 @@ const ExecutiveVerificationPage = () => {
         orders: Array.from(ordersById.values()),
       };
     },
-    staleTime: 0,
-    refetchOnWindowFocus: true,
-    refetchInterval: 30_000,
+    staleTime: 60_000,
+    refetchInterval: query => pollingInterval(60_000, query),
     refetchIntervalInBackground: false,
-    retry: 1,
   });
   const tasks = worklistQuery.data?.tasks || [];
   const orders = worklistQuery.data?.orders || [];

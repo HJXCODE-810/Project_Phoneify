@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { authenticate, authorize } = require('../middlewares/authMiddleware');
+const { executiveLimiter } = require('../middlewares/rateLimits');
 const { 
   getTasks, 
   updateTaskStatus,
@@ -8,7 +9,7 @@ const {
   submitVerification
 } = require('../controllers/executiveController');
 
-router.use(authenticate, authorize('executive'));
+router.use(authenticate, authorize('executive'), executiveLimiter);
 
 router.get('/tasks', getTasks);
 router.post('/update-task-status', updateTaskStatus);

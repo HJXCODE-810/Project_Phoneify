@@ -1,5 +1,6 @@
 const { presentOrder } = require('../services/orderPresentation');
 const { matchesExpectedOffer } = require('../services/tradeInOfferPolicy');
+const { getLegacySellModelNames } = require('../services/sellDeviceName');
 const mongoose = require('mongoose');
 const { isObjectId } = require('../utils/objectId');
 const User = require('../models/User');
@@ -729,13 +730,15 @@ async function syncSellDeviceSoldCounts(req, res, next) {
         status: 'completed',
       });
 
-      // Also count by display name for legacy orders
-      const legacyCount = await Order.countDocuments({
-        'tradeInDetails.model': { $regex: new RegExp(device.displayName || device.model, 'i') },
+      // Match literal model names, ignoring case. Substring matching can count
+      // another model and constructing a regex from names is unsafe.
+      const legacyNames = getLegacySellModelNames(device);
+      const legacyCount = legacyNames.length ? await Order.countDocuments({
+        'tradeInDetails.model': { $in: legacyNames },
         'tradeInDetails.workflow': 'sell-phone-v2',
         status: 'completed',
         'tradeInDetails.deviceId': { $exists: false },
-      });
+      }).collation({ locale: 'en', strength: 2 }) : 0;
 
       const totalCount = soldCount + legacyCount;
 

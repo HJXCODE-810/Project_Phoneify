@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { queryAria } from '../api/aria';
 
 import useAriaCall from '../hooks/useAriaCall';
@@ -7,6 +7,15 @@ import './AriaPage.css';
 function requestMessage(error, fallback) {
   return error.response?.data?.message || fallback;
 }
+
+function orderDate(value) {
+  const date = value ? new Date(value) : null;
+  return date && Number.isFinite(date.getTime())
+    ? date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
+    : 'Date not recorded';
+}
+
+const orderStatus = value => (value || 'Unknown').replaceAll('-', ' ');
 
 function Valuation({ valuation }) {
   const amount = (value) => Number.isFinite(value) ? `₹${value.toLocaleString('en-IN')}` : 'Not recorded';
@@ -35,17 +44,27 @@ export default function AriaPage() {
   const [orders, setOrders] = useState(null);
   const [detail, setDetail] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [textError, setTextError] = useState('');
+  const pending = useRef(false);
   async function query(action, orderId) {
+    if (pending.current) return;
+    pending.current = true;
     setBusy(true);
-    setMessage('');
+    setTextError('');
     setDetail(null);
     try {
       const result = await queryAria(action, orderId);
       if (action === 'list_orders') setOrders(result.orders);
-      else setDetail(result);
+      else if (result.order?.orderId === orderId) {
+        setOrders(previous => previous?.map(order => order.orderId === orderId ? result.order : order));
+        setDetail({ ...result, action });
+      } else {
+        setTextError('The order result could not be matched. Please select the order again.');
+      }
     } catch (error) {
-      setMessage(requestMessage(error, 'Order information is unavailable.'));
+      setTextError(requestMessage(error, 'Order information is unavailable.'));
     } finally {
+      pending.current = false;
       setBusy(false);
     }
   }
@@ -86,25 +105,37 @@ export default function AriaPage() {
         <div className="aria-card-heading"><span className="aria-kicker">TEXT SUPPORT</span><h2>Recent orders</h2></div>
         <p className="aria-muted">View your order status and trade-in valuations at your own pace.</p>
         <button className="aria-outline" disabled={busy} onClick={() => query('list_orders')}>List recent orders</button>
+        {busy && <p role="status" className="aria-empty">Loading order information...</p>}
+        {textError && <p role="alert" className="aria-message">{textError}</p>}
         {orders?.length === 0 && <p className="aria-empty">No orders found.</p>}
         <div className="aria-orders">
-          {orders?.map((order, index) => (
-            <div key={order.orderId} className="aria-order">
+          {orders?.map((order, index) => {
+            const selected = detail?.order?.orderId === order.orderId;
+            const resultId = `aria-result-${index}`;
+            return (
+            <article key={order.orderId} aria-label={`Order ${index + 1}`} className={`aria-order${selected ? ' is-selected' : ''}`}>
               <div className="aria-order-top">
                 <span className="aria-order-type">{order.type}</span>
-                <span className="aria-badge">{(order.status || 'Unknown').replaceAll('-', ' ')}</span>
+                <span className="aria-badge">{orderStatus(order.status)}</span>
               </div>
-              <h3>{order.model || 'Phone order'}</h3>
-              <p className="aria-order-meta">Order {index + 1}{order.createdAt && ` · ${new Date(order.createdAt).toLocaleDateString('en-IN')}`}</p>
+              <h3>{order.model || 'Model not recorded'}</h3>
+              <p className="aria-storage">{order.storage || 'Storage not recorded'}</p>
+              <p className="aria-order-meta">Order {index + 1} · {orderDate(order.createdAt)}</p>
               <div className="aria-order-actions">
-                <button className="aria-outline" disabled={busy} onClick={() => query('order_status', order.orderId)}>Status</button>
-                {order.type === 'trade-in' && <button className="aria-outline" disabled={busy} onClick={() => query('explain_valuation', order.orderId)}>Valuation</button>}
+                <button className="aria-outline" disabled={busy} aria-expanded={selected && detail.action === 'order_status'} aria-controls={selected ? resultId : undefined} onClick={() => query('order_status', order.orderId)}>Status</button>
+                {order.type === 'trade-in' && <button className="aria-outline" disabled={busy} aria-expanded={selected && detail.action === 'explain_valuation'} aria-controls={selected ? resultId : undefined} onClick={() => query('explain_valuation', order.orderId)}>Valuation</button>}
               </div>
-            </div>
-          ))}
+              {selected && <div id={resultId} className="aria-result" aria-live="polite">
+                <div className="aria-result-heading">
+                  <strong>{detail.action === 'explain_valuation' ? 'Valuation' : 'Current status'} · Order {index + 1}</strong>
+                  <button type="button" className="aria-result-close" onClick={() => setDetail(null)}>Close details</button>
+                </div>
+                <p className="aria-result-status">{orderStatus(detail.order.status)}</p>
+                {detail.valuation && <Valuation valuation={detail.valuation} />}
+              </div>}
+            </article>
+          );})}
         </div>
-        {detail?.order && <p className="aria-result">{detail.order.type} · {detail.order.status}</p>}
-        {detail?.valuation && <Valuation valuation={detail.valuation} />}
       </div>
       </div>
       {message && <p role="status" className="aria-message">{message}</p>}

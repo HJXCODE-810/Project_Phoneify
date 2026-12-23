@@ -1,14 +1,10 @@
 import axios from 'axios';
+import { createRateLimitTracker, isRateLimitError } from '../utils/apiRateLimit';
+import { isTrustedApiPath, resolveApiBase } from '../utils/apiBase';
 
-const legacyApiUrl = (import.meta.env.VITE_API_BASE || '').trim();
-const envApiUrl = (import.meta.env.VITE_API_URL || '').trim();
-const localDevOverride = (import.meta.env.VITE_API_LOCAL_URL || '').trim();
-const resolvedBaseUrl =
-  (import.meta.env.DEV && localDevOverride) ||
-  legacyApiUrl ||
-  envApiUrl ||
-  localDevOverride ||
-  'http://localhost:4000';
+const rateLimits = createRateLimitTracker();
+
+const resolvedBaseUrl = resolveApiBase(import.meta.env, typeof window !== 'undefined' ? window.location.href : undefined);
 
 const api = axios.create({
   baseURL: resolvedBaseUrl,
@@ -20,8 +16,13 @@ const api = axios.create({
 
 // Request interceptor
 api.interceptors.request.use((config) => {
+  if (!resolvedBaseUrl) return Promise.reject(new Error('Phoneify API origin is not configured. Set VITE_API_BASE or VITE_API_URL for this deployment.'));
+  if (!isTrustedApiPath(config.url, resolvedBaseUrl)) return Promise.reject(new Error('Invalid Phoneify API request.'));
+  config.baseURL = resolvedBaseUrl;
+  const blocked = rateLimits.blocked(config);
+  if (blocked) return Promise.reject(blocked);
   const token = localStorage.getItem('token');
-  if (token) {
+  if (token && config.url !== '/health') {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
@@ -31,6 +32,10 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
+    if (isRateLimitError(error)) {
+      if (!error.rateLimitUntil) rateLimits.record(error);
+      return Promise.reject(error);
+    }
     const originalRequest = error.config;
     const safeToRetry = originalRequest && ['get', 'head', 'options'].includes(originalRequest.method?.toLowerCase());
     

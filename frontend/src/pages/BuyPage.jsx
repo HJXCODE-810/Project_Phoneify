@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { getUser } from '../api/client';
 import { getAvailablePhones } from '../api/phones';
@@ -8,10 +8,10 @@ import PhoneCatalogImage from '../components/PhoneCatalogImage';
 import './BuyPage.css';
 import ListingEvidence from '../components/ListingEvidence';
 import { stockLabel } from '../utils/stockStatus';
-import { filterCatalog, PRICE_RANGES } from '../utils/filterCatalog';
+import { filterCatalog, getCatalogFilterOptions, PRICE_RANGES } from '../utils/filterCatalog';
 
 const PhoneCardImage = ({ phone }) => (
-  <PhoneCatalogImage model={phone.model} coverImage={phone.images?.[0]} label={phone.model} className="buy-phone-image" />
+  <PhoneCatalogImage model={phone.model} coverImage={phone.images?.[0]} label={phone.model} className="buy-phone-image" showUnavailableLabel />
 );
 
 function StockBadge({ count }) {
@@ -25,11 +25,96 @@ function FilterIcon({ name }) {
     filters: <><path d="M4 7h10m4 0h2M4 17h2m4 0h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></>,
     search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></>,
     price: <><path d="M7 6h10M7 10h10M8 6c7 0 7 8 0 8H7l9 5" /></>,
+    storage: <><rect x="5" y="5" width="14" height="14" rx="2" /><path d="M9 9h6M9 13h6M9 17h2" /></>,
+    condition: <><path d="m12 3 3 6 6 1-4.5 4.5 1 6L12 17l-5.5 3.5 1-6L3 10l6-1z" /></>,
     chevron: <path d="m7 10 5 5 5-5" />,
+    check: <path d="m5 12 4 4 10-10" />,
     reset: <><path d="M4 11a8 8 0 1 1 2 6M4 5v6h6" /></>,
   };
   return <svg className="buy-filter-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
+}
+
+function CatalogFilterSelect({ id, label, icon, value, options, onChange }) {
+  const root = useRef(null);
+  const trigger = useRef(null);
+  const search = useRef({ text: '', at: 0 });
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const [above, setAbove] = useState(false);
+  const selected = Math.max(0, options.findIndex(option => option.value === value));
+  const activeIndex = Math.min(active, options.length - 1);
+  const close = () => { setOpen(false); search.current = { text: '', at: 0 }; };
+  const show = (index = selected) => {
+    const rect = trigger.current.getBoundingClientRect();
+    setAbove(window.innerHeight - rect.bottom < 240 && rect.top > 280);
+    setActive(index);
+    setOpen(true);
+  };
+  const choose = (index) => { onChange(options[index].value); close(); trigger.current.focus(); };
+
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event) => {
+      if (!root.current?.contains(event.target)) close();
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [open]);
+
+  useEffect(() => {
+    if (open) document.getElementById(`${id}-option-${activeIndex}`)?.scrollIntoView({ block: 'nearest' });
+  }, [open, activeIndex, id]);
+
+  const onKeyDown = (event) => {
+    const { key } = event;
+    if (key === 'Tab') { close(); return; }
+    if (key === 'Escape' && open) { event.preventDefault(); close(); return; }
+    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) {
+      event.preventDefault();
+      const next = key === 'Home' ? 0 : key === 'End' ? options.length - 1
+        : Math.max(0, Math.min(options.length - 1, activeIndex + (key === 'ArrowDown' ? 1 : -1)));
+      if (open) setActive(next); else show(key === 'Home' || key === 'End' ? next : selected);
+      return;
+    }
+    if (key === 'Enter' || key === ' ') {
+      event.preventDefault();
+      if (open) choose(activeIndex); else show();
+      return;
+    }
+    if (key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey) {
+      event.preventDefault();
+      const now = Date.now();
+      const text = (now - search.current.at < 700 ? search.current.text : '') + key.toLowerCase();
+      search.current = { text, at: now };
+      const match = options.findIndex(option => option.label.toLowerCase().startsWith(text));
+      if (match >= 0) { if (open) setActive(match); else show(match); }
+    }
+  };
+
+  return (
+    <div className="buy-filter-field" ref={root} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) close(); }}>
+      <label id={`${id}-label`} htmlFor={id}>{label}</label>
+      <div className="buy-select-wrap">
+        <button type="button" id={id} ref={trigger} role="combobox" aria-labelledby={`${id}-label`}
+          aria-expanded={open} aria-controls={`${id}-menu`} aria-haspopup="listbox"
+          aria-activedescendant={open ? `${id}-option-${activeIndex}` : undefined}
+          className={`buy-filter-control buy-select-trigger${value !== 'all' ? ' is-selected' : ''}`}
+          onClick={() => open ? close() : show()} onKeyDown={onKeyDown}>
+          <FilterIcon name={icon} />
+          <span className="buy-select-value">{options[selected].label}</span>
+          <span className="buy-filter-chevron"><FilterIcon name="chevron" /></span>
+        </button>
+        {open && <ul id={`${id}-menu`} role="listbox" aria-labelledby={`${id}-label`} className={`buy-select-menu${above ? ' opens-above' : ''}`}>
+          {options.map((option, index) => <li key={option.value} id={`${id}-option-${index}`} role="option"
+            aria-selected={option.value === value} className={`buy-select-option${index === activeIndex ? ' is-active' : ''}`}
+            onMouseMove={() => setActive(index)} onMouseDown={event => event.preventDefault()} onClick={() => choose(index)}>
+            <span>{option.label}</span>{option.value === value && <FilterIcon name="check" />}
+          </li>)}
+        </ul>}
+      </div>
+    </div>
+  );
 }
 
 const BuyPage = () => {
@@ -38,6 +123,8 @@ const BuyPage = () => {
   const user = getUser();
   const modelQuery = searchParams.get('model') || '';
   const [priceRange, setPriceRange] = useState('all');
+  const [storageFilter, setStorageFilter] = useState('all');
+  const [conditionFilter, setConditionFilter] = useState('all');
   const setModelQuery = (value) => {
     const params = new URLSearchParams(searchParams);
     if (value) params.set('model', value);
@@ -46,11 +133,14 @@ const BuyPage = () => {
   };
   const clearFilters = () => {
     setPriceRange('all');
+    setStorageFilter('all');
+    setConditionFilter('all');
     setModelQuery('');
   };
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const inventoryRequest = useRef({ inFlight: false, lastAttempt: 0, cooldownUntil: 0 });
   
   // Purchase modal state
   const [showPurchaseModal, setShowPurchaseModal] = useState(false);
@@ -61,8 +151,12 @@ const BuyPage = () => {
 
   useEffect(() => {
     fetchPhones();
-    const refreshInventory = () => fetchPhones({ background: true });
-    const intervalId = window.setInterval(refreshInventory, 20000);
+    const refreshInventory = () => {
+      if (document.visibilityState === 'visible' && Date.now() - inventoryRequest.current.lastAttempt >= 60_000) {
+        fetchPhones({ background: true });
+      }
+    };
+    const intervalId = window.setInterval(refreshInventory, 60_000);
     window.addEventListener('focus', refreshInventory);
     return () => {
       window.clearInterval(intervalId);
@@ -71,6 +165,10 @@ const BuyPage = () => {
   }, []);
 
   const fetchPhones = async ({ background = false } = {}) => {
+    const request = inventoryRequest.current;
+    if (request.inFlight || Date.now() < request.cooldownUntil) return;
+    request.inFlight = true;
+    request.lastAttempt = Date.now();
     try {
       if (!background) {
         setLoading(true);
@@ -80,14 +178,16 @@ const BuyPage = () => {
       setProducts(data.products || []);
       if (background) setError('');
     } catch (err) {
+      if (err.response?.status === 429) request.cooldownUntil = err.rateLimitUntil || Date.now() + 30_000;
       const errorMessage = err.response?.status === 429
         ? 'Too many requests. Please wait before refreshing the catalog.'
         : err.code === 'ECONNABORTED'
         ? '⏱️ Server is waking up (Render cold start). Please wait and try again...'
         : err.response?.data?.message || 'Failed to load phones. Please check your connection.';
-      if (!background) setError(errorMessage);
-      console.error('Fetch phones error:', err);
+      if (!background || err.response?.status === 429) setError(errorMessage);
+      console.error('Fetch phones failed', err.response?.status || err.code || 'unknown');
     } finally {
+      request.inFlight = false;
       if (!background) setLoading(false);
     }
   };
@@ -134,7 +234,9 @@ const BuyPage = () => {
     }
   };
 
-  const filteredProducts = filterCatalog(products, modelQuery, priceRange);
+  const { storage: storageOptions, conditions: conditionOptions } = getCatalogFilterOptions(products);
+  const filteredProducts = filterCatalog(products, modelQuery, priceRange, { storage: storageFilter, condition: conditionFilter });
+  const hasFilters = Boolean(modelQuery.trim()) || priceRange !== 'all' || storageFilter !== 'all' || conditionFilter !== 'all';
 
   if (loading) {
     return (
@@ -185,7 +287,6 @@ const BuyPage = () => {
               <span className="buy-filter-mark"><FilterIcon name="filters" /></span>
               <div>
                 <h2>Refine your search</h2>
-                <p>Explore the catalog by model and budget.</p>
               </div>
             </div>
             {!loading && !error && <p className="buy-filter-count" role="status"><span />
@@ -201,18 +302,19 @@ const BuyPage = () => {
                   onChange={(event) => setModelQuery(event.target.value)} placeholder="Search any model" />
               </div>
             </div>
-            <div className="buy-filter-field">
-              <label htmlFor="buy-price">Price range</label>
-              <div className="buy-filter-control">
-                <FilterIcon name="price" />
-                <select id="buy-price" value={priceRange} onChange={(event) => setPriceRange(event.target.value)}>
-                  {PRICE_RANGES.map((range) => <option key={range.value} value={range.value}>{range.label}</option>)}
-                </select>
-                <span className="buy-filter-chevron"><FilterIcon name="chevron" /></span>
-              </div>
-            </div>
+            <CatalogFilterSelect id="buy-price" label="Price range" icon="price" value={priceRange} onChange={setPriceRange} options={PRICE_RANGES} />
+            <CatalogFilterSelect id="buy-storage" label="Storage" icon="storage" value={storageFilter} onChange={setStorageFilter} options={[
+              { value: 'all', label: 'All storage' },
+              ...(storageFilter !== 'all' && !storageOptions.includes(storageFilter) ? [{ value: storageFilter, label: `${storageFilter} (unavailable)` }] : []),
+              ...storageOptions.map(storage => ({ value: storage, label: storage })),
+            ]} />
+            <CatalogFilterSelect id="buy-condition" label="Condition" icon="condition" value={conditionFilter} onChange={setConditionFilter} options={[
+              { value: 'all', label: 'All conditions' },
+              ...(conditionFilter !== 'all' && !conditionOptions.some(option => option.value === conditionFilter) ? [{ value: conditionFilter, label: `${conditionFilter} (unavailable)` }] : []),
+              ...conditionOptions,
+            ]} />
             <button type="button" className="buy-filter-reset" onClick={clearFilters}
-              disabled={!modelQuery && priceRange === 'all'}><FilterIcon name="reset" />Clear filters</button>
+              disabled={!hasFilters}><FilterIcon name="reset" />Clear filters</button>
           </div>
         </div>
       </section>
@@ -222,8 +324,9 @@ const BuyPage = () => {
         {error && filteredProducts.length === 0 ? null : filteredProducts.length === 0 ? (
           <div className="text-center py-12">
             <p className="text-gray-500 text-lg">
-              {modelQuery || priceRange !== 'all' ? 'No phones match your filters' : 'No phones available at the moment'}
+              {hasFilters ? 'No phones match your filters' : 'No phones available at the moment'}
             </p>
+            {hasFilters && <button type="button" onClick={clearFilters} className="mt-3 font-semibold text-emerald-700 underline">Reset search</button>}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -234,18 +337,13 @@ const BuyPage = () => {
                 </div>
                 
                 <div className="p-6">
-                  <div className="mb-2 flex justify-end">
-                    <StockBadge count={product.availableUnits} />
-                  </div>
-                  
                   <h3 className="text-xl font-bold text-gray-900 mb-4">{product.model}</h3>
 
                   <div className="space-y-3">
                     {product.variants.map((variant) => (
                       <section key={variant.storageLabel} className="rounded-xl border border-gray-200 p-3">
-                        <div className="mb-2 flex items-center justify-between gap-2">
+                        <div className="mb-2">
                           <h4 className="font-semibold text-gray-900">{variant.storageLabel}</h4>
-                          <StockBadge count={variant.availableUnits} />
                         </div>
                         <div className="space-y-2">
                           {variant.offers.map((offer) => (
@@ -254,7 +352,7 @@ const BuyPage = () => {
                                 <span className="text-sm font-medium text-gray-800">{offer.condition}</span>
                                 <span className="text-lg font-bold text-gray-900">₹{offer.price.toLocaleString('en-IN')}</span>
                               </div>
-                              {offer.availableUnits < 10 && <p className={`mt-1 text-xs font-semibold ${offer.availableUnits === 0 ? 'text-gray-600' : 'text-amber-900'}`}>{stockLabel(offer.availableUnits)}</p>}
+                              {offer.availableUnits > 0 && <div className="mt-2"><StockBadge count={offer.availableUnits} /></div>}
                               <div className="mt-3 grid grid-cols-2 gap-2">
                                 <button type="button" onClick={() => setDetailsPhone({ ...offer.samplePhone, availableUnits: offer.availableUnits })} className="rounded-lg border border-gray-300 py-2 text-sm font-medium text-gray-800 hover:bg-white">
                                   View details
@@ -299,7 +397,7 @@ const BuyPage = () => {
 
             <div className="mt-5 flex flex-wrap items-center gap-3">
               <p className="text-2xl font-bold text-emerald-700">₹{detailsPhone.price.toLocaleString('en-IN')}</p>
-              <StockBadge count={detailsPhone.availableUnits ?? (detailsPhone.isAvailable ? 10 : 0)} />
+              {detailsPhone.availableUnits > 0 && <StockBadge count={detailsPhone.availableUnits} />}
             </div>
 
             <ListingEvidence details={detailsPhone.details} />

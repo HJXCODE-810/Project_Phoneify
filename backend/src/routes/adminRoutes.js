@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { authenticate, authorize } = require('../middlewares/authMiddleware');
+const { adminLimiter, apiIpLimiter } = require('../middlewares/rateLimits');
 const { serveIdDocument, markIdDocumentVerified } = require('../controllers/orderController');
 const { 
   getAllOrders,
@@ -77,7 +78,10 @@ router.get('/job-status/:jobId', async (req, res) => {
 router.post('/daily-summary-payloads', getDailySummaryPayloads);
 router.post('/daily-summary-mark-sent', markDailySummaryPayloadsSent);
 
-router.use(authenticate, authorize('admin'));
+// Only these preceding cron routes bypass throttling; their handlers verify
+// BACKEND_CRON_SECRET before accessing data. All normal admin routes retain both guards.
+router.use(apiIpLimiter);
+router.use(authenticate, authorize('admin'), adminLimiter);
 
 router.post('/aria-evaluation', async (req, res) => {
   const { evaluateAria } = require('../services/ariaEvaluationService');

@@ -3,6 +3,7 @@ const {
   calculateConditionAdjustedQuote,
   snapshotSellQuestions,
 } = require('./sellPricingService');
+const { isTradeInPriceReleased, canRespondToTradeInOffer } = require('./tradeInOfferPolicy');
 
 function shortLabel(value, fallback = 'Condition') {
   if (typeof value !== 'string') return fallback;
@@ -25,20 +26,24 @@ function explainValuation(details = {}, { admin = false, status } = {}) {
     explanation: 'A complete saved inspection and pricing snapshot is not available.',
   };
   // Inspection results are reviewed by an admin before they are shared with the customer.
-  const released = ['offer-sent', 'customer-agreed', 'approved'].includes(approval.approvalStatus);
+  const released = isTradeInPriceReleased(approval);
   if (status === 'completed' && Number.isFinite(approval.finalApprovedPrice)) result.approved = approval.finalApprovedPrice;
   if (!released && !admin) {
     result.explanation = result.approved === null ? 'The inspection offer has not been shared yet.' : 'A final approved amount is recorded; the inspection evidence is not available to share.';
     return result;
   }
   result.inspected = verification.verifiedAt ? verification.revisedPrice ?? null : null;
-  const history = details.negotiation?.history || [];
+  const history = Array.isArray(details.negotiation?.history) ? details.negotiation.history : [];
   const last = history[history.length - 1];
   if (released) {
     result.offered = approval.afterVisitPrice ?? null;
     result.initialAdminOffer = history.find((offer) => offer.offeredBy === 'admin')?.amount ?? null;
-    if (status === 'awaiting-customer-approval' && details.negotiation?.isActive && last?.response === 'pending'
-      && details.cancellationRequest?.status !== 'requested') {
+    if (canRespondToTradeInOffer({ status, tradeInDetails: details })
+      || (status === 'awaiting-customer-approval' && approval.approvalStatus === 'offer-sent'
+        && Boolean(verification.verifiedAt) && Number.isFinite(verification.revisedPrice)
+        && details.negotiation?.isActive && details.negotiation.status === 'admin-reviewing'
+        && last?.offeredBy === 'customer' && last.response === 'pending' && Number.isFinite(last.amount) && last.amount >= 500
+        && details.cancellationRequest?.status !== 'requested')) {
       result.currentOffer = last.amount;
       result.currentOfferedBy = last.offeredBy;
     }

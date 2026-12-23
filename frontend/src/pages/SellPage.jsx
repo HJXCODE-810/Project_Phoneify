@@ -30,8 +30,6 @@ const SellPage = () => {
       };
     },
     staleTime: 0,
-    refetchOnWindowFocus: true,
-    retry: 1,
   });
   const catalog = sellFlowQuery.data?.catalog || [];
   const questions = sellFlowQuery.data?.questions || [];

@@ -13,7 +13,7 @@ const base = {
 const active = { ...base, status: 'awaiting-customer-approval',
   tradeInDetails: { ...base.tradeInDetails,
     priceApproval: { beforeVisitPrice: 10000, afterVisitPrice: 7800, approvalStatus: 'offer-sent' },
-    negotiation: { isActive: true, history: [{ offeredBy: 'admin', amount: 7800, response: 'pending' }] } },
+    negotiation: { isActive: true, status: 'admin-countered', history: [{ offeredBy: 'admin', amount: 7800, response: 'pending' }] } },
   valuation: { initial: 10000, inspected: 8000, initialAdminOffer: 7800, currentOffer: 7800, currentOfferedBy: 'admin',
     changes: [{ question: 'Screen condition', before: ['Good'], after: ['Cracked'], deductionChange: 2000 }] },
 };
@@ -64,6 +64,13 @@ test('member timeline keeps inspection value and hides offer controls once compl
   const timeline = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Trade-in value and progress' }) });
   await expect(timeline.getByText('Inspection value', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Accept Phoneify offer' })).toHaveCount(0);
+  order = { ...active, tradeInDetails: { ...active.tradeInDetails,
+    priceApproval: { ...active.tradeInDetails.priceApproval, approvalStatus: 'pending' } } };
+  await page.reload();
+  await expect(timeline.getByText('Inspection value', { exact: true })).toHaveCount(0);
+  await expect(timeline.getByText('Cracked', { exact: false })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Accept Phoneify offer' })).toHaveCount(0);
+  await expect(page.getByText('Phoneify offer:', { exact: false })).toHaveCount(0);
   order = active;
   await page.reload();
   await expect(timeline.getByText('Inspection value', { exact: true })).toBeVisible();

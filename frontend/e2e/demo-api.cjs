@@ -1,4 +1,4 @@
-const ORIGIN = 'http://127.0.0.1:4175';
+const ORIGIN = `http://127.0.0.1:${Number(process.env.PHONEIFY_E2E_PORT || 4175)}`;
 const customer = { _id: '000000000000000000000001', name: 'Demo Customer', email: 'demo@example.test', role: 'customer' };
 const phone = {
   _id: '000000000000000000000013', model: 'iPhone 13', storage: '128 GB', condition: 'Good', price: 25000,

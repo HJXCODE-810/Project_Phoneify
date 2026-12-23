@@ -1,5 +1,5 @@
 const { presentOrder } = require('../services/orderPresentation');
-const { matchesExpectedOffer } = require('../services/tradeInOfferPolicy');
+const { matchesExpectedOffer, isTradeInPriceReleased, canRespondToTradeInOffer } = require('../services/tradeInOfferPolicy');
 const Phone = require('../models/Phone');
 const mongoose = require('mongoose');
 const { isObjectId } = require('../utils/objectId');
@@ -228,13 +228,13 @@ async function proposeNegotiation(req, res, next) {
       return res.status(409).json({ message: 'Resolve the pending cancellation request before proposing a new price' });
     }
 
+    if (!canRespondToTradeInOffer(order)) {
+      return res.status(409).json({ message: 'Wait for a released Phoneify offer before proposing a different amount' });
+    }
     const negotiation = order.tradeInDetails.negotiation;
     const latestOffer = negotiation?.history?.[negotiation.history.length - 1];
     if (!matchesExpectedOffer(negotiation, req.body.expectedOffer)) {
       return res.status(409).json({ message: 'The offer changed. Refresh and review the latest amount before responding.' });
-    }
-    if (!negotiation?.isActive || latestOffer?.offeredBy !== 'admin') {
-      return res.status(409).json({ message: 'Wait for an active Phoneify offer before proposing a different amount' });
     }
     if (negotiation.history.length >= 12) {
       return res.status(409).json({ message: 'This trade-in has reached the negotiation limit. Contact support to continue.' });
@@ -306,7 +306,9 @@ async function getNegotiationStatus(req, res, next) {
 
     const visible = presentOrder(order).tradeInDetails;
     const negotiation = visible.negotiation || {};
-    const verification = visible.verification || {};
+    const verification = isTradeInPriceReleased(visible.priceApproval)
+      ? { customerResponse: order.tradeInDetails.verification?.customerResponse, customerResponseAt: order.tradeInDetails.verification?.customerResponseAt }
+      : {};
 
     return res.json({
       negotiation,
@@ -347,25 +349,16 @@ async function acceptCounterOffer(req, res, next) {
       return res.status(409).json({ message: 'Resolve the pending cancellation request before accepting the offer' });
     }
 
+    if (!canRespondToTradeInOffer(order)) {
+      return res.status(409).json({ message: 'There is no released Phoneify offer to accept' });
+    }
+
     const negotiation = order.tradeInDetails.negotiation;
-    
-    if (!negotiation || !negotiation.isActive) {
-      return res.status(400).json({ message: 'No active negotiation' });
-    }
-
-    if (negotiation.status !== 'admin-countered') {
-      return res.status(400).json({ message: 'No admin counter offer to accept' });
-    }
-
     const latestOffer = negotiation.history[negotiation.history.length - 1];
     if (!matchesExpectedOffer(negotiation, req.body.expectedOffer)) {
       return res.status(409).json({ message: 'The offer changed. Refresh and review the latest amount before responding.' });
     }
     
-    if (latestOffer.offeredBy !== 'admin') {
-      return res.status(400).json({ message: 'Latest offer is not from admin' });
-    }
-
     // Accept admin's counter offer
     latestOffer.response = 'accepted';
     latestOffer.respondedAt = new Date();
@@ -373,9 +366,6 @@ async function acceptCounterOffer(req, res, next) {
     negotiation.finalAgreedAmount = latestOffer.amount;
     negotiation.agreedAt = new Date();
     negotiation.isActive = false;
-    if (!order.tradeInDetails?.verification) {
-      return res.status(409).json({ message: 'Trade-in inspection data is missing' });
-    }
     order.tradeInDetails.priceApproval = order.tradeInDetails.priceApproval || {};
     order.tradeInDetails.verification.customerResponse = 'accepted';
     order.tradeInDetails.priceApproval.approvalStatus = 'customer-agreed';

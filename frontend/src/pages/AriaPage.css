@@ -102,13 +102,20 @@
 .aria-dot.is-connected { background: #08745e; }
 .aria-orders { display: grid; gap: .75rem; margin-top: 1rem; }
 .aria-order { padding: 1rem; border: 1px solid #d6e1e5; border-radius: .9rem; background: #f8fbfb; }
+.aria-order.is-selected { border-color: #74b7a3; background: #f5fbf8; }
 .aria-order-top { justify-content: space-between; margin-bottom: .5rem; }
 .aria-order-type { color: #526675; font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
 .aria-badge { padding: .25rem .6rem; border-radius: 1rem; background: #e0eee9; color: #165b49; font-size: .75rem; font-weight: 650; text-transform: capitalize; }
 .aria-order h3 { color: #172b3b; font-size: 1rem; font-weight: 700; overflow-wrap: anywhere; }
+.aria-storage { margin-top: .25rem; color: #244d45; font-size: .85rem; font-weight: 600; overflow-wrap: anywhere; }
 .aria-order-meta { margin: .2rem 0 .7rem; font-size: .8rem; }
 .aria-order-actions { flex-wrap: wrap; }
+.aria-order-actions button[aria-expanded="true"] { background: #e0f2e9; border-color: #74b7a3; color: #065b49; }
 .aria-empty, .aria-result, .aria-valuation { margin-top: 1rem; color: #344c5b; }
+.aria-result { border-top: 1px solid #cce0d7; padding-top: .8rem; }
+.aria-result-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; color: #164e40; font-size: .85rem; }
+.aria-result-close { color: #065b49; font-size: .8rem; text-decoration: underline; padding: .3rem; }
+.aria-result-status { text-transform: capitalize; margin-top: .4rem; font-size: .875rem; font-weight: 650; }
 .aria-valuation { padding: 1rem; border: 1px solid #d6e1e5; border-radius: .8rem; background: #f4f8f8; font-size: .875rem; }
 .aria-valuation p { margin-top: .35rem; }
 .aria-message { margin-top: 1rem; padding: .8rem 1rem; border: 1px solid #e5c47b; border-radius: .75rem; background: #fff6df; color: #704b08; }

@@ -23,7 +23,7 @@ function repository(records) {
   function query(filter, one) {
     let limit = Infinity;
     const chain = {
-      select() { return chain; }, sort() { return chain; }, limit(n) { limit = n; return chain; },
+      select() { return chain; }, sort() { return chain; }, limit(n) { limit = n; return chain; }, populate() { return chain; },
       async lean() {
         const matches = records.filter((record) => (!filter._id || record._id === String(filter._id))
           && (!filter.customerId || record.customerId === String(filter.customerId)));

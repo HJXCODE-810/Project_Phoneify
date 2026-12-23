@@ -55,7 +55,7 @@ def build_tool_graph(client: httpx.AsyncClient, backend_url: str, token: str):
             references[order_id] = reference
             order_ids[reference] = order_id
         return {"orderRef": references[order_id], "type": safe_text(order.get("type")),
-                "status": safe_text(order.get("status")), "model": safe_text(order.get("model")),
+                "status": safe_text(order.get("status")), "model": safe_text(order.get("model")), "storage": safe_text(order.get("storage")),
                 "createdAt": safe_text(order.get("createdAt"), 32)}
 
     def model_result(result):

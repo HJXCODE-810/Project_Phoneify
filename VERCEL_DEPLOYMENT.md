@@ -2,6 +2,8 @@
 
 After renaming the Render backend, copy its exact URL from the Render dashboard. The examples below use `https://your-phoneify-service.onrender.com` as a placeholder.
 
+Set `VITE_API_BASE` (or `VITE_API_URL`) to the HTTPS Render origin for each Vercel production/preview environment before building. The Vite development server alone honors `VITE_API_LOCAL_URL` and the localhost default; a built application without a valid API origin rejects requests instead of silently calling localhost. Rate-limit classification uses the resolved Axios API URL; no extra proxy or CDN is required.
+
 ## Installable Phoneify app
 
 The frontend includes a Web App Manifest (`public/manifest.webmanifest`), 192px/512px app icons, a maskable icon and a 180px Apple touch icon. Installed windows use standalone display with safe-area spacing. The footer links to `/install`, which offers the browser's install prompt when available and manual instructions for Android and iPhone/iPad. Browser and device support determines whether the install option appears.
@@ -164,7 +166,7 @@ git push
 ### Environment Variable Not Working
 - Make sure variable name is exactly: `VITE_API_BASE`
 - Redeploy after adding/changing environment variables
-- Check build logs for environment variable values
+- Confirm the variable is set for the intended Vercel environment and trigger a fresh build
 
 ---
 

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { isRateLimitError, pollingInterval } from '../utils/apiRateLimit';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api, { getUser } from '../api/client';
@@ -43,6 +44,8 @@ import NotesCard from '../components/NotesCard';
 import AdminPhoneInventory from '../components/AdminPhoneInventory';
 import AdminPhoneLifecycle from '../components/AdminPhoneLifecycle';
 import AdminAriaEvaluation from '../components/AdminAriaEvaluation';
+import AdminActionQueue from '../components/AdminActionQueue';
+import { buildAdminActionQueue } from '../utils/adminActionQueue';
 import PhoneCatalogImage from '../components/PhoneCatalogImage';
 import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
 
@@ -160,11 +163,9 @@ const AdminPage = () => {
       return ordersData.orders || [];
     },
     enabled: user?.role === 'admin',
-    staleTime: 0,
-    refetchOnWindowFocus: true,
-    refetchInterval: 10_000,
+    staleTime: 30_000,
+    refetchInterval: query => pollingInterval(30_000, query),
     refetchIntervalInBackground: false,
-    retry: 1,
   });
   const adminOverviewQueryKey = queryKeys.adminOverview(getQueryUserId(user));
   const adminOverviewQuery = useQuery({
@@ -185,9 +186,9 @@ const AdminPage = () => {
       };
     },
     enabled: user?.role === 'admin',
-    staleTime: 0,
-    refetchOnWindowFocus: true,
-    retry: 1,
+    staleTime: 120_000,
+    refetchInterval: query => pollingInterval(false, query),
+    refetchIntervalInBackground: false,
   });
   const orders = adminOrdersQuery.data || [];
   const executives = adminOverviewQuery.data?.executives || [];
@@ -202,8 +203,10 @@ const AdminPage = () => {
   const [inventorySource, setInventorySource] = useState(null);
   const [error, setError] = useState('');
   const pageError = error || queryError;
+  const throttled = isRateLimitError(adminOrdersQuery.error) || isRateLimitError(adminOverviewQuery.error);
   const [loadTimeout, setLoadTimeout] = useState(false);
   const [searchOrderId, setSearchOrderId] = useState('');
+  const [ordersView, setOrdersView] = useState('all');
   
   // Email notification state
   const [sendingTest, setSendingTest] = useState(false);
@@ -338,6 +341,21 @@ const AdminPage = () => {
     : orders.filter(order =>
         order._id.slice(-8).toUpperCase().includes(searchOrderId.toUpperCase())
       );
+
+  const actionCount = buildAdminActionQueue(orders).queue.length;
+  const openAssignOrder = (order) => {
+    setSelectedOrder(order);
+    setShowAssignModal(true);
+  };
+  const openInspectionReview = (order) => {
+    setPriceApprovalOrder(order);
+    setFinalApprovedPrice(normalizeRupeeInputValue(order.valuation?.inspected ?? ''));
+    setShowPriceApprovalModal(true);
+  };
+  const openCancellationReview = (order) => {
+    setCancellationOrder(order);
+    setShowCancellationModal(true);
+  };
 
   const handleStatusChange = async (orderId, newStatus) => {
     try {
@@ -677,8 +695,8 @@ const AdminPage = () => {
 
       {pageError && (
         <div className="container mx-auto px-6 mt-4">
-          <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-600">
-            {pageError}
+          <div role="alert" className={`rounded-lg border p-4 ${throttled ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-red-50 border-red-200 text-red-700'}`}>
+            {throttled ? 'Request limit reached. Previously loaded data is retained. Dashboard refresh will resume after the cooldown.' : pageError}
           </div>
         </div>
       )}
@@ -712,13 +730,14 @@ const AdminPage = () => {
             <div className="flex items-center gap-4">
               <button
                 onClick={handleSendTestSummary}
-                disabled={sendingTest}
+                disabled={sendingTest || !adminOverviewQuery.data}
                 className="px-4 py-2 bg-white text-purple-600 rounded-lg font-semibold hover:bg-purple-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
               >
                 {sendingTest ? 'Sending...' : '📧 Send Test Email'}
               </button>
               <button
                 onClick={handleToggleDailySummary}
+                disabled={!adminOverviewQuery.data}
                 className={`relative inline-flex h-8 w-16 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-purple-300 focus:ring-offset-2 ${
                   emailSettings.dailySummary ? 'bg-white' : 'bg-purple-300'
                 }`}
@@ -730,7 +749,7 @@ const AdminPage = () => {
                 />
               </button>
               <span className="font-semibold text-sm min-w-[60px]">
-                {emailSettings.dailySummary ? 'ENABLED' : 'DISABLED'}
+                {!adminOverviewQuery.data ? 'UNAVAILABLE' : emailSettings.dailySummary ? 'ENABLED' : 'DISABLED'}
               </span>
             </div>
           </div>
@@ -744,9 +763,9 @@ const AdminPage = () => {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-sm text-gray-500 mb-1">Total Orders</p>
-                <p className="text-3xl font-bold text-gray-900">{stats.total}</p>
+                <p className="text-3xl font-bold text-gray-900">{adminOrdersQuery.data ? stats.total : '—'}</p>
                 <p className="text-xs text-gray-400 mt-1">
-                  {stats.sell} sell, {stats.purchase} purchase
+                  {adminOrdersQuery.data ? `${stats.sell} sell, ${stats.purchase} purchase` : 'Not loaded'}
                 </p>
               </div>
               <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center">
@@ -761,9 +780,9 @@ const AdminPage = () => {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-sm text-gray-500 mb-1">Pending</p>
-                <p className="text-3xl font-bold text-yellow-600">{stats.pending}</p>
+                <p className="text-3xl font-bold text-yellow-600">{adminOrdersQuery.data ? stats.pending : '—'}</p>
                 <p className="text-xs text-gray-400 mt-1">
-                  {stats.unassigned} unassigned
+                  {adminOrdersQuery.data ? `${stats.unassigned} unassigned` : 'Not loaded'}
                 </p>
               </div>
               <div className="w-12 h-12 bg-yellow-100 rounded-lg flex items-center justify-center">
@@ -778,9 +797,9 @@ const AdminPage = () => {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-sm text-gray-500 mb-1">Completed</p>
-                <p className="text-3xl font-bold text-green-600">{stats.completed + stats.delivered}</p>
+                <p className="text-3xl font-bold text-green-600">{adminOrdersQuery.data ? stats.completed + stats.delivered : '—'}</p>
                 <p className="text-xs text-gray-400 mt-1">
-                  {stats.cancelled} cancelled
+                  {adminOrdersQuery.data ? `${stats.cancelled} cancelled` : 'Not loaded'}
                 </p>
               </div>
               <div className="w-12 h-12 bg-green-100 rounded-lg flex items-center justify-center">
@@ -795,9 +814,9 @@ const AdminPage = () => {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-sm text-gray-500 mb-1">Executives</p>
-                <p className="text-3xl font-bold text-purple-600">{executives.length}</p>
+                <p className="text-3xl font-bold text-purple-600">{adminOverviewQuery.data ? executives.length : '—'}</p>
                 <p className="text-xs text-gray-400 mt-1">
-                  {stats.assigned} assigned orders
+                  {adminOrdersQuery.data ? `${stats.assigned} assigned orders` : 'Orders not loaded'}
                 </p>
               </div>
               <div className="w-12 h-12 bg-purple-100 rounded-lg flex items-center justify-center">
@@ -934,9 +953,20 @@ const AdminPage = () => {
         {activeTab === 'aria-evaluation' && <AdminAriaEvaluation />}
 
         {/* Orders Tab */}
-        {activeTab === 'orders' && (
+        {activeTab === 'orders' && !adminOrdersQuery.data && <p className="rounded-xl border border-gray-200 bg-white p-4 text-gray-700">Orders have not loaded yet. <button className="font-semibold text-emerald-700 underline" onClick={handleRefresh}>Retry refresh</button></p>}
+        {activeTab === 'orders' && adminOrdersQuery.data && (
           <>
-            {stats.total === 0 ? (
+            <div className="mb-4 flex flex-wrap gap-2" aria-label="Orders view">
+              <button type="button" aria-pressed={ordersView === 'all'} onClick={() => setOrdersView('all')}
+                className={`rounded-lg border px-4 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600 ${ordersView === 'all' ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-gray-200 bg-white text-gray-700'}`}>All orders ({orders.length})</button>
+              <button type="button" aria-pressed={ordersView === 'actions'} onClick={() => setOrdersView('actions')}
+                className={`rounded-lg border px-4 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600 ${ordersView === 'actions' ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>Action required ({actionCount})</button>
+            </div>
+            {ordersView === 'actions' ? (
+              <AdminActionQueue orders={orders} onAssign={openAssignOrder} onInspection={openInspectionReview}
+                onCancellation={openCancellationReview} onCounter={handleNegotiationResponse} onFinalize={handleFinalizeTradeIn}
+                onDetails={(order) => { setSearchOrderId(order._id.slice(-8)); setOrdersView('all'); }} />
+            ) : stats.total === 0 ? (
               <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-12">
                 <div className="text-center">
                   <div className="inline-flex items-center justify-center w-20 h-20 bg-gray-100 rounded-full mb-4">
@@ -953,7 +983,7 @@ const AdminPage = () => {
                       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
                       </svg>
-                      <span>Orders update in real-time</span>
+                      <span>Orders refresh automatically</span>
                     </div>
                     <button 
                       onClick={handleRefresh}
@@ -1149,13 +1179,7 @@ const AdminPage = () => {
                                   </span>
                                 ) : (
                                 <button
-                                  onClick={() => {
-                                    setPriceApprovalOrder(order);
-                                      setFinalApprovedPrice(
-                                        normalizeRupeeInputValue(order.valuation?.inspected ?? '')
-                                      );
-                                    setShowPriceApprovalModal(true);
-                                  }}
+                                  onClick={() => openInspectionReview(order)}
                                   className="px-3 py-1 bg-orange-500 text-white rounded-md text-xs font-semibold hover:bg-orange-600"
                                 >
                                   ⚠️ Review & send offer
@@ -1226,10 +1250,7 @@ const AdminPage = () => {
                               <span className="mt-1 block text-xs text-gray-500">Assignment locked</span>
                             ) : (
                               <button
-                                onClick={() => {
-                                  setSelectedOrder(order);
-                                  setShowAssignModal(true);
-                                }}
+                                onClick={() => openAssignOrder(order)}
                                 className="text-xs text-blue-600 hover:text-blue-700 font-medium mt-1"
                               >
                                 Change
@@ -1241,10 +1262,7 @@ const AdminPage = () => {
                             <span className="text-xs text-gray-500">Assignment locked</span>
                           ) : (
                             <button
-                              onClick={() => {
-                                setSelectedOrder(order);
-                                setShowAssignModal(true);
-                              }}
+                              onClick={() => openAssignOrder(order)}
                               className="text-sm text-emerald-600 hover:text-emerald-700 font-medium"
                             >
                               + Assign Executive
@@ -1308,10 +1326,7 @@ const AdminPage = () => {
                               ⚠️ Cancellation Request
                             </span>
                             <button
-                              onClick={() => {
-                                setCancellationOrder(order);
-                                setShowCancellationModal(true);
-                              }}
+                              onClick={() => openCancellationReview(order)}
                               className="text-xs text-yellow-600 hover:text-yellow-700 font-medium underline"
                             >
                               Review
@@ -2320,6 +2335,7 @@ const AdminPage = () => {
                   </p>
                 </div>
                 <button
+                  aria-label="Close offer review"
                   onClick={() => {
                     setShowPriceApprovalModal(false);
                     setPriceApprovalOrder(null);
@@ -2527,6 +2543,7 @@ const AdminPage = () => {
                   </p>
                 </div>
                 <button
+                  aria-label="Close cancellation review"
                   onClick={() => {
                     setShowCancellationModal(false);
                     setCancellationOrder(null);

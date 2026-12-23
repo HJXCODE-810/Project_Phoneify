@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
 import './styles.css';
 import { initializePwa } from './pwa';
+import { retryQuery, refetchAfterCooldown } from './utils/apiRateLimit';
 
 initializePwa();
 
@@ -12,8 +13,9 @@ const client = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 0,
-      refetchOnWindowFocus: true,
-      refetchOnReconnect: true,
+      refetchOnWindowFocus: refetchAfterCooldown,
+      refetchOnReconnect: refetchAfterCooldown,
+      retry: retryQuery,
     },
   },
 });
