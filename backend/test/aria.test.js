@@ -162,3 +162,31 @@ test('synthetic policy evaluation exercises the production tool policy', async (
   assert.deepEqual(report.results.filter((r) => !r.passed), []);
   assert.equal(report.passed, report.total);
 });
+
+test('customer and admin projections share the valuation without leaking unreleased inspection evidence', () => {
+  const { presentOrder } = require('../src/services/orderPresentation');
+  const pending = { isTradeIn: true, status: 'in-verification', tradeInDetails: {
+    ...details, priceApproval: { ...details.priceApproval, approvalStatus: 'pending', afterVisitPrice: 8000, executiveNotes: 'internal inspection' },
+    verification: { ...details.verification, actualConditionNotes: 'internal inspection' },
+  } };
+  const original = JSON.stringify(pending);
+  const customer = presentOrder(pending);
+  assert.equal(customer.valuation.inspected, null);
+  assert.equal(customer.tradeInDetails.verification, undefined);
+  assert.equal(customer.tradeInDetails.priceApproval.afterVisitPrice, undefined);
+  assert.equal(JSON.stringify(customer).includes('internal inspection'), false);
+  assert.equal(presentOrder(pending, { admin: true }).valuation.inspected, 8000);
+  assert.equal(JSON.stringify(pending), original);
+  const released = { ...pending, status: 'awaiting-customer-approval', tradeInDetails: {
+    ...details, negotiation: { isActive: true, history: [{ offeredBy: 'admin', amount: 7800, response: 'pending' }] },
+  } };
+  assert.equal(presentOrder(released).valuation.currentOffer, 7800);
+  assert.equal(presentOrder(released).valuation.inspected, 8000);
+  assert.equal(presentOrder({ ...released, status: 'cancelled' }).valuation.currentOffer, null);
+  const legacyCompleted = { ...pending, status: 'completed', tradeInDetails: {
+    ...pending.tradeInDetails, priceApproval: { beforeVisitPrice: 10000, finalApprovedPrice: 7700 },
+  } };
+  assert.equal(presentOrder(legacyCompleted).valuation.approved, 7700);
+  assert.equal(presentOrder(legacyCompleted).valuation.inspected, null);
+  assert.equal(presentOrder(legacyCompleted).tradeInDetails.priceApproval.finalApprovedPrice, 7700);
+});

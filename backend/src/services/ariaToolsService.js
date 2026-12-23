@@ -17,6 +17,8 @@ const valuationFields = [
   'tradeInDetails.verification.verifiedAt', 'tradeInDetails.verification.revisedPrice',
   'tradeInDetails.priceApproval.beforeVisitPrice', 'tradeInDetails.priceApproval.afterVisitPrice',
   'tradeInDetails.priceApproval.finalApprovedPrice', 'tradeInDetails.priceApproval.approvalStatus', 'tradeInDetails.negotiation.finalAgreedAmount',
+  'tradeInDetails.negotiation.history.offeredBy', 'tradeInDetails.negotiation.history.amount',
+  'tradeInDetails.negotiation.history.response', 'tradeInDetails.negotiation.isActive', 'tradeInDetails.cancellationRequest.status',
 ].join(' ');
 
 function summary(order) {
@@ -44,7 +46,7 @@ async function runAriaTool(customerId, action, orderId, orders = Order) {
   if (!order || String(order.customerId).toLowerCase() !== customerId.toLowerCase()) return { error: 'Order not found' };
   if (action === 'order_status') return { order: summary(order) };
   if (!order.isTradeIn) return { error: 'This order is not a trade-in' };
-  return { order: summary(order), valuation: explainValuation(order.tradeInDetails) };
+  return { order: summary(order), valuation: explainValuation(order.tradeInDetails, { status: order.status }) };
 }
 
 module.exports = { isObjectId, validateAction, runAriaTool };

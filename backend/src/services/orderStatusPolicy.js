@@ -1,3 +1,5 @@
+const manualTransitions = require('../../../shared/adminManualOrderTransitions.json');
+
 const TERMINAL_ORDER_STATUSES = new Set([
   'completed',
   'delivered',
@@ -20,12 +22,11 @@ const VALID_ORDER_STATUSES = [
   'cancelled-by-customer',
 ];
 
-const ADMIN_EDITABLE_TRADE_IN_STATUSES = [
-  'pending',
-  'assigned',
-  'picked-up',
-  'in-verification',
-];
+// Assignment, pickup, delivery, inspection and agreement have dedicated owners.
+function getAdminManualTransitions(order) {
+  if (!order || isTerminalOrderStatus(order) || hasPendingCancellationRequest(order)) return [];
+  return manualTransitions[order.isTradeIn ? 'tradeIn' : 'purchase'][order.status] || [];
+}
 
 function isTerminalOrderStatus(order) {
   return TERMINAL_ORDER_STATUSES.has(order?.status);
@@ -40,7 +41,7 @@ function hasPendingCancellationRequest(order) {
 }
 
 module.exports = {
-  ADMIN_EDITABLE_TRADE_IN_STATUSES,
+  getAdminManualTransitions,
   hasPendingCancellationRequest,
   isCancelledStatus,
   isTerminalOrderStatus,

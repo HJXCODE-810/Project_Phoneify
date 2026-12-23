@@ -12,20 +12,22 @@ export function getTradeInPrices(order) {
   const approval = details.priceApproval || {};
   const negotiation = details.negotiation || {};
   const last = negotiation.history?.[negotiation.history.length - 1];
-  const initialAdminOffer = negotiation.history?.find((offer) => offer.offeredBy === 'admin')?.amount;
-  const inspection = order?.status !== 'completed' && !negotiation.history?.length
-    ? approval.afterVisitPrice ?? details.verification?.revisedPrice
-    : undefined;
+  const initialAdminOffer = order?.valuation?.initialAdminOffer ?? negotiation.history?.find((offer) => offer.offeredBy === 'admin')?.amount;
+  const inspection = order?.valuation?.inspected ?? undefined;
+  const closed = ['completed', 'delivered', 'cancelled', 'cancelled-by-customer'].includes(order?.status);
+  const offerOpen = order?.status === 'awaiting-customer-approval'
+    && details.cancellationRequest?.status !== 'requested';
   const stages = {
     base: details.basePrice ?? details.approxPrice,
     estimate: approval.beforeVisitPrice ?? details.calculatedPrice,
     inspection,
     initialAdminOffer,
-    proposed: negotiation.isActive && last?.response === 'pending' ? last.amount : undefined,
+    proposed: offerOpen && negotiation.isActive && last?.response === 'pending' ? last.amount : undefined,
     agreed: negotiation.finalAgreedAmount,
     approved: order?.status === 'completed' ? approval.finalApprovedPrice : undefined,
   };
   if (order?.status === 'completed') return { ...stages, label: 'Final approved amount', amount: stages.approved };
+  if (closed) return { ...stages, label: 'Original estimate (closed request)', amount: stages.estimate };
   if (order?.status === 'awaiting-final-approval') return { ...stages, label: 'Final agreed amount', amount: stages.agreed };
   if (stages.proposed !== undefined) return { ...stages, label: last.offeredBy === 'customer' ? 'Your counter offer' : 'Proposed offer', amount: stages.proposed };
   if (stages.inspection !== undefined) return { ...stages, label: 'Inspection value', amount: stages.inspection };

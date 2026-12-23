@@ -578,17 +578,16 @@ test('sell negotiation waits for final admin approval after customer accepts', a
 
 test('completed trade-in retains the inspected deduction after a negotiated agreement', async () => {
   const order = {
-    _id: '000000000000000000000016', isTradeIn: true, status: 'in-verification',
+    _id: '000000000000000000000016', isTradeIn: true, status: 'assigned', executiveId: 'test-executive',
     customerId: { name: 'Synthetic Customer', email: '' },
     tradeInDetails: {
-      model: 'iPhone 12', basePrice: 10000, calculatedPrice: 10000,
+      model: 'iPhone 12', basePrice: 10000, calculatedPrice: 10000, declaredImeiNumber: '111111111111111',
       rawAnswers: { screen: 'good' },
       conditionRuleSnapshot: [{ key: 'screen', title: 'Screen', options: [
         { key: 'good', label: 'Good', penaltyType: 'flat', penaltyValue: 0 },
         { key: 'cracked', label: 'Cracked', penaltyType: 'percent', penaltyValue: 20 },
       ] }],
-      verification: { verifiedAt: new Date(), actualAnswers: { screen: 'cracked' }, revisedPrice: 8000 },
-      priceApproval: { beforeVisitPrice: 10000, afterVisitPrice: 8000, approvalStatus: 'pending' },
+      priceApproval: { beforeVisitPrice: 10000, approvalStatus: 'pending' },
       negotiation: { isActive: false, status: 'none', history: [] },
     },
     async save() {},
@@ -598,16 +597,32 @@ test('completed trade-in retains the inspected deduction after a negotiated agre
     then(resolve, reject) { return Promise.resolve(order).then(resolve, reject); },
   }));
 
+  stub(Order, 'findOne', () => ({ populate: async () => order }));
+  stub(User, 'find', async () => []);
+  const inspection = await invokeController(executiveController.submitVerification, {
+    user: { id: 'test-executive' },
+    body: { orderId: order._id, imeiNumber: order.tradeInDetails.declaredImeiNumber, actualAnswers: { screen: 'cracked' }, actualConditionNotes: 'Synthetic cracked screen inspection' },
+  });
+  assert.equal(inspection.statusCode, 200);
+  assert.equal(order.tradeInDetails.verification.revisedPrice, 8000);
+  assert.equal(order.status, 'in-verification');
+  assert.equal(explainValuation(order.tradeInDetails).inspected, null);
+  assert.equal(explainValuation(order.tradeInDetails, { admin: true }).inspected, 8000);
+
   const offer = await invokeController(adminController.approveFinalPrice, {
     user: { id: 'test-admin' },
     body: { orderId: order._id, approved: true, finalApprovedPrice: 7800 },
   });
   assert.equal(offer.statusCode, 200);
   assert.equal(order.tradeInDetails.verification.revisedPrice, 8000);
-  const previousOffer = order.tradeInDetails.negotiation.history[0];
-  previousOffer.response = 'countered';
-  order.tradeInDetails.negotiation.history.push({ offeredBy: 'customer', amount: 7700, response: 'pending' });
-  order.tradeInDetails.negotiation.status = 'admin-reviewing';
+  stub(Order, 'findOne', async () => order);
+  const memberCounter = await invokeController(orderController.proposeNegotiation, {
+    user: { id: '000000000000000000000001' },
+    body: { orderId: order._id, proposedAmount: 7700, expectedOffer: { offerCount: 1, amount: 7800, offeredBy: 'admin' } },
+  });
+  assert.equal(memberCounter.statusCode, 200);
+  assert.equal(memberCounter.body.order.valuation.inspected, 8000);
+  assert.equal(memberCounter.body.order.valuation.currentOffer, 7700);
 
   const agreement = await invokeController(adminController.respondToNegotiation, {
     user: { id: 'test-admin' },
@@ -626,6 +641,10 @@ test('completed trade-in retains the inspected deduction after a negotiated agre
   assert.equal(valuation.offered, 7800);
   assert.equal(valuation.agreed, 7700);
   assert.equal(valuation.approved, 7700);
+  assert.equal(valuation.initialAdminOffer, 7800);
+  const { presentOrder } = require('../src/services/orderPresentation');
+  assert.equal(presentOrder(order).valuation.inspected, 8000);
+  assert.equal(presentOrder(order, { admin: true }).valuation.approved, 7700);
   assert.deepEqual(valuation.changes, [{ question: 'Screen', before: ['Good'], after: ['Cracked'], deductionChange: 2000 }]);
 });
 
@@ -968,7 +987,9 @@ test('member trade-in details query filters by customer, trade-in type, and sele
   assert.equal(databaseFilter.customerId, 'test-customer');
   assert.equal(databaseFilter._id.toString(), orderId);
   assert.equal(databaseFilter.isTradeIn, true);
-  assert.deepEqual(response.body.orders, [selectedOrder]);
+  assert.equal(response.body.orders[0]._id, selectedOrder._id);
+  assert.equal(response.body.orders[0].tradeInDetails.model, selectedOrder.tradeInDetails.model);
+  assert.equal(response.body.orders[0].valuation.inspected, null);
 });
 
 test('member trade-in details query rejects malformed order IDs before querying MongoDB', async () => {
@@ -1113,4 +1134,74 @@ test('editing loses safely to a concurrent checkout and rejects query objects as
     const malformed = await invokeController(handler, { params: { phoneId: { $ne: null } }, body: {} });
     assert.equal(malformed.statusCode, 400);
   }
+});
+
+test('generic admin transitions cannot bypass role-owned milestones and have no rejected side effects', async () => {
+  const orderId = '000000000000000000000071';
+  let saves = 0, releases = 0;
+  const order = { _id: orderId, status: 'pending', isTradeIn: false, phoneId: 'phone', async save() { saves++; } };
+  stub(Order, 'findById', async () => order);
+  stub(Phone, 'updateOne', async () => { releases++; return { modifiedCount: 0 }; });
+  for (const [isTradeIn, source, destination, pendingCancellation] of [
+    [false, 'pending', 'assigned'], [false, 'assigned', 'in-verification'], [false, 'assigned', 'delivered'],
+    [true, 'pending', 'picked-up'], [true, 'assigned', 'delivered'], [true, 'picked-up', 'in-verification'],
+    [true, 'awaiting-customer-approval', 'pending'], [true, 'awaiting-final-approval', 'completed'],
+    [true, 'in-verification', 'cancelled', true], [false, 'delivered', 'cancelled'],
+  ]) {
+    Object.assign(order, { isTradeIn, status: source, tradeInDetails: { cancellationRequest: { status: pendingCancellation ? 'requested' : 'none' } } });
+    const response = await invokeController(adminController.updateOrderStatus, { body: { orderId, status: destination } });
+    assert.equal(response.statusCode, 409);
+    assert.equal(order.status, source);
+  }
+  assert.equal(saves, 0);
+  assert.equal(releases, 0);
+  assert.equal(taskReconciliationCalls.length, 0);
+  Object.assign(order, { isTradeIn: false, status: 'assigned' });
+  assert.equal((await invokeController(adminController.updateOrderStatus, { body: { orderId, status: 'cancelled' } })).statusCode, 200);
+  assert.equal(order.status, 'cancelled');
+  assert.equal(saves, 1);
+  assert.equal(releases, 1);
+  assertTaskReconciliation(orderId, 'cancelled', undefined);
+  assert.equal((await invokeController(adminController.updateOrderStatus, { body: { orderId, status: 'cancelled' } })).statusCode, 409);
+  assert.equal(releases, 1);
+});
+
+test('active negotiation cannot be reset using the initial inspection approval endpoint', async () => {
+  const order = {
+    _id: '000000000000000000000072', isTradeIn: true, status: 'awaiting-customer-approval',
+    tradeInDetails: { verification: { revisedPrice: 8000 }, priceApproval: { approvalStatus: 'offer-sent' },
+      negotiation: { isActive: true, history: [{ offeredBy: 'admin', amount: 7800, response: 'pending' }] } },
+    async save() { assert.fail('rejected transition must not save'); },
+  };
+  stub(Order, 'findById', () => ({ populate() { return this; }, then(resolve, reject) { return Promise.resolve(order).then(resolve, reject); } }));
+  const before = JSON.stringify(order);
+  for (const approved of [true, false]) {
+    const response = await invokeController(adminController.approveFinalPrice, { user: { id: 'admin' },
+      body: { orderId: order._id, approved, finalApprovedPrice: 7900 } });
+    assert.equal(response.statusCode, 409);
+    assert.equal(JSON.stringify(order), before);
+  }
+});
+
+test('purchase must receive a delivery task and a stale pickup cannot complete it', async () => {
+  const executiveId = '000000000000000000000073';
+  const order = { _id: '000000000000000000000074', isTradeIn: false, status: 'assigned', executiveId,
+    async save() { assert.fail('blocked task cannot save order'); } };
+  stub(Order, 'findById', () => ({ populate() { return this; }, then(resolve, reject) { return Promise.resolve(order).then(resolve, reject); } }));
+  assert.equal((await invokeController(adminController.assignTask, { body: { orderId: order._id, executiveId, taskType: 'pickup' } })).statusCode, 400);
+  const task = { orderId: order._id, executiveId, taskType: 'pickup', status: 'pending', async save() { assert.fail('blocked task cannot save'); } };
+  stub(Task, 'findOne', async () => task);
+  assert.equal((await invokeController(executiveController.updateTaskStatus, { user: { id: executiveId }, body: { taskId: '000000000000000000000075', status: 'completed' } })).statusCode, 409);
+  assert.equal(order.status, 'assigned');
+  assert.equal(task.status, 'pending');
+  let orderSaves = 0;
+  let taskSaves = 0;
+  order.save = async () => { orderSaves++; };
+  task.taskType = 'delivery';
+  task.save = async () => { taskSaves++; };
+  assert.equal((await invokeController(executiveController.updateTaskStatus, { user: { id: executiveId }, body: { taskId: '000000000000000000000075', status: 'completed' } })).statusCode, 200);
+  assert.equal(order.status, 'delivered');
+  assert.equal(task.status, 'completed');
+  assert.equal(orderSaves, 1);
+  assert.equal(taskSaves, 1);
 });

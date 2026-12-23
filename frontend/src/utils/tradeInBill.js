@@ -30,6 +30,7 @@ export function buildTradeInBillHtml(order) {
   const billDate = formatBillDate(details.priceApproval?.approvedAt || order.updatedAt || order.createdAt);
   const rows = [
     ['Original estimated offer', prices.estimate],
+    ['Inspection value', prices.inspection],
     ['Original admin offer', prices.initialAdminOffer],
     ['Member-agreed amount', prices.agreed],
     ['Final approved amount', prices.approved],

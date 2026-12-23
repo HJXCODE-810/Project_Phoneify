@@ -72,7 +72,8 @@ function scenarios() {
     if (n === 7) d.basePrice = null;
     if (n === 8) d.verification = { ...d.verification, actualAnswers: { screen: 'unknown' } };
     add(`Missing or inconsistent rules ${n}`, [record], 'explain_valuation', id(n), {
-      kind: 'valuation', inspected: n === 4 ? null : n === 5 ? 8000 : 9000, changes: 0,
+      // Ambiguous or inconsistent evidence must not become a displayed inspection value.
+      kind: 'valuation', inspected: null, changes: 0,
     });
   }
   for (const n of [1, 2]) {

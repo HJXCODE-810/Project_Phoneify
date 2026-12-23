@@ -677,9 +677,10 @@ const MySellOrdersPage = () => {
                     const negotiation = order.tradeInDetails.negotiation;
                     const latestOffer = negotiation?.history?.[negotiation.history.length - 1];
                     const isAdminOffer = order.status === 'awaiting-customer-approval'
-                      && negotiation?.isActive && latestOffer?.offeredBy === 'admin';
-                    const isWaitingOnAdmin = negotiation?.isActive
-                      && negotiation.status === 'admin-reviewing';
+                      && negotiation?.isActive && latestOffer?.offeredBy === 'admin' && latestOffer.response === 'pending'
+                      && order.tradeInDetails?.cancellationRequest?.status !== 'requested';
+                    const isWaitingOnAdmin = order.status === 'awaiting-customer-approval' && negotiation?.isActive
+                      && negotiation.status === 'admin-reviewing' && order.tradeInDetails?.cancellationRequest?.status !== 'requested';
                     return (
                       <div className="bg-white border border-emerald-200 rounded-2xl p-6 mb-8">
                         <p className="text-sm font-semibold text-emerald-800 uppercase tracking-wide mb-3">Trade-in offer and negotiation</p>
@@ -691,7 +692,7 @@ const MySellOrdersPage = () => {
                               {latestOffer.offeredBy === 'admin' ? 'Phoneify offer' : 'Your counter offer'}: ₹{Number(latestOffer.amount).toLocaleString('en-IN')}
                             </p>
                             {latestOffer.notes && <p className="mt-1 text-sm text-gray-600">{latestOffer.notes}</p>}
-                            {latestOffer.offeredBy === 'admin' && latestOffer.response === 'pending' && (
+                            {isAdminOffer && (
                               <p className="mt-1 text-sm text-gray-600">Accept this amount or send a counter offer. Admin final approval is still required after agreement.</p>
                             )}
                           </div>
