@@ -32,7 +32,9 @@ import {
   deleteSellVariant,
   uploadDeviceImage,
 } from '../api/sellAdmin';
-import { expectedTradeInOffer } from '../utils/tradeInPresentation';
+import OrderStatusAction, { ADMIN_ORDER_STATUS_OPTIONS, getOrderStatusLockReason } from '../components/OrderStatusAction';
+import TradeInPriceSummary from '../components/TradeInPriceSummary';
+import { expectedTradeInOffer, formatTradeInMoney, getTradeInPrices } from '../utils/tradeInPresentation';
 import { getQueryUserId, queryKeys } from '../utils/queryKeys';
 import TradeInManagement from '../components/TradeInManagement';
 import Button from '../components/Button';
@@ -44,61 +46,12 @@ import AdminAriaEvaluation from '../components/AdminAriaEvaluation';
 import PhoneCatalogImage from '../components/PhoneCatalogImage';
 import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
 
-const ADMIN_ORDER_STATUS_OPTIONS = [
-  ['pending', 'Pending'],
-  ['assigned', 'Assigned'],
-  ['picked-up', 'Picked Up'],
-  ['in-verification', 'In Verification'],
-  ['awaiting-customer-approval', 'Awaiting Approval'],
-  ['awaiting-final-approval', 'Awaiting Final Approval'],
-  ['completed', 'Completed'],
-  ['delivered', 'Delivered'],
-  ['cancelled', 'Cancelled'],
-  ['cancelled-by-customer', 'Cancelled by Customer'],
-];
-
-const ADMIN_TRADE_IN_STATUS_OPTIONS = ADMIN_ORDER_STATUS_OPTIONS.filter(([status]) => (
-  ['pending', 'assigned', 'picked-up', 'in-verification'].includes(status)
-));
-
-function getOrderStatusLockReason(order) {
-  if (['cancelled', 'cancelled-by-customer'].includes(order.status)) return 'Cancelled status is locked';
-  if (order.status === 'completed') return 'Completed status is locked';
-  if (order.status === 'delivered') return 'Delivered status is locked';
-  if (order.isTradeIn && order.status === 'awaiting-final-approval') return 'The agreed trade-in amount is waiting for final admin approval';
-  if (order.isTradeIn && order.tradeInDetails?.cancellationRequest?.status === 'requested') {
-    return 'Review the pending cancellation request first';
-  }
-  return null;
-}
-
 function isOrderTerminal(order) {
   return ['completed', 'delivered', 'cancelled', 'cancelled-by-customer'].includes(order?.status);
 }
 
 function hasReviewableCancellationRequest(order) {
   return order?.tradeInDetails?.cancellationRequest?.status === 'requested' && !isOrderTerminal(order);
-}
-
-function OrderStatusAction({ order, onChange }) {
-  const lockReason = getOrderStatusLockReason(order);
-  const options = order.isTradeIn && !lockReason
-    ? ADMIN_TRADE_IN_STATUS_OPTIONS
-    : ADMIN_ORDER_STATUS_OPTIONS;
-  return (
-    <select
-      value={order.status}
-      disabled={Boolean(lockReason)}
-      onChange={(event) => onChange(order._id, event.target.value)}
-      aria-label={`Update ${order.isTradeIn ? 'trade-in' : 'purchase'} order status`}
-      title={lockReason || undefined}
-      className={`text-sm text-gray-900 border border-gray-300 rounded-lg px-3 py-1 focus:ring-2 focus:ring-emerald-500 focus:border-transparent ${
-        lockReason ? 'opacity-50 cursor-not-allowed bg-gray-100' : ''
-      }`}
-    >
-      {options.map(([status, label]) => <option key={status} value={status}>{label}</option>)}
-    </select>
-  );
 }
 
 function slugifySellModel(model) {
@@ -272,7 +225,6 @@ const AdminPage = () => {
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [selectedExecutive, setSelectedExecutive] = useState('');
-  const [taskType, setTaskType] = useState('delivery');
   
   // Price Deduction Modal State
   const [showPriceModal, setShowPriceModal] = useState(false);
@@ -422,7 +374,7 @@ const AdminPage = () => {
       await assignTask({
         orderId: selectedOrder._id,
         executiveId: selectedExecutive,
-        taskType: selectedOrder.isTradeIn ? 'pickup' : taskType
+        taskType: selectedOrder.isTradeIn ? 'pickup' : 'delivery'
       });
       setShowAssignModal(false);
       setSelectedOrder(null);
@@ -546,7 +498,7 @@ const AdminPage = () => {
     let counterAmount;
     let notes = '';
     if (action === 'counter') {
-      const input = window.prompt('Enter Phoneify counter offer in rupees (minimum ₹500):', String(order.tradeInDetails?.verification?.revisedPrice || ''));
+      const input = window.prompt('Enter Phoneify counter offer in rupees (minimum ₹500):', String(order.valuation?.currentOffer ?? order.valuation?.inspected ?? ''));
       if (input === null) return;
       counterAmount = Number(input);
       if (!Number.isFinite(counterAmount) || counterAmount < 500) {
@@ -1146,7 +1098,7 @@ const AdminPage = () => {
                               }}
                               className="font-semibold text-blue-600 hover:text-blue-700 underline cursor-pointer"
                             >
-                              ₹{(order.tradeInDetails.calculatedPrice || order.tradeInDetails.approxPrice || 0).toLocaleString()}
+                              {formatTradeInMoney(getTradeInPrices(order).estimate)}
                             </button>
                             <span className="text-xs text-gray-500 block">Before Visit</span>
                           </div>
@@ -1156,23 +1108,23 @@ const AdminPage = () => {
                       </td>
                       {/* Deducted Price Column */}
                       <td className="px-6 py-4">
-                        {order.isTradeIn && order.tradeInDetails?.verification?.revisedPrice !== undefined ? (
+                        {order.isTradeIn && order.valuation?.inspected != null ? (
                           <div className="text-sm">
                             <p className="font-semibold text-gray-900">
-                              ₹{order.tradeInDetails.verification.revisedPrice.toLocaleString()}
+                              {formatTradeInMoney(order.valuation.inspected)}
                             </p>
-                            <p className="text-xs text-gray-500">System Calculated</p>
+                            <p className="text-xs text-gray-500">Inspection value</p>
                           </div>
                         ) : (
                           <span className="text-sm text-gray-400 italic">
-                            {order.isTradeIn ? 'Pending Visit' : 'N/A'}
+                            {order.isTradeIn ? 'Not recorded' : 'N/A'}
                           </span>
                         )}
                       </td>
                       
                       {/* Trade-in offer and approval actions */}
                       <td className="px-6 py-4">
-                        {order.isTradeIn && order.tradeInDetails?.priceApproval?.afterVisitPrice ? (
+                        {order.isTradeIn && order.tradeInDetails?.priceApproval?.afterVisitPrice != null ? (
                           <div className="text-sm">
                             <button
                               onClick={() => {
@@ -1181,13 +1133,13 @@ const AdminPage = () => {
                               }}
                               className="font-semibold text-emerald-600 hover:text-emerald-700 underline cursor-pointer"
                             >
-                              ₹{order.tradeInDetails.priceApproval.afterVisitPrice.toLocaleString()}
+                              {formatTradeInMoney(getTradeInPrices(order).amount)}
                             </button>
-                            <p className="text-xs text-gray-500">System calculated after inspection</p>
+                            <p className="text-xs text-gray-500">{getTradeInPrices(order).label === 'Your counter offer' ? 'Member counter offer' : getTradeInPrices(order).label}</p>
                             
                             {/* Show price approval status and button */}
                             <div className="mt-2">
-                                {order.tradeInDetails.priceApproval.approvalStatus === 'pending' ? (
+                                {['pending', 'declined'].includes(order.tradeInDetails.priceApproval.approvalStatus) && order.status === 'in-verification' ? (
                                 getOrderStatusLockReason(order) ? (
                                   <span
                                     className="px-2 py-1 bg-gray-100 text-gray-600 rounded-md text-xs font-semibold"
@@ -1200,7 +1152,7 @@ const AdminPage = () => {
                                   onClick={() => {
                                     setPriceApprovalOrder(order);
                                       setFinalApprovedPrice(
-                                        normalizeRupeeInputValue(order.tradeInDetails.priceApproval.afterVisitPrice)
+                                        normalizeRupeeInputValue(order.valuation?.inspected ?? '')
                                       );
                                     setShowPriceApprovalModal(true);
                                   }}
@@ -1238,7 +1190,7 @@ const AdminPage = () => {
                         {order.isTradeIn && order.status === 'awaiting-customer-approval' && (() => {
                           const negotiation = order.tradeInDetails?.negotiation;
                           const latestOffer = negotiation?.history?.slice(-1)[0];
-                          if (!negotiation?.isActive || latestOffer?.offeredBy !== 'customer') return null;
+                          if (!negotiation?.isActive || latestOffer?.offeredBy !== 'customer' || latestOffer.response !== 'pending' || hasReviewableCancellationRequest(order)) return null;
                           return (
                             <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
                               <p className="text-xs font-semibold text-amber-900">Member counter: ₹{Number(latestOffer.amount).toLocaleString('en-IN')}</p>
@@ -1251,7 +1203,7 @@ const AdminPage = () => {
                             </div>
                           );
                         })()}
-                        {order.isTradeIn && order.status === 'awaiting-final-approval' && (
+                        {order.isTradeIn && order.status === 'awaiting-final-approval' && !hasReviewableCancellationRequest(order) && (
                           <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 p-3">
                             <p className="text-xs font-semibold text-indigo-900">Agreed amount: ₹{Number(order.tradeInDetails?.negotiation?.finalAgreedAmount || 0).toLocaleString('en-IN')}</p>
                             {order.tradeInDetails?.verification?.imeiMatchesDeclared === false && (
@@ -1270,12 +1222,11 @@ const AdminPage = () => {
                             <p className="text-xs text-gray-500">
                               {order.executiveId.phoneNumber}
                             </p>
-                            {getOrderStatusLockReason(order) ? (
+                            {(getOrderStatusLockReason(order) || !['pending', 'assigned'].includes(order.status)) ? (
                               <span className="mt-1 block text-xs text-gray-500">Assignment locked</span>
                             ) : (
                               <button
                                 onClick={() => {
-                                  setTaskType(order.isTradeIn ? 'pickup' : 'delivery');
                                   setSelectedOrder(order);
                                   setShowAssignModal(true);
                                 }}
@@ -1286,12 +1237,11 @@ const AdminPage = () => {
                             )}
                           </div>
                         ) : (
-                          getOrderStatusLockReason(order) ? (
+                          (getOrderStatusLockReason(order) || !['pending', 'assigned'].includes(order.status)) ? (
                             <span className="text-xs text-gray-500">Assignment locked</span>
                           ) : (
                             <button
                               onClick={() => {
-                                setTaskType(order.isTradeIn ? 'pickup' : 'delivery');
                                 setSelectedOrder(order);
                                 setShowAssignModal(true);
                               }}
@@ -1691,15 +1641,11 @@ const AdminPage = () => {
                 <label className="block text-sm font-semibold text-gray-900 mb-2">Task Type</label>
                 <select
                   className="w-full px-4 py-2 text-gray-900 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
-                  value={selectedOrder?.isTradeIn ? 'pickup' : taskType}
-                  disabled={Boolean(selectedOrder?.isTradeIn)}
-                  onChange={(e) => setTaskType(e.target.value)}
+                  value={selectedOrder?.isTradeIn ? 'pickup' : 'delivery'}
+                  disabled
                 >
                   {selectedOrder?.isTradeIn ? <option value="pickup">Pickup & inspection</option> : (
-                    <>
-                      <option value="pickup">Pickup</option>
-                      <option value="delivery">Delivery</option>
-                    </>
+                    <option value="delivery">Delivery</option>
                   )}
                 </select>
               </div>
@@ -1725,7 +1671,7 @@ const AdminPage = () => {
       )}
 
       {/* Price Deduction Modal */}
-      {showPriceModal && priceModalOrder && priceModalOrder.isTradeIn && priceModalOrder.tradeInDetails?.verification && (
+      {showPriceModal && priceModalOrder && priceModalOrder.isTradeIn && priceModalOrder.tradeInDetails && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl shadow-xl max-w-2xl w-full p-6 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-6">
@@ -1760,22 +1706,13 @@ const AdminPage = () => {
                 </div>
                 <div>
                   <span className="text-gray-600">IMEI:</span>
-                  <p className="font-medium text-gray-900 font-mono">{priceModalOrder.tradeInDetails.verification.imeiNumber}</p>
+                  <p className="font-medium text-gray-900 font-mono">{priceModalOrder.tradeInDetails.verification?.imeiNumber || 'Not inspected'}</p>
                 </div>
               </div>
             </div>
 
             <div className="space-y-4">
-              {/* Original Price */}
-              <div className="flex items-center justify-between p-4 bg-blue-50 rounded-lg border border-blue-200">
-                <div>
-                  <p className="text-sm font-semibold text-gray-700">Original Quoted Price</p>
-                  <p className="text-xs text-gray-600 mt-1">Before executive visit</p>
-                </div>
-                <p className="text-2xl font-bold text-blue-600">
-                  ₹{(priceModalOrder.tradeInDetails?.calculatedPrice || priceModalOrder.tradeInDetails?.approxPrice || 0).toLocaleString()}
-                </p>
-              </div>
+              <TradeInPriceSummary order={priceModalOrder} admin />
 
               {/* Customer's Declared Conditions */}
               {priceModalOrder.tradeInDetails.questionAnswers && priceModalOrder.tradeInDetails.questionAnswers.length > 0 && (
@@ -1811,126 +1748,15 @@ const AdminPage = () => {
                 </div>
               )}
 
-              {/* Executive's Findings After Visit */}
-              {(() => {
-                const verification = priceModalOrder.tradeInDetails?.verification || {};
-                const originalPrice = priceModalOrder.tradeInDetails.calculatedPrice || priceModalOrder.tradeInDetails.approxPrice || 0;
-                const hasVerificationData = Boolean(
-                  verification.imeiNumber || verification.revisedPrice !== undefined || verification.actualConditionNotes || (verification.additionalDamages && verification.additionalDamages.length > 0)
-                );
-                const executiveVisited = hasVerificationData;
-                const verificationCompleted = Boolean(verification.verifiedAt || verification.verifiedByAdmin);
-
-                // Rule: only calculate/display after-visit deductions when both visited AND verification completed
-                if (!executiveVisited) {
-                  return (
-                    <div className="p-4 bg-yellow-50 rounded-lg border border-yellow-200">
-                      <h5 className="font-semibold text-gray-900 mb-2">Executive's Findings After Visit</h5>
-                      <p className="text-sm text-yellow-800">Executive has not visited yet. Final deductions will be updated after verification.</p>
-                    </div>
-                  );
-                }
-
-                if (executiveVisited && !verificationCompleted) {
-                  return (
-                    <div className="p-4 bg-yellow-50 rounded-lg border border-yellow-200">
-                      <h5 className="font-semibold text-gray-900 mb-2">Executive's Findings After Visit</h5>
-                      <p className="text-sm text-yellow-800">Executive visited. Verification pending.</p>
-                      {verification.actualConditionNotes && (
-                        <div className="mt-3">
-                          <NotesCard
-                            title="Executive Inspection Notes"
-                            note={verification.actualConditionNotes}
-                            timestamp={verification.verifiedAt}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  );
-                }
-
-                // Both visited && verification completed - show deductions
-                const revisedPrice = verification.revisedPrice || 0;
-                const deduction = originalPrice - revisedPrice;
-                const deductionPercent = originalPrice > 0 ? ((deduction / originalPrice) * 100).toFixed(2) : 0;
-
-                if (deduction > 0) {
-                  return (
-                    <div className="p-4 bg-orange-50 rounded-lg border border-orange-200">
-                      <h5 className="font-semibold text-gray-900 mb-2 flex items-center gap-2">
-                        <svg className="w-5 h-5 text-orange-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                        </svg>
-                        Executive's Findings After Visit
-                      </h5>
-                      <p className="text-xs text-orange-600 mb-3 italic">Conditions verified by executive during pickup</p>
-
-                      {verification.actualConditionNotes && (
-                        <div className="mb-3">
-                          <NotesCard
-                            title="Executive Inspection Notes"
-                            note={verification.actualConditionNotes}
-                            timestamp={verification.verifiedAt}
-                          />
-                        </div>
-                      )}
-
-                      {verification.additionalDamages && verification.additionalDamages.length > 0 && (
-                        <div className="mb-3">
-                          <NotesCard
-                            title="Additional Issues Found by Executive"
-                            note={verification.additionalDamages.join('\n')}
-                          />
-                        </div>
-                      )}
-
-                      <div className="pt-3 mt-3 border-t border-orange-300">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <span className="text-sm font-semibold text-red-700">Total Deduction Applied:</span>
-                          <div className="text-right">
-                            <p className="text-lg font-bold text-red-600">-₹{deduction.toLocaleString()}</p>
-                            <p className="text-xs text-red-500">(-{deductionPercent}%)</p>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                }
-
-                return (
-                  <div className="p-4 bg-green-50 rounded-lg border border-green-200">
-                    <h5 className="font-semibold text-gray-900 mb-2 flex items-center gap-2">
-                      <svg className="w-5 h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                      Executive's Findings After Visit
-                    </h5>
-                    <div className="flex items-center gap-3 mt-3">
-                      <div className="flex-shrink-0 w-10 h-10 bg-green-500 rounded-full flex items-center justify-center">
-                        <span className="text-white text-xl">✓</span>
-                      </div>
-                      <div>
-                        <p className="font-semibold text-green-700">No Deduction Required</p>
-                        <p className="text-sm text-green-600">Device condition matched customer's declaration</p>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* Final Price */}
-              <div className="flex items-center justify-between p-4 bg-emerald-50 rounded-lg border-2 border-emerald-300">
-                <div>
-                  <p className="text-sm font-semibold text-gray-700">Final Offer Price</p>
-                  <p className="text-xs text-gray-600 mt-1">After executive verification</p>
-                </div>
-                <p className="text-3xl font-bold text-emerald-600">
-                  ₹{(priceModalOrder.tradeInDetails.verification.revisedPrice || 0).toLocaleString()}
-                </p>
-              </div>
+              <section className="rounded-lg border border-gray-200 p-4 space-y-3">
+                <h5 className="font-semibold text-gray-900">Executive inspection record</h5>
+                {priceModalOrder.tradeInDetails.verification?.actualConditionNotes && <NotesCard title="Executive inspection notes" note={priceModalOrder.tradeInDetails.verification.actualConditionNotes} />}
+                {priceModalOrder.tradeInDetails.verification?.additionalDamages?.length > 0 && <NotesCard title="Additional issues" note={priceModalOrder.tradeInDetails.verification.additionalDamages.join('\n')} />}
+                {priceModalOrder.valuation?.inspected == null && <p className="text-sm text-gray-600">Inspection value not reliably recorded.</p>}
+              </section>
 
               {/* Verified By */}
-              {priceModalOrder.tradeInDetails.verification.verifiedAt && (
+              {priceModalOrder.tradeInDetails.verification?.verifiedAt && (
                 <div className="text-center text-sm text-gray-500 pt-2">
                   Verified on {new Date(priceModalOrder.tradeInDetails.verification.verifiedAt).toLocaleString('en-US', {
                     dateStyle: 'medium',
@@ -2559,7 +2385,7 @@ const AdminPage = () => {
                         <p className="text-xs text-gray-600 mt-1">Before executive visit</p>
                       </div>
                       <p className="text-2xl font-bold text-blue-600">
-                        ₹{(priceApprovalOrder.tradeInDetails?.calculatedPrice || priceApprovalOrder.tradeInDetails?.approxPrice || 0).toLocaleString()}
+                        {formatTradeInMoney(getTradeInPrices(priceApprovalOrder).estimate)}
                       </p>
                     </div>
                   </div>
@@ -2570,7 +2396,7 @@ const AdminPage = () => {
                       <div>
                         <p className="text-xs text-orange-700 uppercase tracking-wide font-semibold">2. System calculated inspection value</p>
                         <p className="text-2xl font-bold text-orange-600 mt-1">
-                          ₹{(priceApprovalOrder.tradeInDetails?.priceApproval?.afterVisitPrice || 0).toLocaleString()}
+                          {formatTradeInMoney(priceApprovalOrder.valuation?.inspected)}
                         </p>
                         <p className="text-xs text-gray-600">Calculated using the saved questionnaire rules</p>
                         {priceApprovalOrder.tradeInDetails?.verification?.actualConditionNotes && (
@@ -2598,38 +2424,12 @@ const AdminPage = () => {
                     </div>
                   </div>
 
-                  {/* Price Difference */}
-                  {priceApprovalOrder.tradeInDetails?.priceApproval?.afterVisitPrice && (
-                    <div className="flex items-center justify-center gap-2 text-sm">
-                      {priceApprovalOrder.tradeInDetails.priceApproval.afterVisitPrice > 
-                       (priceApprovalOrder.tradeInDetails.priceApproval.beforeVisitPrice || 
-                        priceApprovalOrder.tradeInDetails.calculatedPrice || 
-                        priceApprovalOrder.tradeInDetails.approxPrice || 0) ? (
-                        <span className="text-green-600 font-semibold">
-                          ↗ Increased by ₹{(
-                            priceApprovalOrder.tradeInDetails.priceApproval.afterVisitPrice - 
-                            (priceApprovalOrder.tradeInDetails.priceApproval.beforeVisitPrice || 
-                             priceApprovalOrder.tradeInDetails.calculatedPrice || 
-                             priceApprovalOrder.tradeInDetails.approxPrice || 0)
-                          ).toLocaleString()}
-                        </span>
-                      ) : priceApprovalOrder.tradeInDetails.priceApproval.afterVisitPrice <
-                        (priceApprovalOrder.tradeInDetails.priceApproval.beforeVisitPrice ||
-                         priceApprovalOrder.tradeInDetails.calculatedPrice ||
-                         priceApprovalOrder.tradeInDetails.approxPrice || 0) ? (
-                        <span className="text-red-600 font-semibold">
-                          ↘ Reduced by ₹{(
-                            (priceApprovalOrder.tradeInDetails.priceApproval.beforeVisitPrice || 
-                             priceApprovalOrder.tradeInDetails.calculatedPrice || 
-                             priceApprovalOrder.tradeInDetails.approxPrice || 0) - 
-                            priceApprovalOrder.tradeInDetails.priceApproval.afterVisitPrice
-                          ).toLocaleString()}
-                        </span>
-                      ) : (
-                        <span className="text-gray-600 font-semibold">No condition price change</span>
-                      )}
-                    </div>
-                  )}
+                  {priceApprovalOrder.valuation?.inspected != null && Number.isFinite(getTradeInPrices(priceApprovalOrder).estimate) && (() => {
+                    const difference = priceApprovalOrder.valuation.inspected - getTradeInPrices(priceApprovalOrder).estimate;
+                    return <p className={`text-center text-sm font-semibold ${difference < 0 ? 'text-red-700' : 'text-gray-700'}`}>
+                      {difference === 0 ? 'No net price change' : `${difference > 0 ? 'Increased by' : 'Reduced by'} ${formatTradeInMoney(Math.abs(difference))}`}
+                    </p>;
+                  })()}
                 </div>
               </div>
 

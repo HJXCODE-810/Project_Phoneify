@@ -12,6 +12,10 @@ remaining daily quota before repeating it.
 
 ## Before starting
 
+### Temporary dependency security exception
+
+Reviewed 2026-12-23: Pillow 13.0.0 is a transitive dependency of the LiveKit Groq/OpenAI plugins. [CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) involves ImageMath integer arithmetic on images; ARIA does not use ImageMath or accept images. Customer room tokens allow microphone publication only, the worker subscribes to audio only, and session video input is explicitly disabled. No patched PyPI release was available at review time. CI temporarily waives only this CVE when Pillow 13.0.0 is installed, through 2027-01-14 UTC; all other findings still fail the audit. This is a mitigation, not a package fix. When Pillow 13.1.0 or a later verified patched release is published, require that version or newer and remove the exception. Do not add image/video processing while this exception remains active.
+
 Confirm the LiveKit project is on **Build (Free)** and the Groq organization is on **Free**. Check their current limits and billing settings in each console. These are account settings that an API key cannot verify. Enabling ARIA is an explicit operator acknowledgement. Other applications using the same accounts can consume quota. The application cannot guarantee provider billing or enforce a provider-wide dollar cap.
 
 Keep `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` and `GROQ_API_KEY` in the root local `.env` or server environment. Never put these in `VITE_` variables. The API also needs a separate random `ARIA_TOOL_TOKEN_SECRET` of at least 32 characters. The commands below generate it only for the backend terminal without printing it. Use a development database for testing. Do not paste secrets into chat.

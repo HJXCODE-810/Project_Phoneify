@@ -53,7 +53,7 @@ test('ARIA keeps order lookup available when voice is limited', async ({ context
   await expect(call).toBeEnabled();
   await page.getByText('List recent orders').click();
   await page.getByRole('button', { name: 'Valuation' }).click();
-  await expect(page.getByText('Inspection ₹8,000')).toBeVisible();
+  await expect(page.getByText('Inspection value ₹8,000')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 });
 

@@ -9,25 +9,40 @@ function shortLabel(value, fallback = 'Condition') {
   return Array.from(value).filter((char) => char >= ' ' && char !== '\u007f').join('').slice(0, 70) || fallback;
 }
 
-function explainValuation(details = {}) {
+function explainValuation(details = {}, { admin = false, status } = {}) {
   const approval = details.priceApproval || {};
   const verification = details.verification || {};
   const result = {
     initial: approval.beforeVisitPrice ?? details.calculatedPrice ?? null,
     inspected: null,
     offered: null,
+    initialAdminOffer: null,
+    currentOffer: null,
+    currentOfferedBy: null,
     agreed: null,
     approved: null,
     changes: [],
     explanation: 'A complete saved inspection and pricing snapshot is not available.',
   };
   // Inspection results are reviewed by an admin before they are shared with the customer.
-  if (!['offer-sent', 'customer-agreed', 'approved'].includes(approval.approvalStatus)) {
-    result.explanation = 'The inspection offer has not been shared yet.';
+  const released = ['offer-sent', 'customer-agreed', 'approved'].includes(approval.approvalStatus);
+  if (status === 'completed' && Number.isFinite(approval.finalApprovedPrice)) result.approved = approval.finalApprovedPrice;
+  if (!released && !admin) {
+    result.explanation = result.approved === null ? 'The inspection offer has not been shared yet.' : 'A final approved amount is recorded; the inspection evidence is not available to share.';
     return result;
   }
   result.inspected = verification.verifiedAt ? verification.revisedPrice ?? null : null;
-  result.offered = approval.afterVisitPrice ?? null;
+  const history = details.negotiation?.history || [];
+  const last = history[history.length - 1];
+  if (released) {
+    result.offered = approval.afterVisitPrice ?? null;
+    result.initialAdminOffer = history.find((offer) => offer.offeredBy === 'admin')?.amount ?? null;
+    if (status === 'awaiting-customer-approval' && details.negotiation?.isActive && last?.response === 'pending'
+      && details.cancellationRequest?.status !== 'requested') {
+      result.currentOffer = last.amount;
+      result.currentOfferedBy = last.offeredBy;
+    }
+  }
   if (['customer-agreed', 'approved'].includes(approval.approvalStatus)) result.agreed = details.negotiation?.finalAgreedAmount ?? null;
   if (approval.approvalStatus === 'approved') result.approved = approval.finalApprovedPrice ?? null;
   // Older orders may have had the inspection price replaced by an admin offer or agreed amount.
@@ -40,7 +55,7 @@ function explainValuation(details = {}) {
     || !Number.isFinite(result.initial) || !Number.isFinite(result.inspected)
     || validateSellAnswers(details.rawAnswers, questions).length
     || validateSellAnswers(verification.actualAnswers, questions).length) {
-    if (result.inspected === result.agreed && ['customer-agreed', 'approved'].includes(approval.approvalStatus)) result.inspected = null;
+    if (overwrittenInspection) result.inspected = null;
     return result;
   }
 
@@ -52,12 +67,13 @@ function explainValuation(details = {}) {
     questions,
   });
   if (quote.declaredQuote.finalPrice !== result.initial) {
-    if (result.inspected === result.agreed && ['customer-agreed', 'approved'].includes(approval.approvalStatus)) result.inspected = null;
+    result.inspected = null;
     result.explanation = 'The saved amounts differ from the reconstructed rules. Review the order for details.';
     return result;
   }
   const reconstructedInspection = quote.finalPrice !== result.inspected && overwrittenInspection;
   if (quote.finalPrice !== result.inspected && !reconstructedInspection) {
+    result.inspected = null;
     result.explanation = 'The saved amounts differ from the reconstructed rules. Review the order for details.';
     return result;
   }

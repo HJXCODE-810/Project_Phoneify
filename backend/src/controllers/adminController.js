@@ -1,3 +1,4 @@
+const { presentOrder } = require('../services/orderPresentation');
 const { matchesExpectedOffer } = require('../services/tradeInOfferPolicy');
 const mongoose = require('mongoose');
 const { isObjectId } = require('../utils/objectId');
@@ -9,7 +10,7 @@ const SellDevice = require('../models/SellDevice');
 const { releasePurchaseReservation } = require('../services/inventoryService');
 const { reconcileTasksForOrder } = require('../services/executiveTaskLifecycle');
 const {
-  ADMIN_EDITABLE_TRADE_IN_STATUSES,
+  getAdminManualTransitions,
   hasPendingCancellationRequest,
   isCancelledStatus,
   isTerminalOrderStatus,
@@ -340,7 +341,7 @@ async function getAllOrders(req, res, next) {
         select: 'brand model displayName slug coverImage haveImage variants isActive',
       })
       .sort({ createdAt: -1 });
-    return res.json({ orders });
+    return res.json({ orders: orders.map((order) => presentOrder(order, { admin: true })) });
   } catch (err) {
     return next(err);
   }
@@ -375,11 +376,8 @@ async function updateOrderStatus(req, res, next) {
     if (!VALID_ORDER_STATUSES.includes(status)) {
       return res.status(400).json({ message: 'Invalid order status' });
     }
-    if (order.isTradeIn && !ADMIN_EDITABLE_TRADE_IN_STATUSES.includes(status)) {
-      return res.status(400).json({ message: 'Trade-in completion and cancellation must use their dedicated workflow actions' });
-    }
-    if (status === 'cancelled-by-customer') {
-      return res.status(400).json({ message: 'Customer cancellations must use the customer cancellation workflow' });
+    if (!getAdminManualTransitions(order).includes(status)) {
+      return res.status(409).json({ message: 'This status change must use its dedicated workflow action' });
     }
 
     order.status = status;
@@ -517,11 +515,11 @@ async function assignTask(req, res, next) {
       return res.status(404).json({ message: 'Order not found' });
     }
 
-    if (order.isTradeIn && taskType !== 'pickup') {
-      return res.status(400).json({ message: 'Trade-in orders can only be assigned for pickup and inspection' });
+    if (taskType !== (order.isTradeIn ? 'pickup' : 'delivery')) {
+      return res.status(400).json({ message: 'Trade-ins require pickup tasks; purchases require delivery tasks' });
     }
-    if (order.isTradeIn && !['pending', 'assigned'].includes(order.status)) {
-      return res.status(409).json({ message: 'A trade-in executive can only be assigned or changed before pickup' });
+    if (!['pending', 'assigned'].includes(order.status)) {
+      return res.status(409).json({ message: 'Executives can only be assigned or changed before pickup or delivery' });
     }
 
     if (isTerminalOrderStatus(order)) {
@@ -818,6 +816,9 @@ async function respondToNegotiation(req, res, next) {
       return res.status(409).json({ message: 'Resolve the pending cancellation request before updating the negotiation' });
     }
 
+    if (order.status !== 'awaiting-customer-approval') {
+      return res.status(409).json({ message: 'This order is not awaiting an offer response' });
+    }
     if (!order.tradeInDetails.negotiation || !order.tradeInDetails.negotiation.isActive) {
       return res.status(400).json({ message: 'No active negotiation for this order' });
     }
@@ -960,13 +961,14 @@ async function approveFinalPrice(req, res, next) {
       return res.status(409).json({ message: 'Resolve the pending cancellation request before approving the final price' });
     }
 
+    if (order.status !== 'in-verification' || !Number.isFinite(order.tradeInDetails.verification.revisedPrice)
+      || order.tradeInDetails.negotiation?.isActive) {
+      return res.status(409).json({ message: 'Review a submitted inspection before sending or declining an initial offer' });
+    }
     if (approved) {
       const normalizedFinalPrice = sanitizeRupee(finalApprovedPrice, 500);
       if (normalizedFinalPrice === null) {
         return res.status(400).json({ message: 'Invalid finalApprovedPrice' });
-      }
-      if (order.status !== 'in-verification') {
-        return res.status(409).json({ message: 'Send the initial offer only after executive inspection is submitted' });
       }
       if (order.tradeInDetails.verification.imeiMatchesDeclared === false) {
         if (req.body.confirmImeiMismatch !== true) {
@@ -977,9 +979,6 @@ async function approveFinalPrice(req, res, next) {
       }
 
       const negotiation = order.tradeInDetails.negotiation || { history: [] };
-      if (negotiation.isActive) {
-        return res.status(409).json({ message: 'A trade-in offer is already awaiting a response' });
-      }
       negotiation.history = negotiation.history || [];
       negotiation.history.push({
         offeredBy: 'admin',

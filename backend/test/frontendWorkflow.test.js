@@ -349,3 +349,55 @@ test('executive Kanban columns use order status and hide task actions after pick
   assert.equal(getExecutiveTaskDisplayStatus({ status: 'in-progress', taskType: 'pickup' }, { isTradeIn: true, status: 'cancelled-by-customer' }), 'cancelled');
   assert.equal(getExecutiveTaskDisplayStatus({ status: 'in-progress', taskType: 'pickup' }, { isTradeIn: true, status: 'assigned' }), 'in-progress');
 });
+
+test('status editor exposes only dedicated purchase cancellation and preserves locked trade-in state', () => {
+  const { renderToString } = require('../../frontend/node_modules/react-dom/server');
+  const { default: Status, getOrderStatusLockReason } = loadModule('src/components/OrderStatusAction.jsx', { react: React });
+  const html = (order) => renderToString(React.createElement(Status, { order, onChange() {} }));
+  const purchase = html({ isTradeIn: false, status: 'assigned' });
+  assert.match(purchase, /value="assigned" selected/);
+  assert.match(purchase, /value="cancelled"/);
+  assert.doesNotMatch(purchase, /value="delivered"|value="in-verification"|disabled=""/);
+  const tradeIn = html({ isTradeIn: true, status: 'awaiting-customer-approval' });
+  assert.match(tradeIn, /disabled=""/);
+  assert.match(tradeIn, /value="awaiting-customer-approval" selected/);
+  assert.doesNotMatch(tradeIn, /value="pending"|value="completed"/);
+  assert.match(getOrderStatusLockReason({ isTradeIn: true, status: 'awaiting-final-approval',
+    tradeInDetails: { cancellationRequest: { status: 'requested' } } }), /cancellation/);
+});
+
+test('role-aware price summaries show the saved inspection and never show a completed or cancelled active offer', () => {
+  const { renderToString } = require('../../frontend/node_modules/react-dom/server');
+  const { default: Summary } = loadModule('src/components/TradeInPriceSummary.jsx');
+  const { getTradeInPrices } = loadModule('src/utils/tradeInPresentation.js');
+  const { presentOrder } = require('../src/services/orderPresentation');
+  const order = { isTradeIn: true, status: 'in-verification', tradeInDetails: {
+    basePrice: 10000, calculatedPrice: 10000, rawAnswers: { screen: 'good' },
+    conditionRuleSnapshot: [{ key: 'screen', title: 'Screen', options: [
+      { key: 'good', label: 'Good', penaltyType: 'flat', penaltyValue: 0 },
+      { key: 'cracked', label: 'Cracked', penaltyType: 'flat', penaltyValue: 2000 },
+    ] }],
+    verification: { verifiedAt: new Date(), revisedPrice: 8000, actualAnswers: { screen: 'cracked' } },
+    priceApproval: { beforeVisitPrice: 10000, afterVisitPrice: 8000, approvalStatus: 'pending' },
+  } };
+  const render = (o) => renderToString(React.createElement(Summary, { order: o }));
+  assert.doesNotMatch(render(presentOrder(order)), /8,000|Cracked/);
+  assert.match(render(presentOrder(order, { admin: true })), /8,000/);
+  order.status = 'awaiting-customer-approval';
+  order.tradeInDetails.priceApproval = { ...order.tradeInDetails.priceApproval, approvalStatus: 'offer-sent', afterVisitPrice: 7800 };
+  order.tradeInDetails.negotiation = { isActive: true, history: [{ offeredBy: 'admin', amount: 7800, response: 'pending' }] };
+  const released = presentOrder(order);
+  const visible = render(released);
+  for (const expected of ['10,000', '8,000', '7,800', 'Cracked', '2,000']) assert.ok(visible.includes(expected));
+  assert.equal(getTradeInPrices({ ...released, status: 'cancelled' }).proposed, undefined);
+  order.status = 'completed';
+  order.tradeInDetails.negotiation.finalAgreedAmount = 7700;
+  order.tradeInDetails.negotiation.isActive = false;
+  order.tradeInDetails.priceApproval.approvalStatus = 'approved';
+  order.tradeInDetails.priceApproval.finalApprovedPrice = 7700;
+  const completed = presentOrder(order);
+  assert.equal(getTradeInPrices(completed).inspection, 8000);
+  assert.equal(getTradeInPrices(completed).approved, 7700);
+  assert.match(render(completed), /payment is not verified here/);
+  assert.doesNotMatch(render(completed), /Current admin offer/);
+});

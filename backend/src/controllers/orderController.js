@@ -1,3 +1,4 @@
+const { presentOrder } = require('../services/orderPresentation');
 const { matchesExpectedOffer } = require('../services/tradeInOfferPolicy');
 const Phone = require('../models/Phone');
 const mongoose = require('mongoose');
@@ -128,7 +129,7 @@ async function getMyOrders(req, res, next) {
       })
       .populate('executiveId')
       .sort({ createdAt: -1 });
-    return res.json({ orders });
+    return res.json({ orders: orders.map((order) => presentOrder(order)) });
   } catch (err) {
     return next(err);
   }
@@ -191,7 +192,7 @@ async function cancelOrder(req, res, next) {
       ).catch(() => console.error('Failed to send cancellation email'));
     }
 
-    return res.json({ message: 'Order cancelled successfully', order });
+    return res.json({ message: 'Order cancelled successfully', order: presentOrder(order) });
   } catch (err) {
     return next(err);
   }
@@ -280,7 +281,7 @@ async function proposeNegotiation(req, res, next) {
 
     return res.json({ 
       message: 'Negotiation proposal submitted successfully',
-      order,
+      order: presentOrder(order),
       negotiationStatus: order.tradeInDetails.negotiation.status
     });
   } catch (err) {
@@ -303,8 +304,9 @@ async function getNegotiationStatus(req, res, next) {
       return res.status(404).json({ message: 'Order not found' });
     }
 
-    const negotiation = order.tradeInDetails.negotiation || {};
-    const verification = order.tradeInDetails.verification || {};
+    const visible = presentOrder(order).tradeInDetails;
+    const negotiation = visible.negotiation || {};
+    const verification = visible.verification || {};
 
     return res.json({
       negotiation,
@@ -400,7 +402,7 @@ async function acceptCounterOffer(req, res, next) {
     }
 
     return res.json({
-      order,
+      order: presentOrder(order),
       finalAmount: latestOffer.amount,
       message: 'You accepted the offer. The trade-in is awaiting final admin approval.'
     });

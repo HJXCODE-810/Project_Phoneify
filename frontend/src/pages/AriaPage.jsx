@@ -13,11 +13,13 @@ function Valuation({ valuation }) {
   return (
     <div className="aria-valuation">
       <h3 className="font-semibold">Valuation explanation</h3>
-      <p>Initial offer {amount(valuation.initial)}</p>
-      <p>Inspection {amount(valuation.inspected)}</p>
-      <p>Admin offer {amount(valuation.offered)}</p>
-      <p>Agreed {amount(valuation.agreed)}</p>
-      <p>Approved {amount(valuation.approved)}</p>
+      <p>Original estimate {amount(valuation.initial)}</p>
+      {valuation.inspected != null && <p>Inspection value {amount(valuation.inspected)}</p>}
+      {valuation.initialAdminOffer != null && <p>Original admin offer {amount(valuation.initialAdminOffer)}</p>}
+      {valuation.offered != null && valuation.offered !== valuation.initialAdminOffer && <p>Latest admin offer {amount(valuation.offered)}</p>}
+      {valuation.currentOffer != null && <p>{valuation.currentOfferedBy === 'customer' ? 'Member counter offer' : 'Current admin offer'} {amount(valuation.currentOffer)}</p>}
+      {valuation.agreed != null && <p>Member-agreed amount {amount(valuation.agreed)}</p>}
+      {valuation.approved != null && <><p>Final approved amount {amount(valuation.approved)}</p><p>Approval is not confirmation of payment. Payout is handled manually.</p></>}
       <p>{valuation.explanation}</p>
       {valuation.changes.map((change, index) => (
         <p key={index}>{change.question} changed from {change.before.join(', ')} to {change.after.join(', ')}. Deduction change {amount(change.deductionChange)}.</p>

@@ -193,6 +193,9 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(httpx.AsyncClient, "post", return_value=httpx.Response(204)) as post:
             await agent.voice_session(ctx)
             self.assertEqual([call.kwargs["json"]["kind"] for call in post.await_args_list], ["start", "finish"])
+            ctx.connect.assert_awaited_once_with(auto_subscribe=agent.AutoSubscribe.AUDIO_ONLY)
+            session.start.assert_awaited_once()
+            self.assertIs(session.start.await_args.kwargs["room_options"].video_input, False)
             session.aclose.assert_awaited_once()
             ctx.delete_room.assert_awaited_once()
             post.reset_mock()

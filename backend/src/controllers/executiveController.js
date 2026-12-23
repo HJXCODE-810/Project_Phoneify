@@ -65,6 +65,10 @@ async function updateTaskStatus(req, res, next) {
       return res.status(409).json({ message: 'Resolve the pending cancellation request before changing this task' });
     }
 
+    if (task.taskType !== (order.isTradeIn ? 'pickup' : 'delivery') || order.status !== 'assigned') {
+      return res.status(409).json({ message: 'This task does not match the current order workflow' });
+    }
+
     task.status = status;
     await task.save();
 
@@ -156,6 +160,9 @@ async function submitVerification(req, res, next) {
     }
 
     const tradeInDetails = order.tradeInDetails;
+    if (tradeInDetails.negotiation?.isActive || tradeInDetails.negotiation?.status === 'agreed') {
+      return res.status(409).json({ message: 'Inspection cannot overwrite an offer or agreement' });
+    }
     const existingVerification = tradeInDetails.verification || {};
     const isFirstSubmission = !existingVerification.imeiNumber;
     const originalPrice = Number(tradeInDetails.calculatedPrice ?? tradeInDetails.approxPrice ?? 0);

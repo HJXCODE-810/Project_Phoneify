@@ -30,7 +30,7 @@ jobs:
           fi
       - run: python -m pip install -r aria-worker/requirements.txt pip-audit
       - name: Audit ARIA dependencies
-        run: python -m pip_audit -r aria-worker/requirements.txt --progress-spinner off
+        run: python -B aria-worker/audit_dependencies.py
       - name: Run ARIA tests
         run: python -B -m unittest discover -s aria-worker/tests -v
 
