@@ -390,7 +390,6 @@ const BuyPage = () => {
               <div>
                 <h2 id="phone-details-title" className="text-2xl font-bold text-gray-900">{detailsPhone.model}</h2>
                 <p className="mt-1 text-gray-600">{detailsPhone.storage} · {detailsPhone.condition}</p>
-                <p className="mt-1 text-xs text-gray-500">Condition label entered by admin</p>
               </div>
               <button type="button" onClick={() => setDetailsPhone(null)} className="rounded-lg px-3 py-2 text-gray-600 hover:bg-gray-100" aria-label="Close phone details">Close</button>
             </div>

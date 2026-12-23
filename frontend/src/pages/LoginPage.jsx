@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { sendOtp, verifyOtp, signup } from '../api/auth';
 import Button from '../components/Button';
 import FormField from '../components/FormField';
+import { getAccountHome } from '../utils/authNavigation';
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -89,18 +90,11 @@ export default function LoginPage() {
         setOtp('');
         
         // Redirect based on user role
-        let redirectPath = '/dashboard';
-        let roleName = 'Customer';
-        
-        if (data.user.role === 'admin') {
-          redirectPath = '/admin';
-          roleName = 'Admin';
-        } else if (data.user.role === 'executive') {
-          redirectPath = '/executive/dashboard';
-          roleName = 'Executive';
-        }
-        
-        navigate(redirectPath);
+        const redirectPath = getAccountHome(data.user.role);
+        const roleName = data.user.role === 'admin' ? 'Admin' : data.user.role === 'executive' ? 'Executive' : 'Customer';
+
+        // Back should return to the page before sign-in, without reopening the login form.
+        navigate(redirectPath, { replace: true });
         
         // Show success message after navigation
         setTimeout(() => {

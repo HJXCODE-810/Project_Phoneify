@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { getUser } from '../api/client';
 import { getMyOrders, cancelOrder, cancelByCustomer, updatePickupSlot, uploadIdDocument, getIdVerificationStatus, deleteIdDocument } from '../api/orders';
@@ -7,6 +7,7 @@ import TradeInPriceSummary from '../components/TradeInPriceSummary';
 import { getIdVerificationLabel } from '../utils/tradeInPresentation';
 import LoadingSpinner from '../components/LoadingSpinner';
 import PhoneCatalogImage from '../components/PhoneCatalogImage';
+import IdDocumentPreview from '../components/IdDocumentPreview';
 
 const DashboardPage = () => {
   const navigate = useNavigate();
@@ -18,6 +19,7 @@ const DashboardPage = () => {
   const [idVerification, setIdVerification] = useState({});
   const [showIdModal, setShowIdModal] = useState(false);
   const [idFile, setIdFile] = useState(null);
+  const idFileInput = useRef(null);
   const [idNumber, setIdNumber] = useState('');
   const [idUploading, setIdUploading] = useState(false);
   const [idDeleting, setIdDeleting] = useState(false);
@@ -161,12 +163,16 @@ const DashboardPage = () => {
     if (!file) return;
 
     if (file.size > 5 * 1024 * 1024) {
+      setIdFile(null);
+      e.target.value = '';
       alert('File size must be less than 5MB');
       return;
     }
 
-    const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'];
+    const allowedTypes = ['image/jpeg', 'image/png', 'application/pdf'];
     if (!allowedTypes.includes(file.type)) {
+      setIdFile(null);
+      e.target.value = '';
       alert('Only JPEG, PNG, and PDF files are allowed');
       return;
     }
@@ -191,7 +197,6 @@ const DashboardPage = () => {
       // Reload ID verification status
       loadIdVerificationStatus();
     } catch (error) {
-      console.error('Error uploading ID:', error);
       alert(error.response?.data?.message || '❌ Failed to upload ID');
     } finally {
       setIdUploading(false);
@@ -777,7 +782,7 @@ const DashboardPage = () => {
       {/* ID Upload Modal */}
       {showIdModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Upload ID Document">
             <div className="bg-gradient-to-r from-orange-50 to-amber-50 border-b border-gray-200 px-8 py-6">
               <h2 className="text-2xl font-bold text-gray-900">📄 Upload ID Document</h2>
               <p className="text-gray-600 mt-1">Upload your Aadhar Card or any government-issued ID</p>
@@ -815,28 +820,31 @@ const DashboardPage = () => {
               </div>
 
               <div>
-                <label className="block text-lg font-semibold text-gray-900 mb-2">
+                <label htmlFor="dashboard-id-file-input" className="block text-lg font-semibold text-gray-900 mb-2">
                   Upload Document <span className="text-red-500">*</span>
                 </label>
                 <div className="border-2 border-dashed border-gray-300 rounded-xl p-6 text-center hover:border-orange-400 transition-colors">
                   <input
                     type="file"
+                    ref={idFileInput}
                     onChange={handleIdFileChange}
                     accept=".jpg,.jpeg,.png,.pdf"
-                    className="hidden"
+                    className="peer sr-only"
                     id="dashboard-id-file-input"
                   />
-                  <label htmlFor="dashboard-id-file-input" className="cursor-pointer">
+                  <div className="peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-orange-500">
                     {idFile ? (
                       <div className="space-y-2">
                         <p className="text-lg font-semibold text-emerald-600">✓ File Selected</p>
                         <p className="text-sm text-gray-700">{idFile.name}</p>
                         <p className="text-xs text-gray-500">{(idFile.size / 1024).toFixed(2)} KB</p>
+                        <label htmlFor="dashboard-id-file-input" className="block cursor-pointer text-sm font-semibold text-emerald-700 underline">Choose another file</label>
                         <button
                           type="button"
                           onClick={(e) => {
                             e.preventDefault();
                             setIdFile(null);
+                            if (idFileInput.current) idFileInput.current.value = '';
                           }}
                           className="text-red-600 text-sm font-semibold hover:underline"
                         >
@@ -846,14 +854,15 @@ const DashboardPage = () => {
                     ) : (
                       <div className="space-y-2">
                         <div className="text-5xl">📁</div>
-                        <p className="text-lg font-semibold text-gray-700">Click to choose file</p>
-                        <p className="text-sm text-gray-500">or drag and drop</p>
+                        <label htmlFor="dashboard-id-file-input" className="block cursor-pointer text-lg font-semibold text-gray-700">Click to choose file</label>
                         <p className="text-xs text-gray-400">JPEG, PNG, PDF (max 5MB)</p>
                       </div>
                     )}
-                  </label>
+                  </div>
                 </div>
               </div>
+
+              <IdDocumentPreview file={idFile} />
 
               <div className="bg-green-50 border border-green-200 rounded-2xl p-4">
                 <div className="flex items-start gap-3">

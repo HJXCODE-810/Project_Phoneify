@@ -27,7 +27,7 @@ Use **Review individual unit details** in Buy Inventory to review an available p
 
 For a new batch, a checked detail means the admin checked it on every unit being added. Restocking copies detail values but resets their evidence to admin-entered. The request fingerprint includes the declared evidence and check method but excludes generated audit timestamps, preserving restock retry deduplication. Catalog offers distinguish evidence and recorded checks so checked and unchecked units are not combined into the same offer.
 
-The Buy details dialog shows **Not provided** for missing battery health, device age, repair history and accessories, alongside any custom details. These remain optional attributes; missing information does not imply a fault. The condition label is identified as admin-entered. No new checked claims are inferred from lifecycle/QC status, device images or older records.
+The Buy details dialog shows **Not provided** for missing battery health, device age, repair history and accessories, alongside any custom details. These remain optional attributes; missing information does not imply a fault. No new checked claims are inferred from lifecycle/QC status, device images or older records.
 
 ### Trade-in to resale lifecycle tracker
 

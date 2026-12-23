@@ -18,7 +18,7 @@ const Navbar = () => {
   const handleLogout = () => {
     logout();
     setUser(null);
-    navigate('/login');
+    navigate('/login', { replace: true });
     setMobileMenuOpen(false);
   };
 

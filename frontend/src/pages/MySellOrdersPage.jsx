@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import TradeInPriceSummary from '../components/TradeInPriceSummary';
@@ -8,6 +8,7 @@ import Button from '../components/Button';
 import { getMyOrders, updatePickupSlot, requestCancellation, cancelByCustomer, uploadIdDocument, getIdVerificationStatus, proposeNegotiation, acceptCounterOffer } from '../api/orders';
 import { fetchAvailableSlots } from '../api/sell';
 import PhoneCatalogImage from '../components/PhoneCatalogImage';
+import IdDocumentPreview from '../components/IdDocumentPreview';
 import { getUser } from '../api/client';
 import { getQueryUserId, queryKeys } from '../utils/queryKeys';
 
@@ -46,6 +47,7 @@ const MySellOrdersPage = () => {
   const [idVerification, setIdVerification] = useState({});
   const [showIdUploadModal, setShowIdUploadModal] = useState(false);
   const [idFile, setIdFile] = useState(null);
+  const idFileInput = useRef(null);
   const [idNumber, setIdNumber] = useState('');
   const [idUploading, setIdUploading] = useState(false);
   const [offerDrafts, setOfferDrafts] = useState({});
@@ -90,12 +92,16 @@ const MySellOrdersPage = () => {
     if (file) {
       // Validate file size (5MB max)
       if (file.size > 5 * 1024 * 1024) {
+        setIdFile(null);
+        e.target.value = '';
         alert('File size must be less than 5MB');
         return;
       }
       // Validate file type
-      const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'];
+      const allowedTypes = ['image/jpeg', 'image/png', 'application/pdf'];
       if (!allowedTypes.includes(file.type)) {
+        setIdFile(null);
+        e.target.value = '';
         alert('Only JPEG, PNG, and PDF files are allowed');
         return;
       }
@@ -997,7 +1003,7 @@ const MySellOrdersPage = () => {
       {/* ID Upload Modal */}
       {showIdUploadModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Upload ID Document">
             <div className="bg-gradient-to-r from-orange-50 to-amber-50 border-b border-gray-200 px-8 py-6">
               <h2 className="text-2xl font-bold text-gray-900">📄 Upload ID Document</h2>
               <p className="text-gray-600 mt-1">Upload your Aadhar Card or any government-issued ID</p>
@@ -1038,28 +1044,31 @@ const MySellOrdersPage = () => {
 
               {/* File Upload */}
               <div>
-                <label className="block text-lg font-semibold text-gray-900 mb-2">
+                <label htmlFor="id-file-input" className="block text-lg font-semibold text-gray-900 mb-2">
                   Upload Document <span className="text-red-500">*</span>
                 </label>
                 <div className="border-2 border-dashed border-gray-300 rounded-xl p-6 text-center hover:border-orange-400 transition-colors">
                   <input
                     type="file"
+                    ref={idFileInput}
                     onChange={handleIdFileChange}
                     accept=".jpg,.jpeg,.png,.pdf"
-                    className="hidden"
+                    className="peer sr-only"
                     id="id-file-input"
                   />
-                  <label htmlFor="id-file-input" className="cursor-pointer">
+                  <div className="peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-orange-500">
                     {idFile ? (
                       <div className="space-y-2">
                         <p className="text-lg font-semibold text-emerald-600">✓ File Selected</p>
                         <p className="text-sm text-gray-700">{idFile.name}</p>
                         <p className="text-xs text-gray-500">{(idFile.size / 1024).toFixed(2)} KB</p>
+                        <label htmlFor="id-file-input" className="block cursor-pointer text-sm font-semibold text-emerald-700 underline">Choose another file</label>
                         <button
                           type="button"
                           onClick={(e) => {
                             e.preventDefault();
                             setIdFile(null);
+                            if (idFileInput.current) idFileInput.current.value = '';
                           }}
                           className="text-red-600 text-sm font-semibold hover:underline"
                         >
@@ -1069,14 +1078,15 @@ const MySellOrdersPage = () => {
                     ) : (
                       <div className="space-y-2">
                         <div className="text-5xl">📁</div>
-                        <p className="text-lg font-semibold text-gray-700">Click to choose file</p>
-                        <p className="text-sm text-gray-500">or drag and drop</p>
+                        <label htmlFor="id-file-input" className="block cursor-pointer text-lg font-semibold text-gray-700">Click to choose file</label>
                         <p className="text-xs text-gray-400">JPEG, PNG, PDF (max 5MB)</p>
                       </div>
                     )}
-                  </label>
+                  </div>
                 </div>
               </div>
+
+              <IdDocumentPreview file={idFile} />
 
               {/* Security Notice */}
               <div className="bg-green-50 border border-green-200 rounded-2xl p-4">

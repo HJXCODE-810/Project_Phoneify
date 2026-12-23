@@ -32,6 +32,13 @@ function loadModule(relative, imports = {}) {
   return module.exports;
 }
 
+test('account navigation selects the dashboard for each role', () => {
+  const { getAccountHome } = loadModule('src/utils/authNavigation.js');
+  assert.equal(getAccountHome('customer'), '/dashboard');
+  assert.equal(getAccountHome('admin'), '/admin');
+  assert.equal(getAccountHome('executive'), '/executive/dashboard');
+});
+
 test('429 cooldown prevents additional API requests without replaying mutations or blocking ARIA voice quotas', () => {
   const { createRateLimitTracker, retryAfterMs, retryQuery } = loadModule('src/utils/apiRateLimit.js');
   const tracker = createRateLimitTracker();
@@ -142,6 +149,7 @@ test('buyer evidence renders checked claims only with provenance, missing values
   assert.match(markup, /How checked:.*Read Settings/);
   assert.match(markup, /Admin-entered/);
   assert.match(markup, /Not provided/);
+  assert.doesNotMatch(markup, /Admin-entered details come from the listing|Checks apply only to the detail shown/);
   assert.equal(markup.includes('<script>'), false);
 });
 

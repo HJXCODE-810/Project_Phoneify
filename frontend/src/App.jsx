@@ -10,6 +10,7 @@ import { getUser, isTokenExpired, logout } from './api/client';
 import api from './api/client';
 import useVersionChecker from './hooks/useVersionChecker';
 import InformationPage from './pages/InformationPage';
+import { getAccountHome } from './utils/authNavigation';
 
 // Lazy load pages for better performance and loading states
 const HomePage = lazy(() => import('./pages/HomePage'));
@@ -46,7 +47,7 @@ function App() {
     if (user && getUser() && isTokenExpired()) {
       logout();
       alert('🔒 Your session has expired. Please login again.');
-      window.location.href = '/login';
+      window.location.replace('/login');
     }
   }, [location.pathname, user]);
 
@@ -75,14 +76,16 @@ function App() {
               path="/"
               element={user?.role === 'admin' ? <Navigate to="/admin" replace /> : <HomePage />}
             />
-            <Route path="/login" element={<LoginPage />} />
+            <Route path="/login" element={user && !isTokenExpired()
+              ? <Navigate to={getAccountHome(user.role)} replace />
+              : <LoginPage />} />
             <Route path="/about" element={<InformationPage page="about" />} />
             <Route path="/privacy" element={<InformationPage page="privacy" />} />
             <Route path="/terms" element={<InformationPage page="terms" />} />
             <Route path="/cookies" element={<InformationPage page="cookies" />} />
             <Route path="/project-demo" element={<ProjectDemoPage />} />
             <Route path="/install" element={<InstallPage />} />
-            <Route path="/track" element={<Navigate to={user?.role === 'admin' ? '/admin' : user?.role === 'executive' ? '/executive/dashboard' : user ? '/dashboard' : '/login'} replace />} />
+            <Route path="/track" element={<Navigate to={user ? getAccountHome(user.role) : '/login'} replace />} />
             <Route path="*" element={<section className="p-12 text-center"><h1 className="text-2xl font-bold">Page not found</h1><a href="/" className="text-emerald-700">Return to Phoneify</a></section>} />
             
             {/* Customer Routes */}
