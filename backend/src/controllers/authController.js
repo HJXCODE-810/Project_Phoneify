@@ -125,6 +125,7 @@ async function verifyOtpAndLogin(req, res) {
     // Login only the account associated with the verified email.
     const user = await User.findOne({ email: cleanEmail });
     if (!user) return res.status(404).json({ message: 'Account not found' });
+    if (user.isActive === false) return res.status(403).json({ message: 'Account is inactive' });
 
     if (role !== undefined && role !== user.role) {
       return res.status(403).json({ message: 'Role mismatch for this user' });

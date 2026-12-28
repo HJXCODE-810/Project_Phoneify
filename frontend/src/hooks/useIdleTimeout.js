@@ -1,3 +1,4 @@
+import { notify } from '../utils/dialogs';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getLastActivity, getToken, IDLE_TIMEOUT, logout, updateLastActivity } from '../api/client';
@@ -32,7 +33,7 @@ export default function useIdleTimeout(user) {
         logout();
         setShowWarning(false);
         navigate('/login', { replace: true });
-        alert('Your session expired after 30 minutes of inactivity. Please log in again.');
+        notify('Your session expired after 30 minutes of inactivity. Please log in again.');
         return;
       }
 

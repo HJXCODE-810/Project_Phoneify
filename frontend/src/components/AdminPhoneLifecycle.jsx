@@ -1,3 +1,4 @@
+import { confirmDialog } from '../utils/dialogs';
 import React, { useEffect, useRef, useState } from 'react';
 import { getPhoneLifecycles, recordPhoneLifecycle } from '../api/admin';
 
@@ -32,7 +33,7 @@ export default function AdminPhoneLifecycle({ onOpenInventory }) {
     const prompt = stage === 'payout-demo'
       ? 'Record a payout simulation for this project demo? This does not record a real payment.'
       : `Confirm: ${actions[stage]} for ${phone.model}? This checkpoint will be recorded with your admin ID and time.`;
-    if (!window.confirm(prompt)) return;
+    if (!await confirmDialog(prompt)) return;
     saving.current = true;
     setBusy(phone.id);
     setError('');

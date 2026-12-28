@@ -7,6 +7,7 @@ const { buildCustomerSellCatalog } = require('../services/customerSellCatalog');
 const { sendEmail } = require('../services/emailService');
 const { getTradeInCustomerConfirmationHtml, getTradeInInvoiceHtml, getIdUploadReminderHtml } = require('../services/emailTemplates');
 const { getAvailablePickupDates, formatDateInfo, validateDateSelection } = require('../utils/slotUtils');
+const { getSettings, getAvailableDays, assignWaitingOrders } = require('../services/pickupSchedulingService');
 
 async function getSellCatalog(req, res, next) {
   try {
@@ -31,7 +32,7 @@ async function getSellQuestions(req, res, next) {
 
 async function getAvailableSlots(req, res, next) {
   try {
-    const dates = getAvailablePickupDates(2);
+    const dates = await getAvailableDays();
     return res.json({ dates });
   } catch (error) {
     return next(error);
@@ -81,6 +82,7 @@ async function submitSellRequest(req, res, next) {
       notes,
       declaredImeiNumber,
       expectedEstimate,
+      submissionKey,
     } = req.body;
 
     if (!deviceId || !variantId) {
@@ -110,17 +112,27 @@ async function submitSellRequest(req, res, next) {
       return res.status(404).json({ message: 'User not found' });
     }
 
+    if (submissionKey !== undefined && (typeof submissionKey !== 'string' || submissionKey.length < 16 || submissionKey.length > 80 || ![...submissionKey].every((char) => /[a-zA-Z0-9-]/.test(char)))) {
+      return res.status(400).json({ message: 'Invalid submission key.' });
+    }
+    if (submissionKey) {
+      const existing = await Order.findOne({ customerId: user._id, 'tradeInDetails.submissionKey': submissionKey });
+      if (existing) return res.status(200).json({ order: existing, quote: { basePrice: existing.tradeInDetails?.basePrice, calculatedPrice: existing.tradeInDetails?.calculatedPrice, breakdown: existing.tradeInDetails?.questionAnswers || [] } });
+    }
     const quote = await calculateSellQuote({ deviceId, variantId, answers });
     if (!expectedEstimate || expectedEstimate.basePrice !== quote.basePrice || expectedEstimate.calculatedPrice !== quote.finalPrice) {
       return res.status(409).json({ message: 'Pricing changed while you were reviewing this request. Recalculate and review the estimate before submitting.' });
     }
+    const settings = await getSettings();
+    const currentDateValidation = validateDateSelection(pickupDate, { leadHours: settings.leadHours });
+    if (!currentDateValidation.valid) return res.status(409).json({ message: currentDateValidation.error });
     const sanitizedEmail = (contactEmail || user.email || '').trim().toLowerCase() || undefined;
     const slotInfo = pickupDate ? formatDateInfo(pickupDate) : null;
 
     // Build pickup slot object if provided
     const pickupSlotObj = pickupDate 
       ? {
-          date: new Date(pickupDate),
+          date: new Date(`${pickupDate}T02:30:00.000Z`),
           selectedAt: new Date(),
         }
       : undefined;
@@ -152,10 +164,21 @@ async function submitSellRequest(req, res, next) {
         notes: notes?.trim(),
         rawAnswers: quote.answers,
         pickupSlot: pickupSlotObj,
+        submissionKey,
+        schedule: { state: 'needs-admin-review', dateKey: pickupDate, exceptionReason: 'No on-duty executive with free capacity yet' },
       },
       status: 'pending',
       quoteStatus: 'accepted',
     });
+
+    await assignWaitingOrders(pickupDate).catch(() => {});
+    const scheduledOrder = await Order.findById(order._id);
+    const assignment = scheduledOrder?.status === 'assigned' ? scheduledOrder : null;
+    if (assignment) {
+      order.executiveId = assignment.executiveId;
+      order.status = 'assigned';
+      order.tradeInDetails.schedule.state = 'assigned';
+    }
 
     const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL;
     const adminHtmlContent = getTradeInInvoiceHtml(order); // Full details for admin
@@ -173,8 +196,8 @@ async function submitSellRequest(req, res, next) {
     // Add slot information to notification
     if (pickupSlotObj) {
       const dateInfo = slotInfo || formatDateInfo(pickupDate);
-      lines.push(`\nScheduled Pickup:`);
-      lines.push(`Date: ${dateInfo.dayName}`);
+      lines.push(`\nRequested pickup day: ${dateInfo.dayName}`);
+      lines.push(assignment ? 'Executive automatically assigned; arrival time to be confirmed.' : 'Awaiting admin scheduling review.');
     }
 
     if (quote.breakdown.length) {
@@ -187,7 +210,7 @@ async function submitSellRequest(req, res, next) {
     const notificationPromises = [];
     if (sanitizedEmail) {
       const dateMessage = pickupSlotObj 
-        ? `\nPickup scheduled: ${slotInfo?.dayName || pickupDate}\n`
+        ? `\nPickup day: ${slotInfo?.dayName || pickupDate}. ${assignment ? 'An executive is assigned; arrival time will be confirmed.' : 'Our team will confirm availability.'}\n`
         : `\nNo pickup date selected yet. You can update the date from your dashboard.\n`;
 
       const emailText =
@@ -232,6 +255,7 @@ async function submitSellRequest(req, res, next) {
       );
     }
 
+
     await Promise.allSettled(notificationPromises);
 
     return res.status(201).json({
@@ -243,6 +267,10 @@ async function submitSellRequest(req, res, next) {
       },
     });
   } catch (error) {
+    if (error.code === 11000 && req.body?.submissionKey) {
+      const existing = await Order.findOne({ customerId: req.user.id, 'tradeInDetails.submissionKey': req.body.submissionKey });
+      if (existing) return res.status(200).json({ order: existing, quote: { basePrice: existing.tradeInDetails?.basePrice, calculatedPrice: existing.tradeInDetails?.calculatedPrice, breakdown: existing.tradeInDetails?.questionAnswers || [] } });
+    }
     if (error.statusCode) {
       return res.status(error.statusCode).json({ message: error.message, issues: error.issues });
     }

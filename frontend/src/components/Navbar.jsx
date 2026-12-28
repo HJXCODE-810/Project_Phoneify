@@ -1,3 +1,4 @@
+import { confirmDialog } from '../utils/dialogs';
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { getUser, logout } from '../api/client';
@@ -15,7 +16,8 @@ const Navbar = () => {
     setUser(currentUser);
   }, [location]); // Re-check user on navigation
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    if (!await confirmDialog('Are you sure you want to log out of Phoneify?')) return;
     logout();
     setUser(null);
     navigate('/login', { replace: true });

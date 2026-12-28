@@ -8,6 +8,7 @@ const User = require('../models/User');
 const { sendEmail } = require('../services/emailService');
 const { getOrderConfirmationHtml, getOrderCancellationHtml } = require('../services/emailTemplates');
 const { validateDateSelection, formatDateInfo } = require('../utils/slotUtils');
+const { assignOrder, getSettings, releaseHeldReservation, notifyAssignment } = require('../services/pickupSchedulingService');
 const { getSupabaseAdmin, getBucketName } = require('../services/supabaseService');
 const { prisma } = require('../services/prisma');
 const { releasePurchaseReservation } = require('../services/inventoryService');
@@ -127,7 +128,7 @@ async function getMyOrders(req, res, next) {
         path: 'tradeInDetails.deviceId',
         select: 'brand model displayName slug coverImage haveImage variants isActive',
       })
-      .populate('executiveId')
+      .populate('executiveId', 'name')
       .sort({ createdAt: -1 });
     return res.json({ orders: orders.map((order) => presentOrder(order)) });
   } catch (err) {
@@ -163,6 +164,7 @@ async function cancelOrder(req, res, next) {
     // Update order status to cancelled
     order.status = 'cancelled';
     await order.save();
+    await releaseHeldReservation(order._id);
     await reconcileTasksForOrder(order);
 
     await releasePurchaseReservation(order);
@@ -594,6 +596,31 @@ async function getIdVerificationStatus(req, res, next) {
   }
 }
 
+// Only the current owner's uploaded document can be previewed.
+async function previewMyIdDocument(req, res, next) {
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    const user = await User.findById(req.user.id).select('idVerification').lean();
+    const storagePath = user?.idVerification?.documentUrl;
+    if (!user?.idVerification?.isUploaded || !storagePath) {
+      return res.status(404).json({ message: 'No uploaded ID document found.' });
+    }
+    const document = await prisma.idDocument.findFirst({
+      where: { userId: req.user.id, storagePath },
+      select: { storagePath: true, storageBucket: true, mimeType: true },
+    });
+    if (!document || !['image/jpeg', 'image/png', 'application/pdf'].includes(document.mimeType)) {
+      return res.status(404).json({ message: 'Uploaded document preview is unavailable.' });
+    }
+    const bucket = document.storageBucket || getBucketName();
+    const { data, error } = await getSupabaseAdmin().storage.from(bucket).createSignedUrl(document.storagePath, 60);
+    if (error || !data?.signedUrl) return res.status(503).json({ message: 'Document preview is temporarily unavailable.' });
+    return res.json({ previewUrl: data.signedUrl, mimeType: document.mimeType, expiresIn: 60 });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function markIdDocumentVerified(req, res, next) {
   try {
     const { documentId } = req.params;
@@ -758,7 +785,6 @@ async function updatePickupSlot(req, res, next) {
       return res.status(400).json({ message: 'pickupDate is required' });
     }
 
-    // Validate slot
     const validation = validateDateSelection(pickupDate);
     if (!validation.valid) {
       return res.status(400).json({ message: validation.error });
@@ -777,15 +803,19 @@ async function updatePickupSlot(req, res, next) {
     if (hasPendingCancellationRequest(order)) {
       return res.status(409).json({ message: 'Resolve the pending cancellation request before changing the pickup date' });
     }
+    const settings = await getSettings();
+    if (!validateDateSelection(pickupDate, { leadHours: settings.leadHours }).valid) return res.status(409).json({ message: 'This pickup day is no longer available.' });
+    if (!order.isTradeIn || !['pending', 'assigned'].includes(order.status)) return res.status(409).json({ message: 'This pickup can no longer be rescheduled.' });
+    if (typeof reason !== 'string' || !reason.trim() || reason.length > 300) return res.status(400).json({ message: 'Please give a short reason for the date change.' });
 
     // Store previous slot info
     const previousDate = order.tradeInDetails.pickupSlot?.date;
+    const previousExecutiveId = order.executiveId;
 
-    // Update slot
-    order.tradeInDetails.pickupSlot = {
-      date: new Date(pickupDate),
-      selectedAt: new Date(),
-    };
+    const assignment = await assignOrder({ orderId: order._id, dateKey: pickupDate, actor: 'system', reason: reason.trim() });
+    if (!assignment) return res.status(409).json({ message: 'No on-duty executive has capacity on that day. Choose another day or contact support.' });
+    order.tradeInDetails.pickupSlot = assignment.order.tradeInDetails.pickupSlot;
+    order.tradeInDetails.schedule = assignment.order.tradeInDetails.schedule;
 
     // Record the update
     if (!order.tradeInDetails.slotUpdates) {
@@ -794,16 +824,17 @@ async function updatePickupSlot(req, res, next) {
 
     order.tradeInDetails.slotUpdates.push({
       previousDate,
-      newDate: new Date(pickupDate),
+      newDate: new Date(`${pickupDate}T02:30:00.000Z`),
       updatedBy: 'customer',
       reason: reason?.trim(),
       updatedAt: new Date(),
     });
 
-    await order.save();
+    await Order.updateOne({ _id: order._id }, { $push: { 'tradeInDetails.slotUpdates': order.tradeInDetails.slotUpdates.at(-1) } });
 
     // Notify executive about slot change
-    const executive = order.executiveId ? await User.findById(order.executiveId) : null;
+    const changedExecutive = String(previousExecutiveId || '') !== String(assignment.executiveId || '');
+    const executive = previousExecutiveId ? await User.findById(previousExecutiveId) : null;
     const customer = await User.findById(order.customerId);
     const slotInfo = formatDateInfo(pickupDate);
 
@@ -816,7 +847,7 @@ async function updatePickupSlot(req, res, next) {
         `Previous Date: ${previousDate ? new Date(previousDate).toLocaleDateString('en-IN') : 'Not set'}\n` +
         `New Date: ${slotInfo.dayName}\n` +
         `Reason: ${reason || 'Not specified'}\n\n` +
-        `Please confirm this new date with the customer.\n\n` +
+        `${changedExecutive ? 'This task has been reassigned to another executive.' : 'Please confirm this new date with the customer.'}\n\n` +
         `- Team Phoneify`;
 
       await sendEmail(
@@ -826,9 +857,8 @@ async function updatePickupSlot(req, res, next) {
       );
 
       // Mark that executive was notified
-      order.tradeInDetails.slotUpdates[order.tradeInDetails.slotUpdates.length - 1].executiveNotifiedAt = new Date();
-      await order.save();
     }
+    if (changedExecutive) await notifyAssignment(assignment.order, assignment.executiveId).catch(() => {});
 
     return res.json({
       message: 'Pickup slot updated successfully',
@@ -956,6 +986,7 @@ async function cancelByCustomer(req, res, next) {
     };
 
     await order.save();
+    await releaseHeldReservation(order._id);
     await reconcileTasksForOrder(order);
 
     // Notify admin
@@ -999,6 +1030,7 @@ module.exports = {
   acceptCounterOffer,
   uploadIdDocument,
   getIdVerificationStatus,
+  previewMyIdDocument,
   markIdDocumentVerified,
   deleteIdDocument,
   serveIdDocument,

@@ -18,6 +18,8 @@ const {
   VALID_ORDER_STATUSES,
 } = require('../services/orderStatusPolicy');
 const { sendEmail } = require('../services/emailService');
+const { assignOrder, releaseHeldReservation } = require('../services/pickupSchedulingService');
+const { dateKeyAt, isDateKey } = require('../utils/slotUtils');
 const { getExecutiveAssignmentHtml, getExecutiveTaskHtml, getExecutiveOnboardingHtml, getFinalBillWithIdUploadHtml } = require('../services/emailTemplates');
 const {
   sendDailySummaryEmail,
@@ -383,6 +385,7 @@ async function updateOrderStatus(req, res, next) {
 
     order.status = status;
     await order.save();
+    if (status === 'cancelled') await releaseHeldReservation(order._id);
     await reconcileTasksForOrder(order);
     if (status === 'cancelled') await releasePurchaseReservation(order);
 
@@ -427,8 +430,12 @@ async function addExecutive(req, res, next) {
   try {
     const { phoneNumber, email, name } = req.body;
     const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
-    if (typeof phoneNumber !== 'string' || !phoneNumber.trim() || phoneNumber.length > 32 || !cleanEmail) {
-      return res.status(400).json({ message: 'phoneNumber and email are required' });
+    if (typeof phoneNumber !== 'string' || phoneNumber.length !== 10 ||
+        Array.from(phoneNumber).some((digit) => digit < '0' || digit > '9')) {
+      return res.status(400).json({ message: 'Enter a 10-digit phone number' });
+    }
+    if (!cleanEmail) {
+      return res.status(400).json({ message: 'Email is required' });
     }
 
     let user = await User.findOne({ phoneNumber: { $eq: phoneNumber.trim() } });
@@ -437,6 +444,7 @@ async function addExecutive(req, res, next) {
     }
 
     let isNewExecutive = false;
+    let onboardingEmailSent = false;
     if (!user) {
       user = await User.create({ 
         phoneNumber, 
@@ -479,6 +487,7 @@ async function addExecutive(req, res, next) {
           emailText,
           emailHtml
         );
+        onboardingEmailSent = true;
         console.log('Executive onboarding email sent');
       } catch (emailError) {
         console.error('Failed to send onboarding email:', emailError);
@@ -488,18 +497,28 @@ async function addExecutive(req, res, next) {
 
     return res.status(201).json({ 
       executive: user,
+      onboardingEmailSent,
       message: isNewExecutive 
-        ? `Executive account created successfully${email ? ' and onboarding email sent' : ''}`
+        ? `Executive account created successfully${onboardingEmailSent ? ' and onboarding email sent' : '; onboarding email could not be sent'}`
         : 'Executive already exists'
     });
   } catch (err) {
+    if (err.code === 11000) {
+      const field = Object.hasOwn(err.keyPattern || {}, 'phoneNumber') ? 'phoneNumber'
+        : Object.hasOwn(err.keyPattern || {}, 'email') ? 'email' : 'unknown';
+      console.warn('Executive creation duplicate key', { field });
+      const message = field === 'phoneNumber' ? 'This phone number is already registered'
+        : field === 'email' ? 'This email is already registered'
+          : 'A unique database field conflicts with an existing account';
+      return res.status(409).json({ message });
+    }
     return next(err);
   }
 }
 
 async function assignTask(req, res, next) {
   try {
-    const { orderId, executiveId, taskType } = req.body;
+    const { orderId, executiveId, taskType, serviceDate, reason } = req.body;
     if (!isObjectId(orderId) || !isObjectId(executiveId) || !taskType) {
       return res.status(400).json({ message: 'orderId, executiveId, taskType are required' });
     }
@@ -531,34 +550,22 @@ async function assignTask(req, res, next) {
     }
 
     const exec = await User.findById(new mongoose.Types.ObjectId(executiveId));
-    if (!exec || exec.role !== 'executive') {
+    if (!exec || exec.role !== 'executive' || exec.isActive === false) {
       return res.status(404).json({ message: 'Executive not found' });
     }
 
-    let task;
-    const session = await mongoose.startSession();
-    try {
-      await session.withTransaction(async () => {
-        await Task.updateMany({
-          orderId: order._id,
-          status: { $in: ['pending', 'in-progress'] },
-        }, { $set: { status: 'cancelled' }, $inc: { __v: 1 } }, { session });
-
-        order.executiveId = exec._id;
-        order.status = 'assigned';
-        order.increment();
-        await order.save({ session });
-
-        [task] = await Task.create([{
-          orderId: order._id,
-          executiveId: exec._id,
-          taskType,
-          status: 'pending',
-        }], { session });
-      });
-    } finally {
-      await session.endSession();
-    }
+    const dateKey = taskType === 'pickup'
+      ? (serviceDate || order.tradeInDetails?.schedule?.dateKey || (order.tradeInDetails?.pickupSlot?.date && dateKeyAt(new Date(order.tradeInDetails.pickupSlot.date))))
+      : serviceDate;
+    if (!isDateKey(dateKey)) return res.status(400).json({ message: 'Choose a service day before assigning.' });
+    if (reason !== undefined && (typeof reason !== 'string' || reason.length > 300)) return res.status(400).json({ message: 'Reason must be 300 characters or fewer.' });
+    const assignment = await assignOrder({ orderId: order._id, dateKey, executiveId: exec._id, taskType, actor: 'admin', reason: reason?.trim() || '' });
+    if (!assignment) return res.status(409).json({ message: 'Executive is off duty, has untracked legacy tasks, or has reached the daily limit. Check the schedule board.' });
+    const { task } = assignment;
+    if (assignment.unchanged) return res.json({ task, unchanged: true });
+    order.executiveId = exec._id;
+    order.status = 'assigned';
+    if (order.isTradeIn) order.tradeInDetails.pickupSlot = assignment.order.tradeInDetails.pickupSlot;
 
     // Send email to executive with customer details
     if (exec.email) {
@@ -613,18 +620,16 @@ async function assignTask(req, res, next) {
     if (customerEmail) {
       const customerName = order.customerId?.name || 'Customer';
       const execName = exec.name || 'Executive';
-      const execPhone = exec.phoneNumber || 'Not provided';
-      const execEmail = exec.email || 'Not provided';
       const tradeInDetails = order.tradeInDetails || {};
       const pickupSlot = tradeInDetails.pickupSlot;
       const slotDate = pickupSlot?.date ? new Date(pickupSlot.date) : null;
       const slotDateLabel = slotDate
         ? slotDate.toLocaleDateString('en-IN', { weekday: 'long', month: 'short', day: 'numeric' })
         : null;
-      const scheduleDateText = slotDateLabel || tradeInDetails.preferredSlot || 'Flexible window';
+      const scheduleDateText = slotDateLabel || dateKey;
       const scheduleLine = `Your device inspection is scheduled on: ${scheduleDateText}.`;
       
-      const htmlContent = getExecutiveAssignmentHtml(order, execName, execPhone);
+      const htmlContent = getExecutiveAssignmentHtml(order, execName);
       const customerEmailText = 
         `Hi ${customerName},\n\n` +
         `Great news! We have assigned an executive for your order.\n\n` +
@@ -634,12 +639,11 @@ async function assignTask(req, res, next) {
         `Task: ${taskType === 'pickup' ? 'Pickup from your address' : 'Delivery to your address'}\n\n` +
         `ASSIGNED EXECUTIVE:\n` +
         `Name: ${execName}\n` +
-        `Phone: ${execPhone}\n` +
-        `Email: ${execEmail}\n\n` +
+        `\n` +
         `${scheduleLine}\n\n` +
         `Our executive will reach your address soon and contact you to schedule the ${taskType}.\n` +
         `Please keep your phone handy.\n\n` +
-        `If you have any questions, feel free to contact the executive directly.\n\n` +
+        `If you have any questions, contact Phoneify support from your order.\n\n` +
         `Thank you for choosing Phoneify!\n\n` +
         `- Team Phoneify`;
 
@@ -1157,6 +1161,7 @@ async function approveCancellationRequest(req, res, next) {
     order.status = 'cancelled';
 
     await order.save();
+    await releaseHeldReservation(order._id);
     await reconcileTasksForOrder(order);
     if (!wasCancelled) await releasePurchaseReservation(order);
 

@@ -10,6 +10,11 @@ export async function updateTaskStatus(payload) {
   return data;
 }
 
+export async function reportUnavailableToday(taskId, reason) {
+  const { data } = await api.post(`/api/executive/tasks/${taskId}/unavailable-today`, { reason });
+  return data;
+}
+
 export async function getVerificationOrders() {
   const { data } = await api.get('/api/executive/verification-orders');
   return data;

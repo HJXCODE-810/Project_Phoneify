@@ -11,6 +11,7 @@ const {
 	acceptCounterOffer,
 	uploadIdDocument,
 	getIdVerificationStatus,
+	previewMyIdDocument,
 	deleteIdDocument,
 	updatePickupSlot,
 	requestCancellation,
@@ -29,6 +30,7 @@ router.post('/negotiation/accept-counter', authenticate, authorize('customer'), 
 // ID verification endpoints
 router.post('/id-verification/upload', authenticate, authorize('customer'), customerLimiter, uploadIdDocument);
 router.get('/id-verification/status', authenticate, authorize('customer'), customerLimiter, getIdVerificationStatus);
+router.get('/id-verification/preview', authenticate, authorize('customer'), customerLimiter, previewMyIdDocument);
 router.delete('/id-verification/delete', authenticate, authorize('customer'), customerLimiter, deleteIdDocument);
 
 // Pickup slot management endpoints

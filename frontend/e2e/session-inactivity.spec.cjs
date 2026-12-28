@@ -17,12 +17,6 @@ async function seedSession(page) {
 
 test('OTP login starts a fresh idle period even with an old timestamp', async ({ context, page }) => {
   await mockDemoApi(context);
-  const dialogs = [];
-  page.on('dialog', async (dialog) => {
-    const message = dialog.message();
-    await dialog.accept();
-    dialogs.push(message);
-  });
   await page.route('**/api/auth/send-otp', (route) => route.fulfill({ json: { ok: true } }));
   await page.route('**/api/auth/verify-otp', (route) => route.fulfill({ json: { token: 'synthetic-session', user: customer } }));
   await page.goto('/login');
@@ -33,18 +27,14 @@ test('OTP login starts a fresh idle period even with an old timestamp', async ({
   await page.getByRole('button', { name: 'Verify OTP' }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect.poll(() => page.evaluate(() => Date.now() - Number(localStorage.getItem('lastActivity')))).toBeLessThan(minute);
-  await expect.poll(() => dialogs.some((message) => message.includes('Login Successful'))).toBe(true);
-  expect(dialogs.some((message) => message.includes('inactivity'))).toBe(false);
+  const notice = page.getByRole('dialog');
+  await expect(notice).toContainText('Login Successful');
+  await expect(notice).not.toContainText('inactivity');
+  await notice.getByRole('button', { name: 'OK' }).click();
 });
 
 test('cross-tab activity extends the deadline and true inactivity still logs out', async ({ context, page }) => {
   await mockDemoApi(context);
-  const dialogs = [];
-  page.on('dialog', async (dialog) => {
-    const message = dialog.message();
-    await dialog.accept();
-    dialogs.push(message);
-  });
   await page.clock.install();
   await seedSession(page);
   await page.clock.fastForward(27 * minute);
@@ -64,7 +54,9 @@ test('cross-tab activity extends the deadline and true inactivity still logs out
   await expect(page.getByRole('button', { name: 'Stay signed in' })).toHaveCount(0);
   await page.clock.fastForward(30 * minute + 5000);
   await expect(page).toHaveURL(/\/login$/);
-  await expect.poll(() => dialogs.some((message) => message.includes('30 minutes of inactivity'))).toBe(true);
+  const notice = page.getByRole('dialog');
+  await expect(notice).toContainText('30 minutes of inactivity');
+  await notice.getByRole('button', { name: 'OK' }).click();
 });
 
 test('a late 401 from an old session does not end a new login', async ({ context, page }) => {

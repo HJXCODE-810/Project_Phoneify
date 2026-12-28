@@ -14,6 +14,8 @@ const shimmerBg = 'bg-gradient-to-br from-emerald-500/10 to-teal-500/20';
 const SellPage = () => {
   const user = getUser();
   const queryClient = useQueryClient();
+  const submissionKey = useRef(crypto.randomUUID());
+  const [scheduleState, setScheduleState] = useState('');
   const sellOrdersQueryKey = queryKeys.memberSellOrders(getQueryUserId(user));
   const sellFlowQuery = useQuery({
     queryKey: queryKeys.sellCatalogFlow,
@@ -188,12 +190,14 @@ const SellPage = () => {
         payoutMethod: 'UPI (manual payout)',
         preferredSlot: selectedSlot?.dayName || 'Flexible window',
         pickupDate: selectedDate,
+        submissionKey: submissionKey.current,
         notes: form.notes,
         accessories: accessoriesArray,
       };
       const response = await submitSellRequest(payload);
       await queryClient.invalidateQueries({ queryKey: sellOrdersQueryKey });
       setLockedQuote(response.quote || lockedQuote);
+      setScheduleState(response.order?.tradeInDetails?.schedule?.state || 'needs-admin-review');
       setStep('success');
 
     } catch (err) {
@@ -703,6 +707,7 @@ const SellPage = () => {
                     >
                       <p className="font-semibold text-gray-900">{dateOption.dayName}</p>
                       <p className="text-sm text-gray-600 mt-1">{dateOption.date}</p>
+                      <p className={`text-xs mt-1 ${dateOption.available ? 'text-emerald-700' : 'text-amber-700'}`}>{dateOption.available ? 'Executive capacity available now' : 'Team will confirm availability'}</p>
                       {selectedDate === dateOption.date && (
                         <p className="text-emerald-600 text-sm font-semibold mt-2">Selected ✓</p>
                       )}
@@ -714,7 +719,7 @@ const SellPage = () => {
               {/* Selected Date Display */}
               {selectedDate && (
                 <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4">
-                  <p className="text-sm font-semibold text-blue-800 mb-1">Scheduled Pickup</p>
+                  <p className="text-sm font-semibold text-blue-800 mb-1">Requested pickup day</p>
                   <p className="text-gray-900 font-semibold">
                     {availableDates.find(d => d.date === selectedDate)?.dayName}
                   </p>
@@ -859,7 +864,7 @@ const SellPage = () => {
             <div className="text-5xl mb-6">🎉</div>
             <h3 className="text-4xl font-bold mb-4">Order placed</h3>
             <p className="text-white/80 mb-8">
-              Your order has been placed successfully. You'll receive a confirmation email and our executive will contact you shortly.
+              {scheduleState === 'assigned' ? 'An executive has been assigned for your chosen day. The arrival time will be confirmed.' : 'Your request is awaiting pickup scheduling review. We will confirm the day and executive.'} You'll receive a confirmation email.
             </p>
             <div className="bg-white/10 rounded-3xl p-8">
               <p className="uppercase text-xs tracking-[0.4em] text-emerald-300">Estimated trade-in offer</p>

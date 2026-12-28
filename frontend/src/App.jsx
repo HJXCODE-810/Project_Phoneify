@@ -1,3 +1,4 @@
+import { notify } from './utils/dialogs';
 import { Suspense, lazy, useEffect, useLayoutEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import Navbar from './components/Navbar';
@@ -25,6 +26,7 @@ const ExecutiveVerificationPage = lazy(() => import('./pages/ExecutiveVerificati
 const ProjectDemoPage = lazy(() => import('./pages/ProjectDemoPage'));
 const InstallPage = lazy(() => import('./pages/InstallPage'));
 const AriaPage = lazy(() => import('./pages/AriaPage'));
+const SupportPage = lazy(() => import('./pages/SupportPage'));
 
 function App() {
   const user = getUser();
@@ -46,8 +48,7 @@ function App() {
   useEffect(() => {
     if (user && getUser() && isTokenExpired()) {
       logout();
-      alert('🔒 Your session has expired. Please login again.');
-      window.location.replace('/login');
+      void notify('🔒 Your session has expired. Please login again.').then(() => window.location.replace('/login'));
     }
   }, [location.pathname, user]);
 
@@ -123,6 +124,7 @@ function App() {
               } 
             />
             <Route path="/buy" element={<BuyPage />} />
+            <Route path="/support/order/:orderId" element={<ProtectedRoute allowedRoles={['customer']}><SupportPage /></ProtectedRoute>} />
             
             {/* Admin Route */}
             <Route 

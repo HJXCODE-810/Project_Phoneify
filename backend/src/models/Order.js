@@ -77,11 +77,26 @@ const orderSchema = new mongoose.Schema(
         selectedAt: { type: Date, default: Date.now },
         executiveConfirmedAt: { type: Date },
       },
+      schedule: {
+        state: { type: String, enum: ['needs-admin-review', 'assigned', 'completed', 'cancelled'] },
+        dateKey: { type: String },
+        priority: { type: Boolean, default: false },
+        priorityReason: { type: String, trim: true },
+        exceptionReason: { type: String, trim: true },
+        assignmentHistory: [{
+          executiveId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+          dateKey: { type: String },
+          assignedAt: { type: Date },
+          assignedBy: { type: String, enum: ['system', 'admin'] },
+          reason: { type: String, trim: true },
+        }],
+      },
+      submissionKey: { type: String, trim: true },
       slotUpdates: [
         {
           previousDate: { type: Date },
           newDate: { type: Date, required: true },
-          updatedBy: { type: String, enum: ['customer', 'executive'], required: true },
+          updatedBy: { type: String, enum: ['customer', 'executive', 'admin'], required: true },
           reason: { type: String, trim: true },
           updatedAt: { type: Date, default: Date.now },
           executiveNotifiedAt: { type: Date },
@@ -165,6 +180,11 @@ const orderSchema = new mongoose.Schema(
     },
   },
   { timestamps: true, optimisticConcurrency: true }
+);
+
+orderSchema.index(
+  { customerId: 1, 'tradeInDetails.submissionKey': 1 },
+  { unique: true, partialFilterExpression: { 'tradeInDetails.submissionKey': { $type: 'string' } } }
 );
 
 module.exports = mongoose.model('Order', orderSchema);

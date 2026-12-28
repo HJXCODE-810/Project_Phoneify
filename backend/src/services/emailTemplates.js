@@ -466,7 +466,7 @@ function getExecutiveTaskHtml(order, taskType, customerName, customerPhone, cust
   const pickupSlot = tradeInDetails.pickupSlot;
   const slotDate = pickupSlot?.date ? new Date(pickupSlot.date) : null;
   const slotDateLabel = slotDate
-    ? slotDate.toLocaleDateString('en-IN', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })
+    ? slotDate.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })
     : null;
   
   const content = `
@@ -526,13 +526,13 @@ function getExecutiveTaskHtml(order, taskType, customerName, customerPhone, cust
       
       ${slotDateLabel ? `
       <div style="background-color: #ecfdf5; border-radius: 12px; padding: 25px; margin: 0 0 30px 0; border-left: 4px solid #10b981;">
-        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📅 Scheduled Date Slot</h3>
+        <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📅 Service day</h3>
         <div style="background-color: #d1fae5; border-radius: 8px; padding: 15px;">
           <p style="color: #10b981; font-size: 16px; margin: 0 0 8px 0; font-weight: 600;">
             📆 ${slotDateLabel}
           </p>
           <p style="color: #065f46; font-size: 13px; margin: 0;">
-            <strong>⏰ Arrival Window:</strong> The executive should reach the customer’s doorstep within <strong>3 hours</strong> on the assigned day.
+            <strong>⏰ Arrival Window:</strong> Please confirm an arrival time within 8 AM–8 PM IST.
           </p>
         </div>
       </div>
@@ -557,14 +557,14 @@ function getExecutiveTaskHtml(order, taskType, customerName, customerPhone, cust
 }
 
 // Executive Assignment Email Template (sent to customer)
-function getExecutiveAssignmentHtml(order, executiveName, executivePhone) {
+function getExecutiveAssignmentHtml(order, executiveName) {
   const orderId = order._id.toString().slice(-8).toUpperCase();
   const isTradeIn = order.isTradeIn || order.type === 'trade-in';
   const tradeInDetails = order.tradeInDetails || {};
   const pickupSlot = tradeInDetails.pickupSlot;
   const slotDate = pickupSlot?.date ? new Date(pickupSlot.date) : null;
   const slotDateLabel = slotDate
-    ? slotDate.toLocaleDateString('en-IN', { weekday: 'long', month: 'short', day: 'numeric' })
+    ? slotDate.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', month: 'short', day: 'numeric' })
     : null;
   const scheduleDateText = slotDateLabel || tradeInDetails.preferredSlot || 'Flexible window';
   const scheduleCopy = `Your device inspection is scheduled on: <strong>${scheduleDateText}</strong>.`;
@@ -585,9 +585,6 @@ function getExecutiveAssignmentHtml(order, executiveName, executivePhone) {
           </tr>
         </table>
         <h3 style="color: white; font-size: 20px; margin: 0 0 10px 0;">${executiveName}</h3>
-        <p style="color: rgba(255,255,255,0.9); font-size: 16px; margin: 0;">
-          📞 <a href="tel:${executivePhone}" style="color: white; text-decoration: none; font-weight: 600;">${executivePhone}</a>
-        </p>
       </div>
 
       <div style="background-color: #f9fafb; border-radius: 12px; padding: 25px; margin: 0 0 30px 0;">
@@ -608,10 +605,10 @@ function getExecutiveAssignmentHtml(order, executiveName, executivePhone) {
         ${slotDate ? `
         <div style="background-color: #d1fae5; border-radius: 8px; padding: 15px; margin-top: 10px; border-left: 3px solid #10b981;">
           <p style="color: #047857; font-size: 13px; margin: 0 0 8px 0; font-weight: 600;">
-            ⏰ 2-Day Window Validity
+            ⏰ Arrival time
           </p>
           <p style="color: #065f46; font-size: 13px; margin: 0 0 8px 0;">
-            The executive will reach your doorstep within <strong>3 hours</strong> on the assigned day.
+            Your executive will confirm an arrival time within 8 AM–8 PM IST.
           </p>
           <p style="color: #065f46; font-size: 13px; margin: 0;">
             If you need to change the day, you can extend the slot or cancel the order from your dashboard.

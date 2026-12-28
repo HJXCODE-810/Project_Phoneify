@@ -1,10 +1,11 @@
+import { notify, promptDialog } from '../utils/dialogs';
 import { useState } from 'react';
 import { pollingInterval } from '../utils/apiRateLimit';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Button from '../components/Button';
 import DelayedLoadingSpinner from '../components/DelayedLoadingSpinner';
 import NotesCard from '../components/NotesCard';
-import { getExecutiveTasks, updateTaskStatus, submitVerification } from '../api/executive';
+import { getExecutiveTasks, updateTaskStatus, reportUnavailableToday, submitVerification } from '../api/executive';
 import { getUser } from '../api/client';
 import PhoneCatalogImage from '../components/PhoneCatalogImage';
 import ExecutiveDeclaredAnswers from '../components/ExecutiveDeclaredAnswers';
@@ -16,6 +17,7 @@ import { validateSellAnswers, toggleSellAnswer, computeConditionAdjustedLocalQuo
 const buildPickupSlotCopy = (slot) => {
   if (!slot?.date) return null;
   const displayDate = new Date(slot.date).toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
     weekday: 'long',
     month: 'short',
     day: 'numeric',
@@ -25,7 +27,7 @@ const buildPickupSlotCopy = (slot) => {
         month: 'short',
         day: 'numeric',
       })}`
-    : 'Customer-selected within 2-day window';
+    : 'Arrival time to be confirmed (8 AM–8 PM IST)';
   return { displayDate, context };
 };
 
@@ -84,6 +86,19 @@ const ExecutiveVerificationPage = () => {
     }
   };
 
+  const handleUnavailableToday = async (task) => {
+    const reason = await promptDialog('Why can you not cover this pickup day? Admin will be notified.');
+    if (!reason?.trim()) return;
+    setUpdatingTaskId(task._id);
+    setTaskError('');
+    try {
+      await reportUnavailableToday(task._id, reason.trim());
+      await queryClient.invalidateQueries({ queryKey: worklistQueryKey });
+    } catch (err) {
+      setTaskError(err.response?.data?.message || 'Could not report unavailability.');
+    } finally { setUpdatingTaskId(null); }
+  };
+
   const handleVerify = (order) => {
     setSelectedOrder(order);
     const declaredAnswers = order.tradeInDetails?.rawAnswers || {};
@@ -130,7 +145,7 @@ const ExecutiveVerificationPage = () => {
         additionalDamages: [],
       });
 
-      alert('Inspection submitted. Admin will review the IMEI and condition based offer.');
+      notify('Inspection submitted. Admin will review the IMEI and condition based offer.');
       setSelectedOrder(null);
       setVerificationForm({
         imeiNumber: '',
@@ -243,11 +258,12 @@ const ExecutiveVerificationPage = () => {
                     </div>
                     {order && <p className="mt-3 text-sm text-gray-700">Customer: {order.customerId?.name || order.tradeInDetails?.customerName || 'Customer'}{order.customerId?.phoneNumber ? ` · ${order.customerId.phoneNumber}` : ''}</p>}
                     {address && <p className="mt-2 text-sm text-gray-700">Address: {address}</p>}
-                    {order?.tradeInDetails?.pickupSlot?.date && <p className="mt-2 text-sm text-gray-600">Pickup: {new Date(order.tradeInDetails.pickupSlot.date).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</p>}
+                    {order?.tradeInDetails?.pickupSlot?.date && <p className="mt-2 text-sm text-gray-600">Pickup day: {new Date(order.tradeInDetails.pickupSlot.date).toLocaleDateString('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' })}</p>}
                     {!order && <p className="mt-3 text-sm text-red-700">The linked order is unavailable. Contact an admin before proceeding.</p>}
                     {order && !closed && (
                       <div className="mt-4 flex gap-2">
                         {task.status === 'pending' && <button onClick={() => handleTaskStatus(task, 'in-progress')} disabled={updatingTaskId === task._id} className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">Start task</button>}
+                        {tradeIn && task.status === 'pending' && task.reservationState === 'held' && <button onClick={() => handleUnavailableToday(task)} disabled={updatingTaskId === task._id} className="rounded-lg border border-amber-500 px-3 py-2 text-sm font-semibold text-amber-800 disabled:opacity-50">Unavailable on this day</button>}
                         <button onClick={() => handleTaskStatus(task, 'completed')} disabled={updatingTaskId === task._id} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">{updatingTaskId === task._id ? 'Saving…' : 'Mark complete'}</button>
                       </div>
                     )}
@@ -552,7 +568,7 @@ const ExecutiveVerificationPage = () => {
                         const model = tradeIn.model || catalogDevice.displayName || catalogDevice.model || 'Trade-in device';
                         const pickupSlot = tradeIn.pickupSlot;
                         const pickupDate = pickupSlot?.date
-                          ? new Date(pickupSlot.date).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+                          ? new Date(pickupSlot.date).toLocaleDateString('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' })
                           : tradeIn.preferredSlot || 'Pickup time not recorded';
                         const isClosed = ['completed', 'delivered', 'cancelled', 'cancelled-by-customer'].includes(order.status);
                         return (

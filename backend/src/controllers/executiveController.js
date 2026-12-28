@@ -6,6 +6,9 @@ const { releasePurchaseReservation } = require('../services/inventoryService');
 const { reconcileTaskForOrder, reconcileTasksForOrder } = require('../services/executiveTaskLifecycle');
 const { hasPendingCancellationRequest, isTerminalOrderStatus } = require('../services/orderStatusPolicy');
 const { sendEmail } = require('../services/emailService');
+const { releaseHeldReservation, consumeHeldReservation } = require('../services/pickupSchedulingService');
+const { assignWaitingOrders } = require('../services/pickupSchedulingService');
+const ExecutiveScheduleDay = require('../models/ExecutiveScheduleDay');
 const {
   calculateConditionAdjustedQuote,
   fetchQuestions,
@@ -68,8 +71,12 @@ async function updateTaskStatus(req, res, next) {
     if (task.taskType !== (order.isTradeIn ? 'pickup' : 'delivery') || order.status !== 'assigned') {
       return res.status(409).json({ message: 'This task does not match the current order workflow' });
     }
+    if (order.isTradeIn && status === 'cancelled') {
+      return res.status(409).json({ message: 'Report unavailability or contact admin; an executive cannot cancel the customer trade-in.' });
+    }
 
     task.status = status;
+    if ((status === 'in-progress' || status === 'completed') && task.reservationState === 'held') task.reservationState = 'consumed';
     await task.save();
 
     if (order) {
@@ -81,6 +88,7 @@ async function updateTaskStatus(req, res, next) {
       if (status === 'cancelled' && !wasCancelled) {
         order.status = 'cancelled';
         await order.save();
+        await releaseHeldReservation(order._id);
         await releasePurchaseReservation(order);
       } else {
         await order.save();
@@ -91,6 +99,57 @@ async function updateTaskStatus(req, res, next) {
     return res.json({ task });
   } catch (err) {
     return next(err);
+  }
+}
+
+async function reportUnavailableToday(req, res, next) {
+  try {
+    const { taskId } = req.params;
+    const reason = req.body?.reason;
+    if (!isObjectId(taskId) || typeof reason !== 'string' || !reason.trim() || reason.length > 300) {
+      return res.status(400).json({ message: 'Task and a short reason are required.' });
+    }
+    const session = await mongoose.startSession();
+    let dateKey;
+    let orderId;
+    try {
+      await session.withTransaction(async () => {
+        const task = await Task.findById(taskId).session(session);
+        if (!task || String(task.executiveId) !== String(req.user.id) || task.taskType !== 'pickup' || task.status !== 'pending' || task.reservationState !== 'held') {
+          const error = new Error('Only an unstarted pickup assigned to you can be reported unavailable.'); error.statusCode = 409; throw error;
+        }
+        const order = await Order.findById(task.orderId).session(session);
+        if (!order || !order.isTradeIn || order.status !== 'assigned' || String(order.executiveId) !== String(req.user.id)) {
+          const error = new Error('This pickup is no longer assigned to you.'); error.statusCode = 409; throw error;
+        }
+        dateKey = task.serviceDateKey;
+        orderId = order._id;
+        task.status = 'cancelled';
+        task.reservationState = 'released';
+        await task.save({ session });
+        const released = await ExecutiveScheduleDay.updateOne({ executiveId: task.executiveId, dateKey, booked: { $gt: 0 } }, { $inc: { booked: -1 }, $set: { onDuty: false } }, { session });
+        if (!released.modifiedCount) { const error = new Error('Scheduling capacity needs admin review.'); error.statusCode = 409; throw error; }
+        order.executiveId = undefined;
+        order.status = 'pending';
+        order.tradeInDetails.schedule.state = 'needs-admin-review';
+        order.tradeInDetails.schedule.exceptionReason = `Executive unavailable: ${reason.trim()}`;
+        await order.save({ session });
+      });
+    } finally { await session.endSession(); }
+    await assignWaitingOrders(dateKey).catch(() => {});
+    const currentOrder = await Order.findById(orderId);
+    if (currentOrder?.status === 'pending') {
+      const customer = await require('../models/User').findById(currentOrder.customerId);
+      const customerEmail = currentOrder.tradeInDetails?.contactEmail || customer?.email;
+      if (customerEmail) await sendEmail(customerEmail, 'Pickup scheduling update - Phoneify',
+        `Your pickup on ${dateKey} needs a new executive. Phoneify is reviewing availability and will confirm an updated plan.`).catch(() => {});
+    }
+    if (process.env.ADMIN_NOTIFICATION_EMAIL) await sendEmail(process.env.ADMIN_NOTIFICATION_EMAIL, 'Pickup needs reassignment',
+      `Order #${String(orderId).slice(-8).toUpperCase()} needs reassignment. Executive reported unavailable for ${dateKey}. Review their other tasks for that day. Reason: ${reason.trim()}`).catch(() => {});
+    return res.json({ message: 'Availability reported. The pickup is being reassigned or reviewed by admin.' });
+  } catch (error) {
+    if (error.statusCode) return res.status(error.statusCode).json({ message: error.message });
+    return next(error);
   }
 }
 
@@ -233,6 +292,7 @@ async function submitVerification(req, res, next) {
     order.status = 'in-verification';
 
     await order.save();
+    if (order.tradeInDetails?.schedule?.state === 'assigned') await consumeHeldReservation(order._id);
     await reconcileTasksForOrder(order);
 
     // Send admin notification when IMEI is first submitted
@@ -285,6 +345,7 @@ async function submitVerification(req, res, next) {
 module.exports = {
   getTasks,
   updateTaskStatus,
+  reportUnavailableToday,
   getVerificationOrders,
   submitVerification,
 };
