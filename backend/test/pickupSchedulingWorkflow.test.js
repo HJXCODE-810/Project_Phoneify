@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { afterEach, test } = require('node:test');
 const mongoose = require('mongoose');
+require('./helpers/mockPrisma');
 process.env.ADMIN_NOTIFICATION_EMAIL = '';
 const Order = require('../src/models/Order');
 const Task = require('../src/models/Task');
@@ -23,9 +24,9 @@ const otherExecutiveId = new mongoose.Types.ObjectId('000000000000000000000102')
 function mockDatabase({ orders, days, tasks = [], limit = 2 }) {
   mongoose.startSession = async () => ({ async withTransaction(work) { await work(); }, async endSession() {} });
   PickupScheduleSettings.findById = () => ({ lean: async () => ({ dailyLimit: limit, leadHours: 6 }) });
-  ExecutiveScheduleDay.find = (filter) => ({ lean: async () => days.filter((day) => day.dateKey === filter.dateKey && day.onDuty && day.booked < limit) });
+  ExecutiveScheduleDay.find = (filter) => ({ lean: async () => days.filter((day) => day.dateKey === filter.dateKey.$eq && day.onDuty && day.booked < limit) });
   ExecutiveScheduleDay.findOneAndUpdate = async (filter) => {
-    const day = days.find((item) => String(item._id) === String(filter._id) && item.dateKey === filter.dateKey);
+    const day = days.find((item) => String(item._id) === String(filter._id) && item.dateKey === filter.dateKey.$eq);
     if (!day || !day.onDuty || day.booked >= limit) return null;
     day.booked += 1;
     day.lastAssignedAt = new Date();
@@ -64,6 +65,14 @@ test('IST eligibility handles the lead time, close of business, and midnight', (
   assert.equal(getAvailablePickupDates(2, { now: new Date('2026-12-28T17:30:00Z') })[0].date, '2026-12-29');
   assert.equal(validateDateSelection(addDays(today, 7), { now: atEleven }).valid, false);
   assert.equal(validateDateSelection('2026-02-30', { now: atEleven }).valid, false);
+});
+
+test('scheduling rejects query operators and oversized dates before querying storage', async () => {
+  for (const dateKey of [{ $ne: null }, ['2026-12-28'], 'x'.repeat(100000)]) {
+    assert.deepEqual(await schedule.getCandidates(dateKey, 2), []);
+    assert.equal(await schedule.assignWaitingOrders(dateKey), 0);
+    await assert.rejects(schedule.assignOrder({ orderId: 'unused', dateKey }), /valid service day/);
+  }
 });
 
 test('least booked wins, then least recently assigned and stable executive ID', () => {

@@ -192,11 +192,13 @@ async function sendMessage(req, res, next) {
       return res.status(409).json({ message: 'Conversation is closed and its messages have expired' });
     }
     const { text, clientMessageId } = req.body || {};
+    const senderId = req.user.id;
+    if (typeof senderId !== 'string' || !isObjectId(senderId)) return res.status(401).json({ message: 'Unauthorized' });
     const cleanText = typeof text === 'string' ? text.trim() : '';
-    if (!cleanText || cleanText.length > MESSAGE_LIMIT || !validClientMessageId(clientMessageId)) {
+    if (typeof clientMessageId !== 'string' || !cleanText || cleanText.length > MESSAGE_LIMIT || !validClientMessageId(clientMessageId)) {
       return res.status(400).json({ message: 'Message must be 1–2000 characters with a valid client message ID' });
     }
-    const duplicateFilter = { conversationId: conversation._id, senderId: req.user.id, clientMessageId };
+    const duplicateFilter = { conversationId: conversation._id, senderId: { $eq: senderId }, clientMessageId: { $eq: clientMessageId } };
     const existing = await SupportMessage.findOne(duplicateFilter);
     if (existing) return res.json({ message: messageView(existing), duplicate: true });
     if (conversation.status !== 'open') return res.status(409).json({ message: 'Conversation is closed' });
@@ -217,7 +219,7 @@ async function sendMessage(req, res, next) {
             throw error;
           }
           [saved] = await SupportMessage.create([{
-            conversationId: conversation._id, senderId: req.user.id,
+            conversationId: conversation._id, senderId,
             senderRole: req.user.role, text: cleanText, clientMessageId,
           }], { session });
         });

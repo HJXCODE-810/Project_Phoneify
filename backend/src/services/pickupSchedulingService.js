@@ -5,7 +5,7 @@ const User = require('../models/User');
 const ExecutiveScheduleDay = require('../models/ExecutiveScheduleDay');
 const PickupScheduleSettings = require('../models/PickupScheduleSettings');
 const { sendEmail } = require('./emailService');
-const { validateDateSelection, getAvailablePickupDates } = require('../utils/slotUtils');
+const { validateDateSelection, getAvailablePickupDates, isDateKey } = require('../utils/slotUtils');
 
 const DEFAULT_SETTINGS = { dailyLimit: 3, leadHours: 6 };
 
@@ -24,7 +24,8 @@ function rankCandidates(days, lastAssignedByExecutive = new Map()) {
 }
 
 async function getCandidates(dateKey, limit) {
-  const days = await ExecutiveScheduleDay.find({ dateKey, onDuty: true, booked: { $lt: limit } }).lean();
+  if (typeof dateKey !== 'string' || !isDateKey(dateKey)) return [];
+  const days = await ExecutiveScheduleDay.find({ dateKey: { $eq: dateKey }, onDuty: true, booked: { $lt: limit } }).lean();
   if (!days.length) return [];
   const active = await User.find({ _id: { $in: days.map((day) => day.executiveId) }, role: 'executive', isActive: { $ne: false } }).select('_id').lean();
   const ids = new Set(active.map((user) => String(user._id)));
@@ -54,6 +55,7 @@ function scheduleConflict(message) {
 }
 
 async function assignOrder({ orderId, dateKey, executiveId, taskType = 'pickup', actor = 'system', reason = '' }) {
+  if (typeof dateKey !== 'string' || !isDateKey(dateKey)) throw scheduleConflict('Choose a valid service day before assigning.');
   const settings = await getSettings();
   if (taskType === 'pickup' && !validateDateSelection(dateKey, { leadHours: settings.leadHours }).valid) {
     throw scheduleConflict('This pickup day is no longer available. Choose another day.');
@@ -82,7 +84,7 @@ async function assignOrder({ orderId, dateKey, executiveId, taskType = 'pickup',
           return;
         }
         const reserved = await ExecutiveScheduleDay.findOneAndUpdate(
-          { _id: candidate._id, dateKey, onDuty: true, booked: { $lt: settings.dailyLimit } },
+          { _id: candidate._id, dateKey: { $eq: dateKey }, onDuty: true, booked: { $lt: settings.dailyLimit } },
           { $inc: { booked: 1 }, $set: { lastAssignedAt: new Date() } },
           { new: true, session }
         );
@@ -160,9 +162,10 @@ async function consumeHeldReservation(orderId) {
 }
 
 async function assignWaitingOrders(dateKey) {
+  if (typeof dateKey !== 'string' || !isDateKey(dateKey)) return 0;
   const settings = await getSettings();
   if (!validateDateSelection(dateKey, { leadHours: settings.leadHours }).valid) return 0;
-  const waiting = await Order.find({ isTradeIn: true, status: 'pending', 'tradeInDetails.schedule.state': 'needs-admin-review', 'tradeInDetails.schedule.dateKey': dateKey })
+  const waiting = await Order.find({ isTradeIn: true, status: 'pending', 'tradeInDetails.schedule.state': 'needs-admin-review', 'tradeInDetails.schedule.dateKey': { $eq: dateKey } })
     .sort({ 'tradeInDetails.schedule.priority': -1, createdAt: 1, _id: 1 }).select('_id').lean();
   let assigned = 0;
   for (const order of waiting) {

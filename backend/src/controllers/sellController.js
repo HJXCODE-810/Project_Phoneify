@@ -8,6 +8,16 @@ const { sendEmail } = require('../services/emailService');
 const { getTradeInCustomerConfirmationHtml, getTradeInInvoiceHtml, getIdUploadReminderHtml } = require('../services/emailTemplates');
 const { getAvailablePickupDates, formatDateInfo, validateDateSelection } = require('../utils/slotUtils');
 const { getSettings, getAvailableDays, assignWaitingOrders } = require('../services/pickupSchedulingService');
+const { isObjectId } = require('../utils/objectId');
+
+function validSubmissionKey(value) {
+  if (typeof value !== 'string' || value.length < 16 || value.length > 80) return false;
+  for (const char of value) {
+    if (!((char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') ||
+      (char >= '0' && char <= '9') || char === '-')) return false;
+  }
+  return true;
+}
 
 async function getSellCatalog(req, res, next) {
   try {
@@ -112,11 +122,11 @@ async function submitSellRequest(req, res, next) {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    if (submissionKey !== undefined && (typeof submissionKey !== 'string' || submissionKey.length < 16 || submissionKey.length > 80 || ![...submissionKey].every((char) => /[a-zA-Z0-9-]/.test(char)))) {
+    if (submissionKey !== undefined && !validSubmissionKey(submissionKey)) {
       return res.status(400).json({ message: 'Invalid submission key.' });
     }
     if (submissionKey) {
-      const existing = await Order.findOne({ customerId: user._id, 'tradeInDetails.submissionKey': submissionKey });
+      const existing = await Order.findOne({ customerId: user._id, 'tradeInDetails.submissionKey': { $eq: submissionKey } });
       if (existing) return res.status(200).json({ order: existing, quote: { basePrice: existing.tradeInDetails?.basePrice, calculatedPrice: existing.tradeInDetails?.calculatedPrice, breakdown: existing.tradeInDetails?.questionAnswers || [] } });
     }
     const quote = await calculateSellQuote({ deviceId, variantId, answers });
@@ -267,8 +277,10 @@ async function submitSellRequest(req, res, next) {
       },
     });
   } catch (error) {
-    if (error.code === 11000 && req.body?.submissionKey) {
-      const existing = await Order.findOne({ customerId: req.user.id, 'tradeInDetails.submissionKey': req.body.submissionKey });
+    const submissionKey = req.body?.submissionKey;
+    const customerId = req.user?.id;
+    if (error.code === 11000 && typeof customerId === 'string' && isObjectId(customerId) && typeof submissionKey === 'string' && validSubmissionKey(submissionKey)) {
+      const existing = await Order.findOne({ customerId: { $eq: customerId }, 'tradeInDetails.submissionKey': { $eq: submissionKey } });
       if (existing) return res.status(200).json({ order: existing, quote: { basePrice: existing.tradeInDetails?.basePrice, calculatedPrice: existing.tradeInDetails?.calculatedPrice, breakdown: existing.tradeInDetails?.questionAnswers || [] } });
     }
     if (error.statusCode) {

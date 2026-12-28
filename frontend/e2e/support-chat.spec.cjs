@@ -64,9 +64,12 @@ test('customer starts order chat and retries a failed send with the same ID', as
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Where is my pickup?');
   await page.getByRole('button', { name: 'Send message' }).click();
   await expect(page.getByRole('alert')).toContainText('Try again');
+  const retryResponse = page.waitForResponse((response) =>
+    response.url().endsWith(`/api/support/conversations/${conversationId}/messages`) && response.request().method() === 'POST');
   await page.getByRole('button', { name: 'Send message' }).click();
+  expect((await retryResponse).status()).toBe(201);
   await expect(page.getByText('Where is my pickup?')).toBeVisible();
-  expect(attempts).toHaveLength(2);
+  await expect.poll(() => attempts.length).toBe(2);
   expect(attempts[0]).toBe(attempts[1]);
 });
 

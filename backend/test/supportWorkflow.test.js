@@ -120,7 +120,10 @@ test('duplicate send returns the stored message, and closure winning rejects a n
   const clientMessageId = crypto.randomUUID();
   const saved = { _id: id(), conversationId, senderId: customerId, senderRole: 'customer', text: 'Help', clientMessageId, createdAt: new Date() };
   SupportConversation.findById = async () => ({ _id: conversationId, customerId, status: 'open' });
-  SupportMessage.findOne = async () => saved;
+  SupportMessage.findOne = async (filter) => {
+    assert.deepEqual(filter, { conversationId, senderId: { $eq: customerId }, clientMessageId: { $eq: clientMessageId } });
+    return saved;
+  };
   let sessions = 0;
   mongoose.startSession = async () => { sessions++; throw new Error('Should not start a transaction for a retry'); };
   const request = { user: { id: customerId, role: 'customer' }, params: { id: conversationId }, body: { text: 'Help', clientMessageId } };
@@ -133,6 +136,19 @@ test('duplicate send returns the stored message, and closure winning rejects a n
   mongoose.startSession = async () => ({ withTransaction: async (callback) => callback(), endSession: async () => {} });
   const rejected = await invoke(support.sendMessage, request);
   assert.equal(rejected.status, 409);
+});
+
+test('message IDs reject query objects and oversized strings before duplicate lookup', async () => {
+  const customerId = id();
+  const conversationId = id();
+  SupportConversation.findById = async () => ({ _id: conversationId, customerId, status: 'open' });
+  SupportMessage.findOne = async () => { throw new Error('Invalid IDs must not be queried'); };
+  for (const clientMessageId of [{ $ne: null }, ['valid-id'], 'x'.repeat(100000)]) {
+    const result = await invoke(support.sendMessage, {
+      user: { id: customerId, role: 'customer' }, params: { id: conversationId }, body: { text: 'Help', clientMessageId },
+    });
+    assert.equal(result.status, 400);
+  }
 });
 
 test('expired transcript cannot be returned by a duplicate send', async () => {

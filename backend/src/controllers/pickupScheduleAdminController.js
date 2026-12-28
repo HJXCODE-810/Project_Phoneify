@@ -11,12 +11,12 @@ const { sendEmail } = require('../services/emailService');
 async function getScheduleBoard(req, res, next) {
   try {
     const dateKey = req.query.date || dateKeyAt();
-    if (!isDateKey(dateKey) || dateKey < dateKeyAt() || dateKey >= addDays(dateKeyAt(), 7)) return res.status(400).json({ message: 'Choose a day in the next seven days.' });
+    if (typeof dateKey !== 'string' || !isDateKey(dateKey) || dateKey < dateKeyAt() || dateKey >= addDays(dateKeyAt(), 7)) return res.status(400).json({ message: 'Choose a day in the next seven days.' });
     const [settings, executives, days, waiting, overdue, legacyTasks] = await Promise.all([
       getSettings(),
       User.find({ role: 'executive' }).select('_id name email phoneNumber isActive').lean(),
-      ExecutiveScheduleDay.find({ dateKey }).lean(),
-      Order.find({ isTradeIn: true, status: 'pending', 'tradeInDetails.schedule.state': 'needs-admin-review', 'tradeInDetails.schedule.dateKey': dateKey })
+      ExecutiveScheduleDay.find({ dateKey: { $eq: dateKey } }).lean(),
+      Order.find({ isTradeIn: true, status: 'pending', 'tradeInDetails.schedule.state': 'needs-admin-review', 'tradeInDetails.schedule.dateKey': { $eq: dateKey } })
         .sort({ 'tradeInDetails.schedule.priority': -1, createdAt: 1, _id: 1 }).select('_id createdAt tradeInDetails.customerName tradeInDetails.schedule').lean(),
       Order.find({ isTradeIn: true, status: 'pending', 'tradeInDetails.schedule.state': 'needs-admin-review', 'tradeInDetails.schedule.dateKey': { $lt: dateKeyAt() } })
         .sort({ createdAt: 1, _id: 1 }).limit(100).select('_id createdAt tradeInDetails.customerName tradeInDetails.schedule').lean(),
@@ -50,13 +50,13 @@ async function updateScheduleSettings(req, res, next) {
 async function setExecutiveDuty(req, res, next) {
   try {
     const { executiveId, dateKey, onDuty } = req.body;
-    if (!isObjectId(executiveId) || !isDateKey(dateKey) || dateKey < dateKeyAt() || dateKey >= addDays(dateKeyAt(), 7) || typeof onDuty !== 'boolean') {
+    if (!isObjectId(executiveId) || typeof dateKey !== 'string' || !isDateKey(dateKey) || dateKey < dateKeyAt() || dateKey >= addDays(dateKeyAt(), 7) || typeof onDuty !== 'boolean') {
       return res.status(400).json({ message: 'Choose an executive, valid day, and duty status.' });
     }
     const executive = await User.findById(executiveId);
     if (!executive || executive.role !== 'executive' || !executive.isActive) return res.status(404).json({ message: 'Active executive not found.' });
     const day = await ExecutiveScheduleDay.findOneAndUpdate(
-      { executiveId: executive._id, dateKey },
+      { executiveId: executive._id, dateKey: { $eq: dateKey } },
       { $set: { onDuty }, $setOnInsert: { booked: 0 } },
       { new: true, upsert: true, runValidators: true }
     );

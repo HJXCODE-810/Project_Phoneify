@@ -48,3 +48,12 @@ test('submission endpoint independently rejects skipped answers, missing pickup 
   const stale = await invoke(submitSellRequest, { ...body, expectedEstimate: { basePrice: 10000, calculatedPrice: 9000 } });
   assert.equal(stale.code, 409);
 });
+
+test('submission keys reject query operators and oversized strings', async () => {
+  const body = { deviceId, variantId, customerName: 'Test customer', pickupAddress: 'Test address', declaredImeiNumber: '000000000000000', pickupDate: getAvailablePickupDates(2)[0].date };
+  for (const submissionKey of [{ $ne: null }, ['valid-key'], 'x'.repeat(100000), 'a'.repeat(15) + '!']) {
+    const result = await invoke(submitSellRequest, { ...body, submissionKey });
+    assert.equal(result.code, 400);
+    assert.equal(result.body.message, 'Invalid submission key.');
+  }
+});

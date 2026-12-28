@@ -12,6 +12,7 @@ export default function SupportConversationPanel({ conversation: initialConversa
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [error, setError] = useState('');
+  const [sendError, setSendError] = useState('');
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [summary, setSummary] = useState('');
@@ -93,6 +94,7 @@ export default function SupportConversationPanel({ conversation: initialConversa
     const text = draft.trim();
     if (!text || sending) return;
     setSending(true);
+    setSendError('');
     if (!sendIdRef.current) sendIdRef.current = crypto.randomUUID();
     try {
       const result = await sendSupportMessage(conversation.id, text, sendIdRef.current);
@@ -101,7 +103,7 @@ export default function SupportConversationPanel({ conversation: initialConversa
       sendIdRef.current = null;
       setError('');
       onChange?.(conversation);
-    } catch (cause) { setError(cause.response?.data?.message || 'Message was not confirmed. You can retry.'); }
+    } catch (cause) { setSendError(cause.response?.data?.message || 'Message was not confirmed. You can retry.'); }
     finally { setSending(false); }
   };
 
@@ -137,6 +139,7 @@ export default function SupportConversationPanel({ conversation: initialConversa
         </div>
       )}
       {error && <div role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error} <button type="button" className="underline" onClick={refresh}>Retry</button></div>}
+      {sendError && <div role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">{sendError}</div>}
       {loading ? <p role="status" className="py-8 text-center text-gray-600">Loading messages…</p> : (
         <>
           {nextBefore && <button type="button" onClick={loadOlder} disabled={loadingOlder} className="mb-3 text-sm font-semibold text-emerald-800 underline">{loadingOlder ? 'Loading…' : 'Load older messages'}</button>}
@@ -156,7 +159,7 @@ export default function SupportConversationPanel({ conversation: initialConversa
       {conversation.status === 'open' && (
         <form onSubmit={send} className="mt-4 space-y-2">
           <label htmlFor={`support-message-${conversation.id}`} className="text-sm font-semibold text-gray-800">Message</label>
-          <textarea id={`support-message-${conversation.id}`} value={draft} onChange={(event) => { setDraft(event.target.value); sendIdRef.current = null; }} maxLength={2000} rows={3} className="w-full rounded-lg border border-gray-300 p-3 text-gray-900" placeholder="Write your message" />
+          <textarea id={`support-message-${conversation.id}`} value={draft} disabled={sending} onChange={(event) => { setDraft(event.target.value); sendIdRef.current = null; }} maxLength={2000} rows={3} className="w-full rounded-lg border border-gray-300 p-3 text-gray-900" placeholder="Write your message" />
           <button type="submit" disabled={!draft.trim() || sending} className="rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white disabled:opacity-50">{sending ? 'Sending…' : 'Send message'}</button>
         </form>
       )}

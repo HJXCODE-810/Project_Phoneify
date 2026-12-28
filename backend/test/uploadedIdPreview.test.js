@@ -1,8 +1,8 @@
 const assert = require('node:assert/strict');
 const { after, afterEach, test } = require('node:test');
+const { prisma } = require('./helpers/mockPrisma');
 
 const User = require('../src/models/User');
-const { prisma } = require('../src/services/prisma');
 const storage = require('../src/services/supabaseService');
 const originalStorage = storage.getSupabaseAdmin;
 let signResult;
