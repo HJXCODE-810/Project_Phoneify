@@ -9,6 +9,10 @@ const User = require('../src/models/User');
 const ExecutiveScheduleDay = require('../src/models/ExecutiveScheduleDay');
 const PickupScheduleSettings = require('../src/models/PickupScheduleSettings');
 const schedule = require('../src/services/pickupSchedulingService');
+const delivery = require('../src/services/deliverySchedulingService');
+const originalDeliveryRetry = delivery.retryWaitingDeliveries;
+require('node:test').beforeEach(() => { delivery.retryWaitingDeliveries = async () => 0; });
+require('node:test').afterEach(() => { delivery.retryWaitingDeliveries = originalDeliveryRetry; });
 const { dateKeyAt, getAvailablePickupDates, validateDateSelection, addDays } = require('../src/utils/slotUtils');
 
 const originals = [
@@ -21,24 +25,29 @@ afterEach(() => originals.forEach(([target, key, value]) => { target[key] = valu
 const executiveId = new mongoose.Types.ObjectId('000000000000000000000101');
 const otherExecutiveId = new mongoose.Types.ObjectId('000000000000000000000102');
 
-function mockDatabase({ orders, days, tasks = [], limit = 2 }) {
+function mockDatabase({ orders, days, tasks = [], limit = 2, activeIds = [...new Set(days.map((day) => day.executiveId))] }) {
   mongoose.startSession = async () => ({ async withTransaction(work) { await work(); }, async endSession() {} });
   PickupScheduleSettings.findById = () => ({ lean: async () => ({ dailyLimit: limit, leadHours: 6 }) });
-  ExecutiveScheduleDay.find = (filter) => ({ lean: async () => days.filter((day) => day.dateKey === filter.dateKey.$eq && day.onDuty && day.booked < limit) });
+  ExecutiveScheduleDay.find = (filter) => ({ lean: async () => days.filter((day) => day.dateKey === filter.dateKey.$eq && (!filter.executiveId || filter.executiveId.$in.some(id => String(id) === String(day.executiveId)))) });
   ExecutiveScheduleDay.findOneAndUpdate = async (filter) => {
-    const day = days.find((item) => String(item._id) === String(filter._id) && item.dateKey === filter.dateKey.$eq);
+    const day = days.find((item) => String(item.executiveId) === String(filter.executiveId) && item.dateKey === filter.dateKey.$eq);
     if (!day || !day.onDuty || day.booked >= limit) return null;
     day.booked += 1;
     day.lastAssignedAt = new Date();
     return day;
   };
-  ExecutiveScheduleDay.updateOne = async (filter, update) => {
-    const day = days.find((item) => String(item.executiveId) === String(filter.executiveId) && item.dateKey === filter.dateKey);
-    if (day) day.booked -= 1;
+  ExecutiveScheduleDay.updateOne = async (filter, update, options) => {
+    const date = filter.dateKey.$eq || filter.dateKey;
+    const day = days.find((item) => String(item.executiveId) === String(filter.executiveId) && item.dateKey === date);
+    if (options?.upsert) {
+      if (!day) days.push({ _id: new mongoose.Types.ObjectId(), executiveId: filter.executiveId, dateKey: date, ...update.$setOnInsert });
+      return { modifiedCount: 0 };
+    }
+    if (day) day.booked += update.$inc?.booked || 0;
     if (day && update?.$set?.onDuty === false) day.onDuty = false;
     return { modifiedCount: day ? 1 : 0 };
   };
-  User.find = () => ({ select: () => ({ lean: async () => [{ _id: executiveId }, { _id: otherExecutiveId }] }) });
+  User.find = () => ({ select: () => ({ lean: async () => activeIds.map(_id => ({ _id })) }) });
   Task.exists = async () => null;
   Order.findById = (id) => ({ session: async () => orders.find((order) => String(order._id) === String(id)) });
   Task.find = (filter) => ({ session: async () => tasks.filter((task) => String(task.orderId) === String(filter.orderId) && ['pending', 'in-progress'].includes(task.status)) });
@@ -101,6 +110,96 @@ test('two simultaneous requests cannot take the same final daily place', async (
   assert.equal(orders.filter((item) => item.status === 'assigned').length, 1);
 });
 
+test('active executives default to on duty, and availability reads do not create records', async () => {
+  const dateKey = getAvailablePickupDates()[0].date;
+  const days = [];
+  mockDatabase({ orders: [], days, activeIds: [executiveId, otherExecutiveId] });
+  const candidates = await schedule.getCandidates(dateKey, 2);
+  assert.equal(candidates.length, 2);
+  assert.ok(candidates.every(day => day.onDuty && day.booked === 0));
+  assert.equal(days.length, 0);
+  days.push({ executiveId, dateKey, onDuty: false, booked: 1 });
+  days.push({ executiveId: otherExecutiveId, dateKey, onDuty: true, booked: 2 });
+  assert.deepEqual(await schedule.getCandidates(dateKey, 2), []);
+  assert.equal((await schedule.getCandidates(addDays(dateKey, 1), 2)).length, 2);
+  assert.equal(days[0].booked, 1);
+  assert.equal(days[0].onDuty, false);
+  // A newly active member can book, but undated legacy work still blocks them.
+  Task.exists = async () => true;
+  assert.deepEqual(await schedule.getCandidates(addDays(dateKey, 1), 2), []);
+});
+
+test('simultaneous first bookings create one default day and respect its capacity', async () => {
+  const dateKey = getAvailablePickupDates()[0].date;
+  const orders = [order('000000000000000000000271', dateKey), order('000000000000000000000272', dateKey)];
+  const days = [], tasks = [];
+  mockDatabase({ orders, days, tasks, limit: 1, activeIds: [executiveId] });
+  const results = await Promise.all(orders.map(item => schedule.assignOrder({ orderId: item._id, dateKey })));
+  assert.equal(results.filter(Boolean).length, 1);
+  assert.equal(days.length, 1);
+  assert.equal(days[0].onDuty, true);
+  assert.equal(days[0].booked, 1);
+  assert.equal(tasks.length, 1);
+});
+
+test('off-duty override during first booking cannot be overwritten', async () => {
+  const dateKey = getAvailablePickupDates()[0].date;
+  const item = order('000000000000000000000273', dateKey);
+  const days = [];
+  mockDatabase({ orders: [item], days, activeIds: [executiveId] });
+  ExecutiveScheduleDay.updateOne = async (filter, update) => {
+    assert.deepEqual(update, { $setOnInsert: { onDuty: true, booked: 0 } });
+    days.push({ executiveId, dateKey, onDuty: false, booked: 0 });
+    throw Object.assign(new Error('Concurrent insert'), { code: 11000 });
+  };
+  assert.equal(await schedule.assignOrder({ orderId: item._id, dateKey }), null);
+  assert.equal(days[0].onDuty, false);
+  assert.equal(days[0].booked, 0);
+  assert.equal(item.status, 'pending');
+});
+
+test('admin can uncheck a new day even when the first booking creates its record concurrently', async () => {
+  const dateKey = dateKeyAt();
+  const days = [];
+  mockDatabase({ orders: [], days, activeIds: [executiveId] });
+  User.findById = async () => ({ _id: executiveId, role: 'executive', isActive: true });
+  let attempts = 0;
+  ExecutiveScheduleDay.findOneAndUpdate = async (filter, update, options) => {
+    assert.equal(filter.dateKey.$eq, dateKey);
+    assert.equal(options.upsert, true);
+    assert.deepEqual(update.$set, { onDuty: false });
+    if (++attempts === 1) {
+      days.push({ executiveId, dateKey, onDuty: true, booked: 1 });
+      throw Object.assign(new Error('Concurrent insert'), { code: 11000 });
+    }
+    Object.assign(days[0], update.$set);
+    return days[0];
+  };
+  const { setExecutiveDuty } = require('../src/controllers/pickupScheduleAdminController');
+  const response = { json(body) { this.body = body; } };
+  await setExecutiveDuty({ body: { executiveId: String(executiveId), dateKey, onDuty: false } }, response, error => { throw error; });
+  assert.equal(response.body.day.onDuty, false);
+  assert.equal(response.body.day.booked, 1);
+  assert.match(response.body.message, /Reassign their existing tasks/);
+  assert.deepEqual(await schedule.getCandidates(dateKey, 2), []);
+  assert.equal((await schedule.getCandidates(addDays(dateKey, 1), 2)).length, 1);
+});
+
+test('admin schedule board displays default duty, explicit leave and inactive members consistently', async () => {
+  const dateKey = dateKeyAt();
+  const inactiveId = new mongoose.Types.ObjectId('000000000000000000000103');
+  const days = [{ executiveId: otherExecutiveId, dateKey, onDuty: false, booked: 1 }, { executiveId: inactiveId, dateKey, onDuty: true, booked: 0 }];
+  mockDatabase({ orders: [], days });
+  User.find = () => ({ select: () => ({ lean: async () => [{ _id: executiveId, isActive: true }, { _id: otherExecutiveId, isActive: true }, { _id: inactiveId, isActive: false }] }) });
+  Order.find = () => ({ sort() { return this; }, limit() { return this; }, select() { return this; }, lean: async () => [] });
+  Task.find = () => ({ select() { return this; }, lean: async () => [] });
+  const { getScheduleBoard } = require('../src/controllers/pickupScheduleAdminController');
+  const response = { json(body) { this.body = body; } };
+  await getScheduleBoard({ query: { date: dateKey } }, response, error => { throw error; });
+  assert.deepEqual(response.body.executives.map(({ onDuty, booked }) => [onDuty, booked]), [[true, 0], [false, 1], [false, 0]]);
+  assert.equal(days.length, 2);
+});
+
 test('rescheduling reserves the new day and releases the old held day once', async () => {
   const dates = getAvailablePickupDates();
   const oldDate = dates[0].date;
@@ -114,7 +213,7 @@ test('rescheduling reserves the new day and releases the old held day once', asy
   const oldTask = { orderId: item._id, executiveId, taskType: 'pickup', serviceDateKey: oldDate, reservationState: 'held', status: 'pending', async save() {} };
   const tasks = [oldTask];
   mockDatabase({ orders: [item], days, tasks, limit: 1 });
-  const result = await schedule.assignOrder({ orderId: item._id, dateKey: newDate });
+  const result = await schedule.assignOrder({ orderId: item._id, dateKey: newDate, executiveId: otherExecutiveId });
   assert.equal(String(result.executiveId), String(otherExecutiveId));
   assert.equal(days[0].booked, 0);
   assert.equal(days[1].booked, 1);
@@ -175,7 +274,7 @@ test('schedule admin routes stay behind the admin role guard', () => {
   const routes = require('../src/routes/adminRoutes');
   const guardIndex = routes.stack.findIndex((layer) => layer.name === 'authenticate' && !layer.route);
   const paths = routes.stack.filter((layer) => layer.route?.path?.startsWith('/pickup-schedule'));
-  assert.equal(paths.length, 6);
+  assert.equal(paths.length, 7);
   for (const layer of paths) assert.equal(layer.route.stack.length, 1);
   assert.ok(guardIndex >= 0);
   assert.ok(routes.stack.indexOf(paths[0]) > guardIndex);
@@ -218,4 +317,79 @@ test('executive cannot cancel the customer trade-in through generic task status'
   assert.equal(response.code, 409);
   assert.equal(task.status, 'pending');
   assert.equal(item.status, 'assigned');
+});
+
+
+test('admin task assignment returns a reviewable 409 for an expired service day and succeeds for a valid day', async (t) => {
+  const express = require('express');
+  const errorHandler = require('../src/middlewares/errorHandler');
+  const { assignTask } = require('../src/controllers/adminController');
+  const { getAssignmentDates } = require('../src/controllers/pickupScheduleAdminController');
+  // Exact time from the reported after-hours failure (21:57 IST).
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-29T16:27:00Z') });
+  const expired = '2026-12-29';
+  const available = '2026-12-30';
+  const item = order('000000000000000000000250', expired);
+  const days = [];
+  const tasks = [];
+  mockDatabase({ orders: [item], days, tasks, activeIds: [executiveId] });
+  Order.findById = () => ({
+    populate() { return this; },
+    session: async () => item,
+    then(resolve, reject) { return Promise.resolve(item).then(resolve, reject); },
+  });
+  User.findById = async () => ({ _id: executiveId, role: 'executive', isActive: true });
+  const app = express();
+  app.use(express.json());
+  app.get('/api/admin/pickup-schedule/assignment-dates', getAssignmentDates);
+  app.post('/api/admin/assign-task', assignTask);
+  app.use(errorHandler);
+  const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  try {
+    const response = await fetch(origin + '/api/admin/pickup-schedule/assignment-dates');
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const dates = await response.json();
+    assert.equal(dates.pickupDates[0].date, available);
+    assert.equal(dates.deliveryDates[0].date, available);
+    assert.equal(dates.pickupDates.some(date => date.date === expired), false);
+    const customerDates = await schedule.getAvailableDays();
+    assert.deepEqual(customerDates.map(day => day.date), dates.pickupDates.map(day => day.date));
+    assert.equal(customerDates.length, 6); // After hours today is excluded, not a two-day customer-only window.
+
+    async function assign(serviceDate) {
+      return fetch(origin + '/api/admin/assign-task', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId: String(item._id), executiveId: String(executiveId), taskType: 'pickup', serviceDate, reason: 'Customer agreed to updated date' }),
+      });
+    }
+    const rejected = await assign(expired);
+    assert.equal(rejected.status, 409);
+    assert.equal((await rejected.json()).code, 'SCHEDULE_CONFLICT');
+    assert.equal(item.status, 'pending');
+    assert.equal(days.length, 0);
+    assert.equal(tasks.length, 0);
+
+    const assigned = await assign(available);
+    assert.equal(assigned.status, 201);
+    assert.equal((await assigned.json()).task.serviceDateKey, available);
+    assert.equal(item.status, 'assigned');
+    assert.equal(days[0].booked, 1);
+    assert.equal(tasks.length, 1);
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('assignment date options use configured pickup lead time while delivery remains open until closing', async (t) => {
+  const { getAssignmentDates } = require('../src/controllers/pickupScheduleAdminController');
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-29T10:00:00Z') }); // 15:30 IST
+  PickupScheduleSettings.findById = () => ({ lean: async () => ({ dailyLimit: 3, leadHours: 6 }) });
+  const response = { set() { return this; }, json(body) { this.body = body; } };
+  await getAssignmentDates({}, response, (error) => { throw error; });
+  assert.equal(response.body.pickupDates[0].date, '2026-12-30');
+  assert.equal(response.body.deliveryDates[0].date, '2026-12-29');
 });

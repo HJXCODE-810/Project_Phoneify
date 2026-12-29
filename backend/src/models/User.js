@@ -13,6 +13,8 @@ const userSchema = new mongoose.Schema(
       default: 'customer',
     },
     isActive: { type: Boolean, default: true },
+    deliveryAssignmentRevision: { type: Number, default: 0, select: false },
+    lastDeliveryAssignedAt: { type: Date, select: false },
     emailNotifications: {
       dailySummary: { type: Boolean, default: false },
       lastSummaryDate: { type: Date },

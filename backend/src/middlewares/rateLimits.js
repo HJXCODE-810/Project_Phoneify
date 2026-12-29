@@ -22,13 +22,17 @@ function createLimiter(scope, limit, { keyGenerator } = {}) {
   });
 }
 
-// Only mounted after JWT authentication and role authorization. Never key on a client-supplied ID.
-const userKey = (req) => `${req.user.role}:${req.user.id}`;
+// Use only server-verified account identities after authentication and authorization.
+const userKey = req => `${req.user.role}:${req.user.id}`;
 const publicLimiter = createLimiter('public', 120);
-const customerLimiter = createLimiter('customer', 300, { keyGenerator: userKey });
-const executiveLimiter = createLimiter('executive', 300, { keyGenerator: userKey });
-const adminLimiter = createLimiter('admin', 500, { keyGenerator: userKey });
-// Runs before authentication on normal API routes, including invalid tokens.
-const apiIpLimiter = createLimiter('ip', 1000);
+const authFailureLimiter = createLimiter('auth-fail', 100);
+const writeLimiter = createLimiter('write', 120, { keyGenerator: userKey });
 
-module.exports = { createLimiter, publicLimiter, customerLimiter, executiveLimiter, adminLimiter, apiIpLimiter };
+function limitWrites(req, res, next) {
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    return writeLimiter(req, res, next);
+  }
+  return next();
+}
+
+module.exports = { createLimiter, publicLimiter, authFailureLimiter, writeLimiter, limitWrites };

@@ -5,6 +5,7 @@ const taskSchema = new mongoose.Schema(
     orderId: { type: mongoose.Schema.Types.ObjectId, ref: 'Order', required: true },
     executiveId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     taskType: { type: String, enum: ['pickup', 'delivery'], required: true },
+    scheduleMode: { type: String, enum: ['delivery-window'] },
     serviceDateKey: { type: String },
     reservationState: { type: String, enum: ['held', 'consumed', 'released'] },
     status: {

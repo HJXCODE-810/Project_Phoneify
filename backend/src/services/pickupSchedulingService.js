@@ -1,4 +1,6 @@
 const mongoose = require('mongoose');
+const { orderDeviceName } = require('../utils/orderDeviceName');
+const { ScheduleConflictError } = require('../utils/scheduleConflict');
 const Order = require('../models/Order');
 const Task = require('../models/Task');
 const User = require('../models/User');
@@ -25,15 +27,17 @@ function rankCandidates(days, lastAssignedByExecutive = new Map()) {
 
 async function getCandidates(dateKey, limit) {
   if (typeof dateKey !== 'string' || !isDateKey(dateKey)) return [];
-  const days = await ExecutiveScheduleDay.find({ dateKey: { $eq: dateKey }, onDuty: true, booked: { $lt: limit } }).lean();
-  if (!days.length) return [];
-  const active = await User.find({ _id: { $in: days.map((day) => day.executiveId) }, role: 'executive', isActive: { $ne: false } }).select('_id').lean();
-  const ids = new Set(active.map((user) => String(user._id)));
+  const active = await User.find({ role: 'executive', isActive: { $ne: false } }).select('_id').lean();
+  if (!active.length) return [];
+  const days = await ExecutiveScheduleDay.find({ dateKey: { $eq: dateKey }, executiveId: { $in: active.map((user) => user._id) } }).lean();
+  const byExecutive = new Map(days.map((day) => [String(day.executiveId), day]));
   const candidates = [];
-  for (const day of days) {
-    if (!ids.has(String(day.executiveId))) continue;
+  for (const user of active) {
+    // No daily record means available by default. Explicit off-duty records never reset.
+    const day = byExecutive.get(String(user._id)) || { executiveId: user._id, dateKey, onDuty: true, booked: 0 };
+    if (!day.onDuty || day.booked >= limit) continue;
     // Existing tasks without a service day need admin reconciliation before automatic booking.
-    const legacy = await Task.exists({ executiveId: day.executiveId, status: { $in: ['pending', 'in-progress'] }, serviceDateKey: { $exists: false } });
+    const legacy = await Task.exists({ executiveId: day.executiveId, status: { $in: ['pending', 'in-progress'] }, serviceDateKey: { $exists: false }, scheduleMode: { $ne: 'delivery-window' } });
     if (!legacy) candidates.push(day);
   }
   return rankCandidates(candidates);
@@ -49,9 +53,7 @@ async function getAvailableDays() {
 }
 
 function scheduleConflict(message) {
-  const error = new Error(message);
-  error.statusCode = 409;
-  return error;
+  return new ScheduleConflictError(message);
 }
 
 async function assignOrder({ orderId, dateKey, executiveId, taskType = 'pickup', actor = 'system', reason = '' }) {
@@ -69,6 +71,19 @@ async function assignOrder({ orderId, dateKey, executiveId, taskType = 'pickup',
   if (!candidates.length) return null;
 
   for (const candidate of candidates) {
+    // Materialize only when booking, not when reading availability. The unique
+    // executive/day index and insert-only defaults preserve concurrent duty overrides.
+    if (!candidate._id) {
+      try {
+        await ExecutiveScheduleDay.updateOne(
+          { executiveId: candidate.executiveId, dateKey: { $eq: dateKey } },
+          { $setOnInsert: { onDuty: true, booked: 0 } },
+          { upsert: true }
+        );
+      } catch (error) {
+        if (error.code !== 11000) throw error;
+      }
+    }
     const session = await mongoose.startSession();
     try {
       let result = null;
@@ -84,9 +99,9 @@ async function assignOrder({ orderId, dateKey, executiveId, taskType = 'pickup',
           return;
         }
         const reserved = await ExecutiveScheduleDay.findOneAndUpdate(
-          { _id: candidate._id, dateKey: { $eq: dateKey }, onDuty: true, booked: { $lt: settings.dailyLimit } },
+          { executiveId: candidate.executiveId, dateKey: { $eq: dateKey }, onDuty: true, booked: { $lt: settings.dailyLimit } },
           { $inc: { booked: 1 }, $set: { lastAssignedAt: new Date() } },
-          { new: true, session }
+          { returnDocument: 'after', session }
         );
         if (!reserved) throw scheduleConflict('Daily capacity changed. Refresh the schedule.');
         for (const previous of previousTasks) {
@@ -154,6 +169,7 @@ async function releaseHeldReservation(orderId, { drainQueue = true } = {}) {
     for (const dateKey of releasedDays) {
       if (dateKey) await assignWaitingOrders(dateKey).catch(() => {});
     }
+    if (releasedDays.size) void require('./deliverySchedulingService').retryWaitingDeliveries().catch(() => {});
   }
 }
 
@@ -194,7 +210,7 @@ async function notifyAssignment(order, executiveId) {
   if (executive?.email) messages.push(sendEmail(executive.email, `Pickup assigned - #${shortId}`,
     `Hi ${executive.name || 'Executive'},\n\nPickup #${shortId} is assigned to you for ${day}. Confirm an arrival time during 8 AM–8 PM IST.\nCustomer: ${order.tradeInDetails.customerName}\nAddress: ${order.tradeInDetails.pickupAddress}\nContact: ${order.tradeInDetails.contactEmail || customer?.email || 'See task in Phoneify'}\n\n- Team Phoneify`));
   const customerEmail = order.tradeInDetails?.contactEmail || customer?.email;
-  if (customerEmail) messages.push(sendEmail(customerEmail, `Executive assigned - #${shortId}`,
+  if (customerEmail) messages.push(sendEmail(customerEmail, `Executive assigned - ${orderDeviceName(order)}`,
     `Hi ${order.tradeInDetails.customerName || 'Customer'},\n\n${executive?.name || 'An executive'} has been assigned to your pickup on ${day}. Your arrival time will be confirmed. Service hours are 8 AM–8 PM IST.\n\n- Team Phoneify`));
   if (process.env.ADMIN_NOTIFICATION_EMAIL) messages.push(sendEmail(process.env.ADMIN_NOTIFICATION_EMAIL, `Pickup assignment - #${shortId}`,
     `Order #${shortId} is assigned to ${executive?.name || 'an executive'} for ${day}. The arrival time still needs confirmation.`));

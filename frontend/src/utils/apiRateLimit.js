@@ -11,40 +11,59 @@ export function retryAfterMs(response, now = Date.now()) {
   return Number.isFinite(bodySeconds) && bodySeconds >= 0 ? Math.max(1000, bodySeconds * 1000) : 30_000;
 }
 
-export function requestScope(config) {
+function requestPath(config) {
   const url = config?.url || '/';
-  let path;
   try {
-    // Axios supplies the actual Render/local baseURL. Path-only input without a
-    // base (e.g. a synthetic test) needs no invented host or network request.
-    path = config?.baseURL || !url.startsWith('/')
+    return config?.baseURL || !url.startsWith('/')
       ? new URL(url, config?.baseURL).pathname
       : url.split('?')[0].split('#')[0];
   } catch {
     return null;
   }
-  const group = path.split('/')[2];
-  if (!path.startsWith('/api/')) return null;
-  if (group === 'phones' || (group === 'sell' && ['get', 'head'].includes(config?.method?.toLowerCase()))) return 'public';
+}
+
+export function requestScope(config) {
+  const path = requestPath(config);
+  if (!path?.startsWith('/api/')) return null;
+  const [, , group, endpoint] = path.toLowerCase().split('/');
+  const method = (config?.method || 'get').toLowerCase();
+  if (group === 'auth') {
+    return { signup: 'auth-signup', 'send-otp': 'auth-send', 'verify-otp': 'auth-verify' }[endpoint] || 'auth';
+  }
+  if (group === 'phones' || (group === 'sell' && ['get', 'head'].includes(method))) return 'public';
   if (group === 'orders' || group === 'sell') return 'customer';
   return group;
+}
+
+export function isLimitedWrite(config) {
+  const path = requestPath(config);
+  if (!path?.startsWith('/api/') || !['post', 'put', 'patch', 'delete'].includes((config?.method || 'get').toLowerCase())) return false;
+  const [, , group, endpoint] = path.toLowerCase().split('/');
+  if (group === 'sell' && endpoint === 'quote') return false;
+  if (group === 'aria') return endpoint === 'session';
+  return ['orders', 'sell', 'admin', 'executive', 'support'].includes(group);
 }
 
 export function createRateLimitTracker() {
   const deadlines = new Map();
   return {
+    clearSession() {
+      for (const key of ['write', 'customer', 'admin', 'executive', 'support', 'aria']) deadlines.delete(key);
+    },
     record(error, now = Date.now()) {
       const scope = requestScope(error.config);
       if (!scope || !isRateLimitError(error)) return;
       // ARIA business/voice quota errors are not transport throttling.
       if (scope === 'aria' && error.response.data?.code !== 'API_RATE_LIMIT' && !error.response.headers?.['retry-after']) return;
-      const key = error.response.data?.scope === 'ip' ? 'ip' : scope;
+      const serverScope = error.response.data?.scope;
+      if (serverScope === 'auth-fail') return;
+      const key = ['ip', 'write'].includes(serverScope) ? serverScope : scope;
       const until = Math.max(deadlines.get(key) || 0, now + retryAfterMs(error.response, now));
       deadlines.set(key, until);
       error.rateLimitUntil = until;
-      if (scope === 'auth' && typeof error.response.data === 'string') {
+      if (scope.startsWith('auth') && typeof error.response.data === 'string') {
         error.response.data = { message: error.response.data };
-      } else if (scope !== 'auth') {
+      } else if (!scope.startsWith('auth')) {
         error.message = RATE_LIMIT_MESSAGE;
         error.response.data = { ...((typeof error.response.data === 'object' && error.response.data) || {}), message: RATE_LIMIT_MESSAGE };
       }
@@ -52,7 +71,11 @@ export function createRateLimitTracker() {
     blocked(config, now = Date.now()) {
       const scope = requestScope(config);
       if (!scope) return null;
-      const until = Math.max(deadlines.get(scope) || 0, !['auth', 'aria'].includes(scope) ? deadlines.get('ip') || 0 : 0);
+      const until = Math.max(
+        deadlines.get(scope) || 0,
+        isLimitedWrite(config) ? deadlines.get('write') || 0 : 0,
+        !scope.startsWith('auth') && scope !== 'aria' ? deadlines.get('ip') || 0 : 0,
+      );
       if (until <= now) return null;
       const error = new Error(RATE_LIMIT_MESSAGE);
       error.config = config;

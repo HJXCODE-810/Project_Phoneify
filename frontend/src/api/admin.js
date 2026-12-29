@@ -24,6 +24,11 @@ export async function getAllExecutives() {
   return data;
 }
 
+export async function getExecutiveOpenTasks(executiveId) {
+  const { data } = await api.get(`/api/admin/executives/${encodeURIComponent(executiveId)}/open-tasks`);
+  return data;
+}
+
 export async function updateOrderStatus(orderId, status) {
   const { data } = await api.patch('/api/admin/orders/status', { orderId, status });
   return data;
@@ -36,6 +41,11 @@ export async function addExecutive(payload) {
 
 export async function assignTask(payload) {
   const { data } = await api.post('/api/admin/assign-task', payload);
+  return data;
+}
+
+export async function getAssignmentDates() {
+  const { data } = await api.get('/api/admin/pickup-schedule/assignment-dates');
   return data;
 }
 
@@ -115,8 +125,8 @@ export async function respondToNegotiation(payload) {
   return data;
 }
 
-export async function finalizeTradeInDeal(orderId) {
-  const { data } = await api.post('/api/admin/finalize-trade-in', { orderId });
+export async function finalizeTradeInDeal(orderId, confirmImeiSkip = false) {
+  const { data } = await api.post('/api/admin/finalize-trade-in', { orderId, confirmImeiSkip });
   return data;
 }
 

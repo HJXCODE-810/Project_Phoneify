@@ -68,6 +68,33 @@ test('indexes enforce one open conversation and idempotent messages', () => {
   assert.ok(messages.some(([fields, options]) => fields.conversationId === 1 && fields.senderId === 1 && fields.clientMessageId === 1 && options.unique));
 });
 
+test('order support notifications use one bounded query for open chats and count customer messages after the last admin reply', async t => {
+  const { getOpenSupportNotifications } = require('../src/services/supportNotifications');
+  const firstOrder = new mongoose.Types.ObjectId();
+  const secondOrder = new mongoose.Types.ObjectId();
+  const firstChat = new mongoose.Types.ObjectId();
+  const secondChat = new mongoose.Types.ObjectId();
+  const aggregate = t.mock.method(SupportConversation, 'aggregate', async (pipeline, options) => {
+    assert.deepEqual(pipeline[0].$match, { status: 'open', orderId: { $in: [firstOrder, secondOrder] } });
+    const [lastReply, pending] = pipeline.slice(1, 3).map(stage => stage.$lookup);
+    assert.deepEqual(lastReply.pipeline.slice(0, 3), [{ $match: { senderRole: 'admin' } }, { $sort: { createdAt: -1, _id: -1 } }, { $limit: 1 }]);
+    assert.equal(pending.pipeline[0].$match.senderRole, 'customer');
+    assert.deepEqual(pending.pipeline[0].$match.$expr.$or, [
+      '$$noReply', { $gt: ['$createdAt', '$$replyAt'] },
+      { $and: [{ $eq: ['$createdAt', '$$replyAt'] }, { $gt: ['$_id', '$$replyId'] }] },
+    ]);
+    assert.deepEqual(pending.pipeline[1], { $count: 'count' });
+    assert.equal(options.maxTimeMS, 3000);
+    return [{ _id: firstChat, orderId: firstOrder, pendingMessages: 2 }, { _id: secondChat, orderId: secondOrder, pendingMessages: 0 }];
+  });
+  assert.equal((await getOpenSupportNotifications([])).size, 0);
+  const result = await getOpenSupportNotifications([firstOrder, secondOrder]);
+  assert.equal(aggregate.mock.callCount(), 1);
+  assert.deepEqual(result.get(String(firstOrder)), { conversationId: String(firstChat), pendingMessages: 2 });
+  assert.deepEqual(result.get(String(secondOrder)), { conversationId: String(secondChat), pendingMessages: 0 });
+  assert.equal(result.has(id()), false);
+});
+
 test('customer open checks order ownership and concurrent retries reuse one open chat', async () => {
   const customerId = id();
   const orderId = id();
@@ -306,6 +333,7 @@ test('live streams cap connections per user and release slots on disconnect', ()
   const responses = [];
   const makeResponse = () => {
     const res = new EventEmitter();
+    res.locals = {};
     res.status = (code) => { res.statusCode = code; return res; };
     res.json = (body) => { res.body = body; return res; };
     res.set = () => res;
@@ -320,6 +348,7 @@ test('live streams cap connections per user and release slots on disconnect', ()
     const rejected = makeResponse();
     streamInbox(req, rejected);
     assert.equal(rejected.statusCode, 429);
+    assert.equal(rejected.locals.rateLimitScope, 'support-stream');
     responses[0].emit('close');
     const replacement = makeResponse();
     streamInbox(req, replacement);

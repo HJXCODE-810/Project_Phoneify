@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const mongoose = require('mongoose');
+const { CACHE_KEYS, invalidate } = require('./cache');
 
 // Stable IDs let a retry complete a partial batch without duplicating or
 // reactivating an existing unit. The request key is scoped to the admin.
@@ -22,6 +23,9 @@ async function createRestockBatch(Phone, { adminId, requestKey, records, fingerp
   } catch (error) {
     // A concurrent retry may win an insert. Any other failure is reported.
     if (error.code !== 11000 || error.writeErrors?.some((entry) => entry.code !== 11000)) throw error;
+  } finally {
+    // An unordered batch may have written some units even if it failed.
+    await invalidate(CACHE_KEYS.phones);
   }
   const phones = await Phone.find({ _id: { $in: ids } });
   if (phones.length !== records.length || phones.some((phone) => phone.stockRequestHash !== fingerprint)) {

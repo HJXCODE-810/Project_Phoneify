@@ -1,7 +1,7 @@
 // Bounded, process-local aggregate observability. Never log request paths,
 // identifiers, addresses, headers, payloads, or conversation content.
-const GROUPS = new Set(['auth', 'public', 'customer', 'executive', 'admin', 'cron', 'aria', 'other']);
-const POLICIES = new Set(['auth', 'public', 'customer', 'executive', 'admin', 'ip', 'aria-quota', 'other']);
+const GROUPS = new Set(['auth', 'public', 'customer', 'executive', 'admin', 'cron', 'aria', 'support', 'other']);
+const POLICIES = new Set(['auth', 'public', 'customer', 'executive', 'admin', 'ip', 'write', 'auth-signup', 'auth-send', 'auth-verify', 'auth-fail', 'aria-quota', 'support-stream', 'other']);
 
 function requestGroup(path, method) {
   const [, prefix, group, endpoint] = path.toLowerCase().split('/');

@@ -3,12 +3,13 @@ import { ADMIN_ACTION_TYPES, buildAdminActionQueue } from '../utils/adminActionQ
 import { ADMIN_ORDER_STATUS_OPTIONS } from './OrderStatusAction';
 import { formatTradeInMoney } from '../utils/tradeInPresentation';
 
-export default function AdminActionQueue({ orders, onAssign, onInspection, onCancellation, onCounter, onFinalize, onDetails }) {
+export default function AdminActionQueue({ orders, orderType, onAssign, onInspection, onCancellation, onCounter, onFinalize, onDetails }) {
   const [filter, setFilter] = useState('all');
   const [expanded, setExpanded] = useState(null);
   const [busy, setBusy] = useState(null);
   const { queue, counts } = buildAdminActionQueue(orders);
   const visible = filter === 'all' ? queue : queue.filter(item => item.action === filter);
+  const actionTypes = orderType === 'purchase' ? ADMIN_ACTION_TYPES.filter(type => type.key === 'assignment') : ADMIN_ACTION_TYPES;
 
   const handleAction = (order, action) => {
     if (action === 'assignment') return onAssign(order);
@@ -28,7 +29,7 @@ export default function AdminActionQueue({ orders, onAssign, onInspection, onCan
         <span className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-800">{queue.length} orders</span>
       </div>
       <div className="mt-4 flex flex-wrap gap-2" aria-label="Filter by action">
-        {[{ key: 'all', label: 'All actions' }, ...ADMIN_ACTION_TYPES].map(({ key, label }) => (
+        {[{ key: 'all', label: 'All actions' }, ...actionTypes].map(({ key, label }) => (
           <button key={key} type="button" aria-pressed={filter === key} onClick={() => { setFilter(key); setExpanded(null); }}
             className={`rounded-lg border px-3 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600 ${filter === key ? 'border-emerald-600 bg-emerald-700 text-white' : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'}`}>
             {label} ({key === 'all' ? queue.length : counts[key]})

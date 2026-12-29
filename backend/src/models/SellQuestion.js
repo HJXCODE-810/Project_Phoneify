@@ -1,4 +1,6 @@
 const mongoose = require('mongoose');
+const { CACHE_KEYS } = require('../services/cache');
+const { invalidateCacheOnWrite } = require('../services/cacheInvalidation');
 
 const optionSchema = new mongoose.Schema(
   {
@@ -27,4 +29,5 @@ const sellQuestionSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+invalidateCacheOnWrite(sellQuestionSchema, CACHE_KEYS.sellQuestions);
 module.exports = mongoose.model('SellQuestion', sellQuestionSchema);

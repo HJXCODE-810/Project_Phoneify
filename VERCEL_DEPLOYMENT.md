@@ -4,6 +4,24 @@ After renaming the Render backend, copy its exact URL from the Render dashboard.
 
 Set `VITE_API_BASE` (or `VITE_API_URL`) to the HTTPS Render origin for each Vercel production/preview environment before building. The Vite development server alone honors `VITE_API_LOCAL_URL` and the localhost default; a built application without a valid API origin rejects requests instead of silently calling localhost. Rate-limit classification uses the resolved Axios API URL; no extra proxy or CDN is required.
 
+## Optional Cloudflare for the API
+
+Render already provides [Cloudflare-backed DDoS protection](https://render.com/docs/ddos-protection) automatically. Vercel's CDN serves frontend static assets. A separate Cloudflare account is useful if you want a custom API domain and control over WAF rules, rate limits, or cache rules. Keep the targeted application limits because legitimate-looking abuse of OTP and API operations can reach the backend.
+
+If you decide to add Cloudflare, use a domain you control (the following domain is an example):
+
+1. Add `api.example.com` under **Render > Backend service > Settings > Custom Domains**.
+2. In your Cloudflare DNS zone, create a CNAME named `api` pointing to your Render service's assigned `onrender.com` hostname. Start with **DNS only**. Remove conflicting records for that API hostname, not unrelated domain records. Follow [Render's Cloudflare DNS instructions](https://render.com/docs/configure-cloudflare-dns).
+3. Verify the domain in Render and wait for its TLS certificate to be issued. Verify HTTPS using the API's `/health` endpoint. Enable the Cloudflare proxy after verification and use Full (strict) TLS once the origin certificate is valid.
+4. In Cloudflare, bypass cache for all API and health routes. Keep requests and responses containing authentication, KYC, order information, support messages, live inventory, and OTP uncached. Avoid challenges on authenticated machine-to-machine cron and ARIA requests.
+5. Change the frontend Vercel `VITE_API_BASE` (or `VITE_API_URL`) and email-service Vercel `BACKEND_URL` to the new API origin. Review ARIA worker, integrations and any other consumers of the old origin. Preserve existing secrets. If the frontend domain is unchanged, its CORS origin remains unchanged.
+6. Verify in staging that OTP, reads, writes, ID upload/preview, support streaming, cron and ARIA function through the new domain. Verify the client IP delivered to Express from different networks and ensure a forged forwarded header cannot bypass throttling. Do not enable additional trust-proxy hops without validating the actual topology.
+7. After all clients have migrated, optionally disable the default Render subdomain in the service settings. Render documents that requests to it return 404 afterward. Review other possible direct-origin paths; disabling the hostname alone is not proof of exclusive traversal of your own WAF.
+8. Watch Render metrics and `rate_limit_summary` for unexpected 429s, 5xx errors and latency, plus Cloudflare security events. Roll back DNS/proxy and client origins if connectivity or authentication fails (re-enable the Render subdomain first if disabled).
+
+These steps are optional deployment guidance. No changes to hosted settings are needed for the current application rate-limit update. The supplied 429 summaries showed no rejected requests; investigate MongoDB write errors separately using sanitized request IDs, error categories and Atlas metrics in staging.
+
+
 ## Installable Phoneify app
 
 The frontend includes a Web App Manifest (`public/manifest.webmanifest`), 192px/512px app icons, a maskable icon and a 180px Apple touch icon. Installed windows use standalone display with safe-area spacing. The footer links to `/install`, which offers the browser's install prompt when available and manual instructions for Android and iPhone/iPad. Browser and device support determines whether the install option appears.

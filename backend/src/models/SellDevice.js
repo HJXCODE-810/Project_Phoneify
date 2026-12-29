@@ -1,4 +1,6 @@
 const mongoose = require('mongoose');
+const { CACHE_KEYS } = require('../services/cache');
+const { invalidateCacheOnWrite } = require('../services/cacheInvalidation');
 
 const sellVariantSchema = new mongoose.Schema(
   {
@@ -40,4 +42,5 @@ sellDeviceSchema.pre('validate', function handleSlug() {
   }
 });
 
+invalidateCacheOnWrite(sellDeviceSchema, CACHE_KEYS.sellCatalog);
 module.exports = mongoose.model('SellDevice', sellDeviceSchema);

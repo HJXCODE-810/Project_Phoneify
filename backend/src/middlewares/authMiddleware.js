@@ -1,6 +1,11 @@
 const { verifyToken } = require('../services/tokenService');
 const User = require('../models/User');
 const { isObjectId } = require('../utils/objectId');
+const { authFailureLimiter } = require('./rateLimits');
+
+function rejectAuthentication(req, res, message) {
+  return authFailureLimiter(req, res, () => res.status(401).json({ message }));
+}
 
 async function isCurrentAccount(id, role) {
   if (!isObjectId(id) || !['customer', 'admin', 'executive'].includes(role)) return false;
@@ -11,7 +16,7 @@ async function isCurrentAccount(id, role) {
 async function authenticate(req, res, next) {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) {
-    return res.status(401).json({ message: 'Unauthorized' });
+    return rejectAuthentication(req, res, 'Unauthorized');
   }
 
   const token = header.split(' ')[1];
@@ -19,11 +24,11 @@ async function authenticate(req, res, next) {
   try {
     decoded = verifyToken(token);
   } catch {
-    return res.status(401).json({ message: 'Invalid token' });
+    return rejectAuthentication(req, res, 'Invalid token');
   }
   try {
     if (!await isCurrentAccount(decoded.userId, decoded.role)) {
-      return res.status(401).json({ message: 'Account is no longer authorized' });
+      return rejectAuthentication(req, res, 'Account is no longer authorized');
     }
     req.user = {
       id: decoded.userId,

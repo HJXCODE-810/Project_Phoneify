@@ -1,4 +1,5 @@
 const Order = require('../models/Order');
+const { orderDeviceName } = require('../utils/orderDeviceName');
 const User = require('../models/User');
 const SellDevice = require('../models/SellDevice');
 const { calculateSellQuote, fetchQuestions } = require('../services/sellPricingService');
@@ -9,6 +10,7 @@ const { getTradeInCustomerConfirmationHtml, getTradeInInvoiceHtml, getIdUploadRe
 const { getAvailablePickupDates, formatDateInfo, validateDateSelection } = require('../utils/slotUtils');
 const { getSettings, getAvailableDays, assignWaitingOrders } = require('../services/pickupSchedulingService');
 const { isObjectId } = require('../utils/objectId');
+const { CACHE_KEYS, getOrSet } = require('../services/cache');
 
 function validSubmissionKey(value) {
   if (typeof value !== 'string' || value.length < 16 || value.length > 80) return false;
@@ -21,11 +23,14 @@ function validSubmissionKey(value) {
 
 async function getSellCatalog(req, res, next) {
   try {
-    await ensureSellSeedData();
-    const devices = await SellDevice.find({ isActive: true })
-      .sort({ sortOrder: 1, model: 1 })
-      .lean();
-    return res.json({ devices: buildCustomerSellCatalog(devices) });
+    const result = await getOrSet(CACHE_KEYS.sellCatalog, 600, async () => {
+      await ensureSellSeedData();
+      const devices = await SellDevice.find({ isActive: true })
+        .sort({ sortOrder: 1, model: 1 })
+        .lean();
+      return { devices: buildCustomerSellCatalog(devices) };
+    });
+    return res.json(result);
   } catch (error) {
     return next(error);
   }
@@ -33,8 +38,8 @@ async function getSellCatalog(req, res, next) {
 
 async function getSellQuestions(req, res, next) {
   try {
-    const questions = await fetchQuestions();
-    return res.json({ questions });
+    const result = await getOrSet(CACHE_KEYS.sellQuestions, 600, async () => ({ questions: await fetchQuestions() }));
+    return res.json(result);
   } catch (error) {
     return next(error);
   }
@@ -91,6 +96,7 @@ async function submitSellRequest(req, res, next) {
       accessories = [],
       notes,
       declaredImeiNumber,
+      declaredImeiSkipped,
       expectedEstimate,
       submissionKey,
     } = req.body;
@@ -101,9 +107,12 @@ async function submitSellRequest(req, res, next) {
     if (!customerName || !pickupAddress) {
       return res.status(400).json({ message: 'customerName and pickupAddress are required' });
     }
-    const normalizedDeclaredImei = String(declaredImeiNumber || '').trim();
-    if (!/^[0-9]{15}$/.test(normalizedDeclaredImei)) {
-      return res.status(400).json({ message: 'A valid 15-digit IMEI number is required' });
+    const skipped = declaredImeiSkipped === true;
+    const normalizedDeclaredImei = typeof declaredImeiNumber === 'string' && declaredImeiNumber.length <= 30 ? declaredImeiNumber.trim() : '';
+    if ((declaredImeiSkipped !== undefined && typeof declaredImeiSkipped !== 'boolean')
+      || (skipped && declaredImeiNumber !== undefined && declaredImeiNumber !== '')
+      || (!skipped && !/^[0-9]{15}$/.test(normalizedDeclaredImei))) {
+      return res.status(400).json({ message: 'Enter a valid 15-digit IMEI or explicitly choose executive verification.' });
     }
     
     if (!pickupDate || typeof pickupAddress !== 'string' || !pickupAddress.trim()) {
@@ -111,7 +120,7 @@ async function submitSellRequest(req, res, next) {
     }
     // Validate pickup date
     if (pickupDate) {
-      const validation = validateDateSelection(pickupDate);
+      const validation = validateDateSelection(pickupDate, { leadHours: 0 });
       if (!validation.valid) {
         return res.status(400).json({ message: validation.error });
       }
@@ -156,7 +165,8 @@ async function submitSellRequest(req, res, next) {
         storage: quote.variant.storageLabel,
         deviceId,
         variantId,
-        declaredImeiNumber: normalizedDeclaredImei,
+        declaredImeiNumber: skipped ? undefined : normalizedDeclaredImei,
+        declaredImeiSkipped: skipped,
         approxPrice: quote.basePrice,
         basePrice: quote.basePrice,
         calculatedPrice: quote.finalPrice,
@@ -233,24 +243,24 @@ async function submitSellRequest(req, res, next) {
         `The final price will be confirmed after physical verification.\n\n` +
         `- Team Phoneify`;
       notificationPromises.push(
-        sendEmail(sanitizedEmail, 'Sell Request Received - Phoneify', emailText, customerHtmlContent)
+        sendEmail(sanitizedEmail, `Sell request received - ${orderDeviceName(order)}`, emailText, customerHtmlContent)
       );
 
       // Send ID upload reminder email
-      const orderId = order._id.toString().slice(-8).toUpperCase();
-      const idReminderHtml = getIdUploadReminderHtml(customerName, orderId);
+      const deviceName = orderDeviceName(order);
+      const idReminderHtml = getIdUploadReminderHtml(customerName, deviceName);
       const supportContact = [process.env.SUPPORT_EMAIL, process.env.SUPPORT_PHONE].filter(Boolean).join(' or ');
       const idReminderText = 
         `Hi ${customerName},\n\n` +
         `Thank you for choosing Phoneify!\n\n` +
-        `To process your sell order #${orderId}, please upload your Aadhar Card (or any government-issued ID) for verification.\n\n` +
+        `To process your sell order for ${deviceName}, please upload your Aadhar Card (or any government-issued ID) for verification.\n\n` +
         `Upload here: https://g-s-delhi.vercel.app/dashboard\n\n` +
-        `This is a one-time verification for security purposes. Your data is 100% secure.\n\n` +
+        `This is a one-time verification for security purposes.\n\n` +
         `Need help? Contact ${supportContact || 'Phoneify support'}\n\n` +
         `- Team Phoneify`;
       
       notificationPromises.push(
-        sendEmail(sanitizedEmail, '📄 ID Verification Required - Phoneify', idReminderText, idReminderHtml)
+        sendEmail(sanitizedEmail, `ID verification required - ${deviceName}`, idReminderText, idReminderHtml)
       );
     }
 

@@ -3,7 +3,7 @@
 ## Overview
 Admin interface for managing iPhone models in the sell catalog. Device and variant changes are stored in MongoDB and reflected by the Sell page.
 
-**Production image storage:** admin sell-device image uploads are sent from the authenticated backend route to Cloudinary. The backend stores Cloudinary's secure URL and public asset ID in MongoDB. Configure `CLOUDINARY_URL` in Render's backend environment; never set it as a `VITE_` variable. Existing `/iphones/...` assets remain supported as fallbacks.
+**Production image storage:** admin sell-device image uploads are sent from the authenticated backend route to Cloudinary. The backend stores Cloudinary's secure URL and public asset ID in MongoDB. Configure `CLOUDINARY_URL` in Render's backend environment; never set it as a `VITE_` variable. Existing `/iphones/...` assets remain supported as fallbacks. For a known iPhone model, a legacy root-level Cloudinary URL with the same model name and a generated suffix (such as `iphone-11_abc123.avif`) is skipped in favor of the canonical bundled model image. Admin uploads in `phoneify/buy-catalog` and `phoneify/sell-catalog` continue to take priority.
 
 ## Buy Inventory Management
 
@@ -56,10 +56,20 @@ Buy Inventory owns resale stock intake and variant-level sell price/listing. **T
 
 Sell Devices Management is the trade-in eligibility catalog: admins choose active models and storage variants, set each variant's starting offer, and manage questionnaire deductions. Existing flat and percentage deductions remain as configured; there is no safe universal conversion from a rupee amount to a percentage. Each Sell request stores the member's answers and a snapshot of the rules used for that quote, so later admin edits do not silently change an active request.
 
-1. A member chooses an enabled model and storage variant, answers the condition questionnaire, enters the device IMEI, and provides the pickup address and schedule.
+In Executive Management, select an executive name or their active-order count to view their assigned, non-terminal orders. The dialog uses the existing admin order list and loads open task status and service dates only on demand. Completed, delivered, and cancelled orders are excluded.
+
+The executive dashboard uses a single order worklist with Active and History views. Pickup, delivery and inspection actions share one card per order; price and inspection details expand on demand. Identical undated legacy tasks are grouped for display, with started work taking precedence over pending/cancelled history. Conflicting open task reservations require admin review; no task records are erased.
+
+Purchase delivery uses a separate seven-calendar-day deadline (IST), fixed when checkout succeeds. Active executives with free planning capacity are ranked by open task count and least recent assignment; checkout stays pending if nobody qualifies. Assignment creates an undated delivery task, and the executive selects a future tentative date/time during working hours. Only then is a daily place reserved atomically. Rescheduling releases the previous place; cancellation before start atomically releases the order, task, daily place and reserved phone. Managed deliveries are not untracked legacy tasks. Older purchases keep their existing workflow unless reassigned. Expired windows require admin review, not an automatic extension.
+
+Trade-in dates continue to use the shared seven-day pickup window and configured lead time. Customer IMEI is optional only through an explicit skip choice; the executive independently records the physical IMEI before inspection can be approved. Missing declarations and mismatches require admin acknowledgment; an invalid or missing inspected IMEI blocks final approval.
+
+Active executives are on duty by default for each service day (8 AM-8 PM IST). Admins can uncheck duty for an individual day to record leave or half-day unavailability. Existing daily bookings and explicit off-duty records are preserved, and the next day defaults to on duty independently.
+
+1. A member chooses an enabled model and storage variant, answers the condition questionnaire, enters the device IMEI or explicitly requests executive verification, and provides the pickup address and schedule.
 2. An admin assigns an executive to a pickup and inspection task. The executive receives the member-provided pickup address; trade-in tasks cannot be assigned as deliveries.
-3. At pickup, the executive compares the declared IMEI and answers with the device, records the inspected IMEI and actual answers, and submits notes. The server calculates the condition adjustment using the saved rule snapshot; the executive cannot enter a payout amount.
-4. Admin reviews the inspected IMEI, condition answers, and calculated amount, then sends an offer to the member. An IMEI mismatch requires explicit admin confirmation and is recorded for final review.
+3. At pickup, the executive independently enters the physical IMEI and actual answers, compares them with any declaration, and submits notes. The server calculates the condition adjustment using the saved rule snapshot; the executive cannot enter a payout amount.
+4. Admin reviews the inspected IMEI, condition answers, and calculated amount, then sends an offer to the member. A missing declaration or IMEI mismatch requires explicit admin confirmation and is recorded for final review.
 5. The member accepts the offer or sends a counter offer. Admin can accept the member's amount, send a counter, or decline and close the request. Offer amounts and notes stay in the order's negotiation history.
 6. Agreement moves the request to **Awaiting final approval**. Only the dedicated final admin approval action marks the trade-in complete, records the final approved amount, and sends the completion notice.
 
@@ -75,7 +85,7 @@ POST   /api/admin/phones/:phoneId/upload-image    - Replace listing image
 DELETE /api/admin/phones/:phoneId                - Remove listing and its Cloudinary image
 ```
 
-Images support JPEG, PNG, WebP, and AVIF up to 5 MB. Configure Cloudinary credentials only in the Render backend environment. Records without an exact matching Cloudinary model slug continue to show the image placeholder until a matching image is added or uploaded.
+Images support JPEG, PNG, WebP, and AVIF up to 5 MB. Configure Cloudinary credentials only in the Render backend environment. When an exact matching Cloudinary image is absent or fails, the matching bundled iPhone image is used where available; otherwise the neutral image placeholder is shown until a matching image is added or uploaded.
 
 ## Features Implemented
 

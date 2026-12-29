@@ -412,9 +412,6 @@ const DashboardPage = () => {
                             />
                             <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-3 mb-2">
-                              <span className="text-xs font-mono bg-gray-100 px-3 py-1 rounded text-gray-900">
-                                #{order._id.slice(-8)}
-                              </span>
                               {getStatusBadge(order.status)}
                               <span className="text-xs font-medium bg-blue-100 text-blue-800 px-3 py-1 rounded-full">
                                 Purchase
@@ -432,7 +429,10 @@ const DashboardPage = () => {
                               <p className="text-sm text-gray-900">
                                 <span className="font-medium">Delivery:</span> {order.deliveryAddress || 'Not provided'}
                               </p>
-                              <Link to={`/support/order/${encodeURIComponent(order._id)}`} className="inline-block text-sm font-semibold text-emerald-800 underline">Contact Support</Link>
+                              {order.deliverySchedule?.dueDateKey && !['cancelled', 'delivered'].includes(order.status) && <div className="mt-2 rounded-lg bg-blue-50 p-3 text-sm text-blue-900">
+                                {order.deliverySchedule.startedAt ? 'Out for delivery' : order.deliverySchedule.dateKey ? `Tentative delivery: ${order.deliverySchedule.dateKey} at ${order.deliverySchedule.tentativeTime} IST` : `Delivery due by ${order.deliverySchedule.dueDateKey} (IST) — executive will confirm a day and time.`}
+                              </div>}
+                              <Link to={`/support/order/${encodeURIComponent(order._id)}`} state={{ deviceName: [order.phoneId?.model, order.phoneId?.storage].filter(Boolean).join(' · ') }} className="inline-block text-sm font-semibold text-emerald-800 underline">Contact Support</Link>
                             </div>
                             </div>
                           </div>
@@ -450,7 +450,8 @@ const DashboardPage = () => {
                                 <p className="font-medium">Executive Assigned</p>
                                 <p>{order.executiveId.name}</p>
                               </div>
-                            ) : order.status === 'pending' ? (
+                            ) : null}
+                            {(order.status === 'pending' || (order.status === 'assigned' && order.deliverySchedule?.dueDateKey && !order.deliverySchedule.startedAt)) && (
                               <button
                                 onClick={() => handleCancelOrder(order._id)}
                                 disabled={cancellingOrderId === order._id}
@@ -458,7 +459,7 @@ const DashboardPage = () => {
                               >
                                 {cancellingOrderId === order._id ? 'Cancelling...' : 'Cancel Order'}
                               </button>
-                            ) : null}
+                            )}
                           </div>
                         </div>
                       </div>
@@ -483,9 +484,6 @@ const DashboardPage = () => {
                         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                           <div className="flex-1">
                             <div className="flex items-center gap-3 mb-2">
-                              <span className="text-xs font-mono bg-gray-100 px-3 py-1 rounded text-gray-900">
-                                #{order._id.slice(-8)}
-                              </span>
                               {getStatusBadge(order.status)}
                               <span className="text-xs font-medium bg-emerald-100 text-emerald-800 px-3 py-1 rounded-full">
                                 Sell
@@ -499,7 +497,7 @@ const DashboardPage = () => {
                             <div className="space-y-1">
                               <TradeInPriceSummary order={order} compact />
                               <Link to={`/my-sell-orders?orderId=${encodeURIComponent(order._id)}`} className="inline-block text-sm font-semibold text-emerald-800 underline">View trade-in details and offers</Link>
-                              <Link to={`/support/order/${encodeURIComponent(order._id)}`} className="ml-3 inline-block text-sm font-semibold text-emerald-800 underline">Contact Support</Link>
+                              <Link to={`/support/order/${encodeURIComponent(order._id)}`} state={{ deviceName: [order.tradeInDetails?.model, order.tradeInDetails?.storage].filter(Boolean).join(' · ') }} className="ml-3 inline-block text-sm font-semibold text-emerald-800 underline">Contact Support</Link>
                               <p className="text-sm text-gray-900">
                                 <span className="font-medium">Pickup:</span> {order.tradeInDetails?.pickupAddress || 'Not provided'}
                               </p>

@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { authenticate, authorize } = require('../middlewares/authMiddleware');
-const { customerLimiter } = require('../middlewares/rateLimits');
+const { writeLimiter } = require('../middlewares/rateLimits');
 const {
 	createOrder,
 	getMyOrders,
@@ -18,28 +18,28 @@ const {
 	cancelByCustomer,
 } = require('../controllers/orderController');
 
-router.post('/', authenticate, authorize('customer'), customerLimiter, createOrder);
-router.get('/my', authenticate, authorize('customer'), customerLimiter, getMyOrders);
-router.post('/cancel', authenticate, authorize('customer'), customerLimiter, cancelOrder);
+router.post('/', authenticate, authorize('customer'), writeLimiter, createOrder);
+router.get('/my', authenticate, authorize('customer'), getMyOrders);
+router.post('/cancel', authenticate, authorize('customer'), writeLimiter, cancelOrder);
 
 // Negotiation endpoints
-router.post('/negotiation/propose', authenticate, authorize('customer'), customerLimiter, proposeNegotiation);
-router.get('/negotiation/:orderId', authenticate, authorize('customer'), customerLimiter, getNegotiationStatus);
-router.post('/negotiation/accept-counter', authenticate, authorize('customer'), customerLimiter, acceptCounterOffer);
+router.post('/negotiation/propose', authenticate, authorize('customer'), writeLimiter, proposeNegotiation);
+router.get('/negotiation/:orderId', authenticate, authorize('customer'), getNegotiationStatus);
+router.post('/negotiation/accept-counter', authenticate, authorize('customer'), writeLimiter, acceptCounterOffer);
 
 // ID verification endpoints
-router.post('/id-verification/upload', authenticate, authorize('customer'), customerLimiter, uploadIdDocument);
-router.get('/id-verification/status', authenticate, authorize('customer'), customerLimiter, getIdVerificationStatus);
-router.get('/id-verification/preview', authenticate, authorize('customer'), customerLimiter, previewMyIdDocument);
-router.delete('/id-verification/delete', authenticate, authorize('customer'), customerLimiter, deleteIdDocument);
+router.post('/id-verification/upload', authenticate, authorize('customer'), writeLimiter, uploadIdDocument);
+router.get('/id-verification/status', authenticate, authorize('customer'), getIdVerificationStatus);
+router.get('/id-verification/preview', authenticate, authorize('customer'), previewMyIdDocument);
+router.delete('/id-verification/delete', authenticate, authorize('customer'), writeLimiter, deleteIdDocument);
 
 // Pickup slot management endpoints
-router.post('/:orderId/update-slot', authenticate, authorize('customer'), customerLimiter, updatePickupSlot);
+router.post('/:orderId/update-slot', authenticate, authorize('customer'), writeLimiter, updatePickupSlot);
 
 // Cancellation request endpoints
-router.post('/:orderId/request-cancellation', authenticate, authorize('customer'), customerLimiter, requestCancellation);
+router.post('/:orderId/request-cancellation', authenticate, authorize('customer'), writeLimiter, requestCancellation);
 
 // Immediate cancellation with feedback (customer)
-router.post('/:orderId/cancel-by-customer', authenticate, authorize('customer'), customerLimiter, cancelByCustomer);
+router.post('/:orderId/cancel-by-customer', authenticate, authorize('customer'), writeLimiter, cancelByCustomer);
 
 module.exports = router;

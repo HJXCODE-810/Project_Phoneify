@@ -4,6 +4,7 @@ import { createRateLimitTracker, isRateLimitError } from '../utils/apiRateLimit'
 import { isTrustedApiPath, resolveApiBase } from '../utils/apiBase';
 
 const rateLimits = createRateLimitTracker();
+let rateLimitToken;
 
 const resolvedBaseUrl = resolveApiBase(import.meta.env, typeof window !== 'undefined' ? window.location.href : undefined);
 
@@ -20,9 +21,13 @@ api.interceptors.request.use((config) => {
   if (!resolvedBaseUrl) return Promise.reject(new Error('Phoneify API origin is not configured. Set VITE_API_BASE or VITE_API_URL for this deployment.'));
   if (!isTrustedApiPath(config.url, resolvedBaseUrl)) return Promise.reject(new Error('Invalid Phoneify API request.'));
   config.baseURL = resolvedBaseUrl;
+  const token = getToken();
+  if (token !== rateLimitToken) {
+    rateLimits.clearSession();
+    rateLimitToken = token;
+  }
   const blocked = rateLimits.blocked(config);
   if (blocked) return Promise.reject(blocked);
-  const token = localStorage.getItem('token');
   if (token && config.url !== '/health') {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -34,7 +39,9 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     if (isRateLimitError(error)) {
-      if (!error.rateLimitUntil) rateLimits.record(error);
+      // A late response from a previous session cannot throttle a newly signed-in account.
+      const sentToken = error.config?.headers?.Authorization;
+      if (!error.rateLimitUntil && (!sentToken || sentToken === `Bearer ${getToken()}`)) rateLimits.record(error);
       return Promise.reject(error);
     }
     const originalRequest = error.config;

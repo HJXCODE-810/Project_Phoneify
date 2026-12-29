@@ -1,4 +1,6 @@
 const { presentOrder } = require('../services/orderPresentation');
+const { orderDeviceName } = require('../utils/orderDeviceName');
+const { getOpenSupportNotifications } = require('../services/supportNotifications');
 const { matchesExpectedOffer } = require('../services/tradeInOfferPolicy');
 const { getLegacySellModelNames } = require('../services/sellDeviceName');
 const mongoose = require('mongoose');
@@ -19,6 +21,7 @@ const {
 } = require('../services/orderStatusPolicy');
 const { sendEmail } = require('../services/emailService');
 const { assignOrder, releaseHeldReservation } = require('../services/pickupSchedulingService');
+const delivery = require('../services/deliverySchedulingService');
 const { dateKeyAt, isDateKey } = require('../utils/slotUtils');
 const { getExecutiveAssignmentHtml, getExecutiveTaskHtml, getExecutiveOnboardingHtml, getFinalBillWithIdUploadHtml } = require('../services/emailTemplates');
 const {
@@ -344,7 +347,14 @@ async function getAllOrders(req, res, next) {
         select: 'brand model displayName slug coverImage haveImage variants isActive',
       })
       .sort({ createdAt: -1 });
-    return res.json({ orders: orders.map((order) => presentOrder(order, { admin: true })) });
+    const notifications = await getOpenSupportNotifications(orders.map(order => order._id)).catch(() => {
+      console.warn('Order support notifications unavailable');
+      return new Map();
+    });
+    return res.json({ orders: orders.map(order => {
+      const presented = presentOrder(order, { admin: true });
+      return { ...(presented.toJSON ? presented.toJSON() : presented), supportChat: notifications.get(String(order._id)) || null };
+    }) });
   } catch (err) {
     return next(err);
   }
@@ -354,6 +364,22 @@ async function getAllExecutives(req, res, next) {
   try {
     const executives = await User.find({ role: 'executive' });
     return res.json({ executives });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// Only fetch task metadata when an admin opens an executive's order list.
+async function getExecutiveOpenTasks(req, res, next) {
+  try {
+    const { executiveId } = req.params;
+    if (!isObjectId(executiveId)) return res.status(400).json({ message: 'Valid executive ID required' });
+    const tasks = await Task.find({
+      executiveId: new mongoose.Types.ObjectId(executiveId),
+      status: { $in: ['pending', 'in-progress'] },
+    }).select('orderId taskType status serviceDateKey').sort({ serviceDateKey: 1, _id: 1 }).lean();
+    res.set('Cache-Control', 'no-store');
+    return res.json({ tasks });
   } catch (err) {
     return next(err);
   }
@@ -379,10 +405,16 @@ async function updateOrderStatus(req, res, next) {
     if (!VALID_ORDER_STATUSES.includes(status)) {
       return res.status(400).json({ message: 'Invalid order status' });
     }
+    if (status === 'cancelled' && !order.isTradeIn && order.deliverySchedule?.startedAt) return res.status(409).json({ message: 'Delivery already started.' });
     if (!getAdminManualTransitions(order).includes(status)) {
       return res.status(409).json({ message: 'This status change must use its dedicated workflow action' });
     }
 
+    if (status === 'cancelled' && !order.isTradeIn && order.deliverySchedule?.dueDateKey) {
+      const cancelled = await delivery.cancelManagedPurchase({ orderId: order._id, customerId: order.customerId });
+      void delivery.retryWaitingDeliveries().catch(() => {});
+      return res.json({ order: cancelled });
+    }
     order.status = status;
     await order.save();
     if (status === 'cancelled') await releaseHeldReservation(order._id);
@@ -554,11 +586,18 @@ async function assignTask(req, res, next) {
       return res.status(404).json({ message: 'Executive not found' });
     }
 
-    const dateKey = taskType === 'pickup'
-      ? (serviceDate || order.tradeInDetails?.schedule?.dateKey || (order.tradeInDetails?.pickupSlot?.date && dateKeyAt(new Date(order.tradeInDetails.pickupSlot.date))))
-      : serviceDate;
-    if (!isDateKey(dateKey)) return res.status(400).json({ message: 'Choose a service day before assigning.' });
     if (reason !== undefined && (typeof reason !== 'string' || reason.length > 300)) return res.status(400).json({ message: 'Reason must be 300 characters or fewer.' });
+    if (taskType === 'delivery') {
+      const assignment = await delivery.assignDeliveryOrder({ order, executiveId: exec._id });
+      if (!assignment) return res.status(409).json({ message: 'No remaining delivery capacity within the order deadline.' });
+      if (assignment.unchanged) return res.json({ task: assignment.task, unchanged: true });
+      void delivery.notifyDeliveryAssignment(assignment).catch(() => {});
+      return res.status(201).json({ task: assignment.task });
+    }
+    const requestedDate = order.tradeInDetails?.schedule?.dateKey || (order.tradeInDetails?.pickupSlot?.date && dateKeyAt(new Date(order.tradeInDetails.pickupSlot.date)));
+    const dateKey = serviceDate || requestedDate;
+    if (!isDateKey(dateKey)) return res.status(400).json({ message: 'Choose a service day before assigning.' });
+    if (requestedDate && requestedDate !== dateKey && !reason?.trim()) return res.status(400).json({ message: 'Record the reason agreed with the customer before changing the pickup day.' });
     const assignment = await assignOrder({ orderId: order._id, dateKey, executiveId: exec._id, taskType, actor: 'admin', reason: reason?.trim() || '' });
     if (!assignment) return res.status(409).json({ message: 'Executive is off duty, has untracked legacy tasks, or has reached the daily limit. Check the schedule board.' });
     const { task } = assignment;
@@ -634,7 +673,6 @@ async function assignTask(req, res, next) {
         `Hi ${customerName},\n\n` +
         `Great news! We have assigned an executive for your order.\n\n` +
         `ORDER DETAILS:\n` +
-        `Order ID: ${order._id.toString().slice(-8)}\n` +
         `Type: ${order.isTradeIn ? 'Trade-in' : 'Purchase'}\n` +
         `Task: ${taskType === 'pickup' ? 'Pickup from your address' : 'Delivery to your address'}\n\n` +
         `ASSIGNED EXECUTIVE:\n` +
@@ -649,7 +687,7 @@ async function assignTask(req, res, next) {
 
       sendEmail(
         customerEmail,
-        `Executive Assigned - Order #${order._id.toString().slice(-8).toUpperCase()}`,
+        `Executive assigned - ${orderDeviceName(order)}`,
         customerEmailText,
         htmlContent
       ).catch(() => console.error('Failed to send email to customer'));
@@ -921,7 +959,7 @@ async function respondToNegotiation(req, res, next) {
           `- Team Phoneify`;
       }
 
-      await sendEmail(customerEmail, emailSubject, emailText)
+      await sendEmail(customerEmail, `${emailSubject.replace(' - Phoneify', '')} - ${orderDeviceName(order)}`, emailText)
         .catch(() => console.error('Failed to send notification email'));
     }
 
@@ -934,6 +972,17 @@ async function respondToNegotiation(req, res, next) {
   } catch (err) {
     return next(err);
   }
+}
+
+function hasValidInspectedImei(details) {
+  const imei = details?.verification?.imeiNumber;
+  return typeof imei === 'string' && /^[0-9]{15}$/.test(imei);
+}
+function needsImeiMismatchReview(details) {
+  return details?.verification?.imeiMatchesDeclared === false || Boolean(details?.declaredImeiNumber && details.verification?.imeiNumber && details.declaredImeiNumber !== details.verification.imeiNumber);
+}
+function needsImeiSkipReview(details) {
+  return details?.declaredImeiSkipped === true || !details?.declaredImeiNumber;
 }
 
 // Admin reviews the inspected quote and sends the first binding offer to the customer.
@@ -977,7 +1026,13 @@ async function approveFinalPrice(req, res, next) {
       if (normalizedFinalPrice === null) {
         return res.status(400).json({ message: 'Invalid finalApprovedPrice' });
       }
-      if (order.tradeInDetails.verification.imeiMatchesDeclared === false) {
+      if (!hasValidInspectedImei(order.tradeInDetails)) return res.status(409).json({ message: 'Executive must verify the physical 15-digit IMEI before sending an offer.' });
+      if (needsImeiSkipReview(order.tradeInDetails)) {
+        if (req.body.confirmImeiSkip !== true) return res.status(409).json({ message: 'Review executive-only IMEI verification before sending an offer.' });
+        order.tradeInDetails.verification.imeiSkipReviewedBy = req.user.id;
+        order.tradeInDetails.verification.imeiSkipReviewedAt = new Date();
+      }
+      if (needsImeiMismatchReview(order.tradeInDetails)) {
         if (req.body.confirmImeiMismatch !== true) {
           return res.status(409).json({ message: 'The inspected IMEI differs from the member declaration. Admin confirmation is required to continue.' });
         }
@@ -1019,7 +1074,7 @@ async function approveFinalPrice(req, res, next) {
 
         await sendEmail(
           customerEmail,
-          `Trade-in offer ready - Phoneify #${order._id.toString().slice(-8).toUpperCase()}`,
+          `Trade-in offer ready - ${orderDeviceName(order)}`,
           emailText
         ).catch(() => console.error('Customer email failed'));
       }
@@ -1042,7 +1097,7 @@ async function approveFinalPrice(req, res, next) {
           `- Team Phoneify`;
         await sendEmail(
           customerEmail,
-          'Trade-in request update - Phoneify',
+          `Trade-in request update - ${orderDeviceName(order)}`,
           emailText
         ).catch(() => console.error('Customer email failed'));
       }
@@ -1079,12 +1134,18 @@ async function finalizeTradeInDeal(req, res, next) {
       || !Number.isFinite(Number(order.tradeInDetails?.negotiation?.finalAgreedAmount))) {
       return res.status(409).json({ message: 'The member and Phoneify must agree on an offer before final approval' });
     }
-    if (order.tradeInDetails?.verification?.imeiMatchesDeclared === false
+    if (needsImeiMismatchReview(order.tradeInDetails)
       && !order.tradeInDetails?.verification?.imeiMismatchReviewedBy) {
       return res.status(409).json({ message: 'Resolve the IMEI mismatch before completing this trade-in' });
     }
     if (hasPendingCancellationRequest(order)) {
       return res.status(409).json({ message: 'Resolve the pending cancellation request before final approval' });
+    }
+    if (!hasValidInspectedImei(order.tradeInDetails)) return res.status(409).json({ message: 'Executive must verify the physical IMEI before final approval.' });
+    if (needsImeiSkipReview(order.tradeInDetails) && !order.tradeInDetails.verification.imeiSkipReviewedBy) {
+      if (req.body.confirmImeiSkip !== true) return res.status(409).json({ message: 'Review executive-only IMEI verification before final approval.' });
+      order.tradeInDetails.verification.imeiSkipReviewedBy = req.user.id;
+      order.tradeInDetails.verification.imeiSkipReviewedAt = new Date();
     }
 
     const agreedAmount = sanitizeRupee(order.tradeInDetails.negotiation.finalAgreedAmount, 500);
@@ -1114,7 +1175,7 @@ async function finalizeTradeInDeal(req, res, next) {
           ? `Please upload your identity document in your account before payout processing.\n\n`
           : `Payout processing will follow the usual verification process.\n\n`) +
         `Thank you for choosing Phoneify.\n- Team Phoneify`;
-      await sendEmail(customerEmail, 'Trade-in complete - Phoneify', emailText, html)
+      await sendEmail(customerEmail, `Trade-in complete - ${orderDeviceName(order)}`, emailText, html)
         .catch(() => console.error('Customer final trade-in email failed'));
     }
 
@@ -1170,7 +1231,7 @@ async function approveCancellationRequest(req, res, next) {
     if (customerEmail) {
       const emailText =
         `Hi ${order.tradeInDetails.customerName},\n\n` +
-        `Your cancellation request for order #${order._id.toString().slice(-8).toUpperCase()} has been approved.\n\n` +
+        `Your cancellation request for ${orderDeviceName(order)} has been approved.\n\n` +
         `Device: ${order.tradeInDetails.model} (${order.tradeInDetails.storage})\n` +
         `Quoted Price: ₹${order.tradeInDetails.calculatedPrice}\n` +
         `Reason: ${order.tradeInDetails.cancellationRequest.reason}\n\n` +
@@ -1180,7 +1241,7 @@ async function approveCancellationRequest(req, res, next) {
 
       await sendEmail(
         customerEmail,
-        `Cancellation Approved: Order #${order._id.toString().slice(-8).toUpperCase()}`,
+        `Cancellation approved - ${orderDeviceName(order)}`,
         emailText
       );
     }
@@ -1230,7 +1291,7 @@ async function rejectCancellationRequest(req, res, next) {
     if (customerEmail) {
       const emailText =
         `Hi ${order.tradeInDetails.customerName},\n\n` +
-        `Your cancellation request for order #${order._id.toString().slice(-8).toUpperCase()} has been reviewed.\n\n` +
+        `Your cancellation request for ${orderDeviceName(order)} has been reviewed.\n\n` +
         `Device: ${order.tradeInDetails.model} (${order.tradeInDetails.storage})\n` +
         `Quoted Price: ₹${order.tradeInDetails.calculatedPrice}\n\n` +
         `Status: Request Rejected\n` +
@@ -1240,7 +1301,7 @@ async function rejectCancellationRequest(req, res, next) {
 
       await sendEmail(
         customerEmail,
-        `Cancellation Request Rejected: Order #${order._id.toString().slice(-8).toUpperCase()}`,
+        `Cancellation request rejected - ${orderDeviceName(order)}`,
         emailText
       );
     }
@@ -1369,6 +1430,7 @@ async function getIdDocumentByUserId(req, res, next) {
 module.exports = {
   getAllOrders,
   getAllExecutives,
+  getExecutiveOpenTasks,
   updateOrderStatus,
   addPhone,
   removePhone,

@@ -559,3 +559,219 @@ test('an unreleased legacy offer cannot appear as a current or agreed amount', (
   assert.equal(canRespondToTradeInOffer(order), true);
   assert.equal(getTradeInPrices(order).amount, 7800);
 });
+
+test('write cooldown is shared across writes only, with independent OTP budgets and session reset', () => {
+  const { createRateLimitTracker } = loadModule('src/utils/apiRateLimit.js');
+  const tracker = createRateLimitTracker();
+  const now = 1000;
+  const config = { url: '/api/orders', method: 'post' };
+  tracker.record({ config, response: { status: 429, data: { code: 'API_RATE_LIMIT', scope: 'write', retryAfterSeconds: 60 } } }, now);
+  for (const url of ['/api/admin/orders/status', '/api/sell/submit', '/api/support/conversations/a/messages', '/api/aria/session']) {
+    assert.equal(tracker.blocked({ url, method: 'post' }, now).response.status, 429);
+  }
+  for (const url of ['/api/orders/my', '/api/admin/orders', '/api/support/conversations']) {
+    assert.equal(tracker.blocked({ url, method: 'get' }, now), null);
+  }
+  for (const url of ['/api/sell/quote', '/api/aria/query', '/api/auth/verify-otp']) {
+    assert.equal(tracker.blocked({ url, method: 'post' }, now), null);
+  }
+  tracker.record({ config: { url: '/api/auth/send-otp', method: 'post' }, response: { status: 429, data: { scope: 'auth-send', retryAfterSeconds: 60 } } }, now);
+  assert.equal(tracker.blocked({ url: '/api/auth/verify-otp', method: 'post' }, now), null);
+  tracker.clearSession();
+  assert.equal(tracker.blocked(config, now), null);
+  assert.equal(tracker.blocked({ url: '/api/auth/send-otp', method: 'post' }, now).response.status, 429);
+  tracker.record({ config, response: { status: 429, data: { scope: 'auth-fail' } } }, now);
+  assert.equal(tracker.blocked(config, now), null);
+});
+
+
+test('failed Cloudinary URLs use the matching local fallback across remounts and can recover after cooldown', () => {
+  const { getPhoneImageCandidates, getNextPhoneImageSource, rememberPhoneImageFailure } = loadModule('src/components/PhoneCatalogImage.jsx', { react: React });
+  const candidates = getPhoneImageCandidates({ model: 'Apple iPhone 13', coverImage: 'https://res.cloudinary.com/phoneify/image/upload/old-iphone13.avif' }, 160);
+  const [remote, local] = candidates;
+  const now = 1000;
+  rememberPhoneImageFailure(remote, now);
+  assert.equal(getNextPhoneImageSource(candidates, [], now + 1000), local);
+  // A different upload must still be used immediately.
+  const updated = getPhoneImageCandidates({ model: 'iPhone 13', coverImage: 'https://res.cloudinary.com/phoneify/image/upload/new-iphone13.avif' }, 160);
+  assert.equal(getNextPhoneImageSource(updated, [], now + 1000), updated[0]);
+  assert.equal(getNextPhoneImageSource(candidates, [], now + 5 * 60 * 1000), remote);
+  rememberPhoneImageFailure(local, now);
+  assert.equal(getNextPhoneImageSource([local], [], now + 1000), local);
+});
+
+
+test('known iPhone models use only their canonical local image instead of stale randomly suffixed root Cloudinary copies', () => {
+  const { renderToString } = require('../../frontend/node_modules/react-dom/server');
+  const { default: PhoneCatalogImage, getPhoneImageCandidates } = loadModule('src/components/PhoneCatalogImage.jsx', { react: React });
+  for (const [model, slug] of [
+    ['iPhone 11', 'iphone-11'], ['iPhone 11 Pro Max', 'iphone-11-pro-max'],
+    ['iPhone 12 Pro', 'iphone-12-pro'], ['Apple iPhone 13', 'iphone-13'],
+    ['iPhone 14 Pro', 'iphone-14-pro'], ['iPhone 15 Plus', 'iphone-15-plus'],
+    ['iPhone 17 Pro Max', 'iphone-17-pro-max'],
+  ]) {
+    const coverImage = `https://res.cloudinary.com/phoneify/image/upload/v1769327945/${slug}_abc123.avif`;
+    const candidates = getPhoneImageCandidates({ model, coverImage }, 160);
+    assert.equal(candidates.join('|'), `/iphones/${slug}.avif`);
+    assert.ok(fs.existsSync(path.join(frontend, 'public', candidates[0])));
+    const html = renderToString(React.createElement(PhoneCatalogImage, { model, coverImage, width: 160 }));
+    assert.ok(html.includes(`src="/iphones/${slug}.avif"`));
+    assert.equal(html.includes('res.cloudinary.com'), false);
+  }
+  const custom = 'https://res.cloudinary.com/phoneify/image/upload/v1769327945/phoneify/sell-catalog/iphone-11_abc123.avif';
+  const customCandidates = getPhoneImageCandidates({ model: 'iPhone 11', coverImage: custom }, 160);
+  assert.ok(customCandidates[0].includes('/phoneify/sell-catalog/iphone-11_abc123.avif'));
+  assert.equal(customCandidates[1], '/iphones/iphone-11.avif');
+  const unmapped = 'https://res.cloudinary.com/phoneify/image/upload/v1769327945/android_abc123.avif';
+  assert.ok(getPhoneImageCandidates({ model: 'Android Example', coverImage: unmapped }, 160)[0].includes('android_abc123.avif'));
+});
+
+
+test('executive active order list matches only assigned non-terminal orders', () => {
+  const { getExecutiveActiveOrders } = loadModule('src/utils/executiveOrders.js');
+  const id = 'exec-one';
+  const orders = [
+    { _id: 'pending', executiveId: id, status: 'pending' },
+    { _id: 'assigned', executiveId: { _id: id }, status: 'assigned' },
+    { _id: 'inspection', executiveId: { _id: id }, status: 'in-verification' },
+    { _id: 'approval', executiveId: id, status: 'awaiting-final-approval' },
+    ...['completed', 'delivered', 'cancelled', 'cancelled-by-customer'].map(status => ({ _id: status, executiveId: id, status })),
+    { _id: 'other', executiveId: 'exec-two', status: 'assigned' },
+    { _id: 'unassigned', executiveId: null, status: 'pending' },
+  ];
+  assert.deepEqual(Array.from(getExecutiveActiveOrders(orders, id), order => order._id), ['pending', 'assigned', 'inspection', 'approval']);
+  assert.equal(getExecutiveActiveOrders(orders, undefined).length, 0);
+  assert.equal(getExecutiveActiveOrders(orders, 'exec-three').length, 0);
+});
+
+test('executive order dialog renders real task status, service day, empty state and order navigation', () => {
+  const { renderToStaticMarkup } = require('../../frontend/node_modules/react-dom/server');
+  const orderId = '000000000000000000000321';
+  let queryOptions;
+  const { default: Dialog } = loadModule('src/components/ExecutiveOrdersDialog.jsx', {
+    react: React,
+    '@tanstack/react-query': { useQuery(options) { queryOptions = options; return { data: { tasks: [{ _id: 'task', orderId, taskType: 'delivery', status: 'in-progress', serviceDateKey: '2026-12-30' }] } }; } },
+    '../api/admin': { getExecutiveOpenTasks() {} },
+  });
+  const props = { executive: { _id: 'exec-one', name: 'Test Executive' }, userId: 'admin', onClose() {}, onViewOrder() {} };
+  const markup = renderToStaticMarkup(React.createElement(Dialog, { ...props, orders: [{ _id: orderId, status: 'assigned', phoneId: { model: 'iPhone 14' }, customerId: { name: 'Test Customer' } }] }));
+  assert.match(markup, /Test Executive: Active orders/);
+  assert.match(markup, /iPhone 14/);
+  assert.match(markup, /In progress/);
+  assert.match(markup, /2026-12-30/);
+  assert.match(markup, /View order/);
+  assert.equal(queryOptions.refetchInterval, false);
+  assert.equal(queryOptions.enabled, true);
+  const empty = renderToStaticMarkup(React.createElement(Dialog, { ...props, orders: [] }));
+  assert.match(empty, /No active orders/);
+  assert.equal(queryOptions.enabled, false);
+});
+
+
+test('executive order popup groups duplicate task messages without hiding conflicting task details', () => {
+  const { groupExecutiveTaskDetails } = loadModule('src/utils/executiveOrders.js');
+  const task = { orderId: '000000000000000000000325', taskType: 'delivery', status: 'pending' };
+  const tasks = [{ ...task, _id: 'one' }, { ...task, _id: 'two' }];
+  const groups = groupExecutiveTaskDetails(tasks);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].count, 2);
+  assert.equal(groupExecutiveTaskDetails([...tasks, { ...task, _id: 'three', serviceDateKey: '2026-12-30' }, { ...task, _id: 'four', status: 'in-progress' }]).length, 3);
+  const { renderToStaticMarkup } = require('../../frontend/node_modules/react-dom/server');
+  const { default: Dialog } = loadModule('src/components/ExecutiveOrdersDialog.jsx', {
+    react: React,
+    '@tanstack/react-query': { useQuery: () => ({ data: { tasks } }) },
+    '../api/admin': { getExecutiveOpenTasks() {} },
+  });
+  const markup = renderToStaticMarkup(React.createElement(Dialog, {
+    executive: { _id: 'exec-one', name: 'Test Executive' }, userId: 'admin',
+    orders: [{ _id: task.orderId, status: 'assigned', phoneId: { model: 'iPhone 13 Pro' } }], onClose() {}, onViewOrder() {},
+  }));
+  assert.equal(markup.split('Delivery task:').length - 1, 1);
+  assert.match(markup, /2 open task entries for this order/);
+});
+
+
+test('unified executive worklist displays one order and selects its actionable task over duplicates and history', () => {
+  const { buildExecutiveWorklist } = loadModule('src/utils/executiveOrderBoard.js');
+  const executive = 'exec-one';
+  const delivery = { _id: 'delivery-order', executiveId: executive, status: 'assigned', isTradeIn: false };
+  const pickup = { _id: 'pickup-order', executiveId: { _id: executive }, status: 'assigned', isTradeIn: true };
+  const closed = { _id: 'completed-order', executiveId: executive, status: 'delivered', isTradeIn: false };
+  const reassigned = { _id: 'reassigned-order', executiveId: 'exec-other', status: 'assigned', isTradeIn: true };
+  const approval = { _id: 'review-order', executiveId: executive, status: 'awaiting-final-approval', isTradeIn: true };
+  const tasks = [
+    { _id: 'old', orderId: delivery, taskType: 'delivery', status: 'cancelled' },
+    { _id: 'pending', orderId: delivery, taskType: 'delivery', status: 'pending' },
+    { _id: 'started', orderId: delivery, taskType: 'delivery', status: 'in-progress' },
+    { _id: 'pickup', orderId: pickup, taskType: 'pickup', status: 'pending', reservationState: 'held', serviceDateKey: '2026-12-30' },
+    { _id: 'done', orderId: closed, taskType: 'delivery', status: 'pending' },
+    { _id: 'reassigned', orderId: reassigned, taskType: 'pickup', status: 'pending' },
+    { _id: 'approval', orderId: approval, taskType: 'pickup', status: 'completed' },
+  ];
+  const items = buildExecutiveWorklist(tasks, executive);
+  assert.equal(items.length, 5);
+  const find = key => items.find(item => item.key === key);
+  assert.equal(find('delivery-order').task._id, 'started');
+  assert.equal(find('delivery-order').canAct, true);
+  assert.equal(find('pickup-order').canInspect, true);
+  assert.equal(find('pickup-order').canAct, true);
+  assert.equal(find('completed-order').history, true);
+  assert.equal(find('completed-order').canAct, false);
+  assert.equal(find('reassigned-order').history, true);
+  assert.equal(find('reassigned-order').canInspect, false);
+  assert.equal(find('review-order').history, false);
+  assert.equal(find('review-order').canInspect, false);
+  // Multiple actual reservations or inconsistent task kinds are not silently chosen.
+  const conflicting = buildExecutiveWorklist([...tasks, { _id: 'other-pickup', orderId: pickup, taskType: 'pickup', status: 'pending', reservationState: 'held', serviceDateKey: '2026-12-31' }], executive).find(item => item.key === pickup._id);
+  assert.equal(conflicting.needsReview, true);
+  assert.equal(conflicting.canAct, false);
+  assert.equal(conflicting.canInspect, false);
+  const wrongType = buildExecutiveWorklist([{ _id: 'wrong', orderId: delivery, taskType: 'pickup', status: 'pending' }], executive)[0];
+  assert.equal(wrongType.canAct, false);
+  assert.equal(wrongType.needsReview, true);
+});
+
+test('simplified worklist card shows one status and primary action, preserves inspection and completion shortcuts', () => {
+  const { renderToStaticMarkup } = require('../../frontend/node_modules/react-dom/server');
+  const { buildExecutiveWorklist } = loadModule('src/utils/executiveOrderBoard.js');
+  const { default: Card } = loadModule('src/components/ExecutiveWorklistCard.jsx', { react: React });
+  const order = { _id: '00000000000005536c54', executiveId: 'exec', isTradeIn: false, status: 'assigned', phoneId: { model: 'iPhone 13 Pro' }, customerId: { name: 'Test Customer' }, deliveryAddress: 'Test address' };
+  const base = { orderId: order, taskType: 'delivery', status: 'pending' };
+  const items = buildExecutiveWorklist([{ ...base, _id: 'one' }, { ...base, _id: 'two' }], 'exec');
+  const render = item => renderToStaticMarkup(React.createElement(Card, { item, onTaskStatus() {}, onUnavailable() {}, onInspect() {} }));
+  assert.equal(items.length, 1);
+  const markup = items.map(render).join('');
+  assert.equal(markup.split('Start delivery').length - 1, 1);
+  assert.match(markup, /Mark delivered/);
+  assert.match(markup, /Details &amp; actions/);
+  assert.doesNotMatch(markup, /Task ·|Order ·/);
+  const started = buildExecutiveWorklist([{ ...base, _id: 'one', status: 'in-progress' }], 'exec')[0];
+  assert.match(render(started), /Mark delivered/);
+  assert.doesNotMatch(render(started), /Start delivery/);
+  const tradeIn = { ...order, isTradeIn: true, tradeInDetails: { model: 'iPhone 13', pickupAddress: 'Test address' } };
+  const pickup = buildExecutiveWorklist([{ _id: 'pickup', orderId: tradeIn, taskType: 'pickup', status: 'pending', reservationState: 'held' }], 'exec')[0];
+  assert.match(render(pickup), /Inspect device/);
+  assert.match(render(pickup), /Report unavailable/);
+});
+
+test('unscheduled purchase card displays one scheduling action and hides dispatch and completion', () => {
+  const { renderToStaticMarkup } = require('../../frontend/node_modules/react-dom/server');
+  const { buildExecutiveWorklist } = loadModule('src/utils/executiveOrderBoard.js');
+  const { default: Card } = loadModule('src/components/ExecutiveWorklistCard.jsx', { react: React });
+  const order = { _id: '00000000000005536c54', executiveId: 'exec', isTradeIn: false, status: 'assigned', phoneId: { model: 'iPhone 13 Pro' }, deliverySchedule: { dueDateKey: '2099-01-01' } };
+  const task = { orderId: order, taskType: 'delivery', status: 'pending', scheduleMode: 'delivery-window' };
+  const items = buildExecutiveWorklist([{ ...task, _id: 'one' }, { ...task, _id: 'two' }], 'exec');
+  assert.equal(items.length, 1);
+  const markup = renderToStaticMarkup(React.createElement(Card, { item: items[0], onSchedule() {} }));
+  assert.match(markup, /Deliver by 2099-01-01/);
+  assert.equal(markup.split('Schedule delivery').length - 1, 1);
+  assert.doesNotMatch(markup, /Start delivery|Mark delivered|Service day not recorded/);
+});
+
+test('customer dashboard and trade-in details retain phone names without rendering shortened order IDs', () => {
+  for (const component of ['DashboardPage.jsx', 'MySellOrdersPage.jsx', 'SupportPage.jsx']) {
+    const source = fs.readFileSync(path.join(frontend, 'src/pages', component), 'utf8');
+    assert.doesNotMatch(source, /\{(?:order\._id(?:\.toString\(\))?|orderId\??)\.slice\(-8\)/);
+    assert.match(source, /deviceName|\.model/);
+  }
+});
