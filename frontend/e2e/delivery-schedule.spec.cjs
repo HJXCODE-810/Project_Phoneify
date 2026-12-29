@@ -67,5 +67,5 @@ test('executive sees one purchase card, schedules delivery, starts it and comple
   await expect(page.getByText('Out for delivery')).toBeVisible();
   await page.getByRole('button', { name: 'Mark delivered' }).click();
   await expect(page.getByRole('button', { name: 'Mark delivered' })).toHaveCount(0);
-  expect(calls).toEqual([{ dateKey: '2026-12-29', tentativeTime: '11:00' }, 'in-progress', 'completed']);
+  await expect.poll(() => calls).toEqual([{ dateKey: '2026-12-29', tentativeTime: '11:00' }, 'in-progress', 'completed']);
 });

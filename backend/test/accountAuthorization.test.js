@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { test } = require('node:test');
 const express = require('express');
+const { rateLimit } = require('express-rate-limit');
 const { authFailureLimiter } = require('../src/middlewares/rateLimits');
 process.env.JWT_SECRET = crypto.randomBytes(32).toString('hex');
 
@@ -15,6 +16,7 @@ test('signed tokens are rejected after account deletion, deactivation or role ch
   let account;
   t.mock.method(User, 'findById', () => ({ select: () => ({ lean: async () => account }) }));
   const app = express();
+  app.use(rateLimit({ windowMs: 60000, limit: 1000, standardHeaders: false, legacyHeaders: false }));
   app.get('/', authenticate, (_req, res) => res.json({ ok: true }));
   const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   try {
@@ -48,6 +50,7 @@ test('invalid credential IP budget cannot block valid sessions', async t => {
   const token = generateAccessToken({ userId: '000000000000000000000123', role: 'customer' });
   t.mock.method(User, 'findById', () => ({ select: () => ({ lean: async () => ({ role: 'customer', isActive: true }) }) }));
   const app = express();
+  app.use(rateLimit({ windowMs: 60000, limit: 1000, standardHeaders: false, legacyHeaders: false }));
   app.get('/', authenticate, (_req, res) => res.json({ ok: true }));
   const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   const origin = `http://127.0.0.1:${server.address().port}/`;

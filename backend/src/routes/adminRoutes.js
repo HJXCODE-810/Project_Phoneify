@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { authenticate, authorize } = require('../middlewares/authMiddleware');
-const { limitWrites } = require('../middlewares/rateLimits');
+const { readLimiter, writeLimiter } = require('../middlewares/rateLimits');
 const { serveIdDocument, markIdDocumentVerified } = require('../controllers/orderController');
 const { 
   getAllOrders,
@@ -80,7 +80,7 @@ router.post('/daily-summary-payloads', getDailySummaryPayloads);
 router.post('/daily-summary-mark-sent', markDailySummaryPayloadsSent);
 
 // Cron handlers above verify BACKEND_CRON_SECRET. Normal admin routes require an admin session.
-router.use(authenticate, authorize('admin'), limitWrites);
+router.use(authenticate, authorize('admin'), readLimiter, writeLimiter);
 
 router.post('/aria-evaluation', async (req, res) => {
   const { evaluateAria } = require('../services/ariaEvaluationService');

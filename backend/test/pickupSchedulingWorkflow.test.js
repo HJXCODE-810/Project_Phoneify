@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { afterEach, test } = require('node:test');
 const mongoose = require('mongoose');
+const { rateLimit } = require('express-rate-limit');
 require('./helpers/mockPrisma');
 process.env.ADMIN_NOTIFICATION_EMAIL = '';
 const Order = require('../src/models/Order');
@@ -340,6 +341,7 @@ test('admin task assignment returns a reviewable 409 for an expired service day 
   });
   User.findById = async () => ({ _id: executiveId, role: 'executive', isActive: true });
   const app = express();
+  app.use(rateLimit({ windowMs: 60000, limit: 1000, standardHeaders: false, legacyHeaders: false }));
   app.use(express.json());
   app.get('/api/admin/pickup-schedule/assignment-dates', getAssignmentDates);
   app.post('/api/admin/assign-task', assignTask);

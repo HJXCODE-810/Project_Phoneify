@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { authenticate, authorize } = require('../middlewares/authMiddleware');
-const { writeLimiter } = require('../middlewares/rateLimits');
+const { readLimiter, writeLimiter } = require('../middlewares/rateLimits');
 const {
 	createOrder,
 	getMyOrders,
@@ -19,18 +19,18 @@ const {
 } = require('../controllers/orderController');
 
 router.post('/', authenticate, authorize('customer'), writeLimiter, createOrder);
-router.get('/my', authenticate, authorize('customer'), getMyOrders);
+router.get('/my', authenticate, authorize('customer'), readLimiter, getMyOrders);
 router.post('/cancel', authenticate, authorize('customer'), writeLimiter, cancelOrder);
 
 // Negotiation endpoints
 router.post('/negotiation/propose', authenticate, authorize('customer'), writeLimiter, proposeNegotiation);
-router.get('/negotiation/:orderId', authenticate, authorize('customer'), getNegotiationStatus);
+router.get('/negotiation/:orderId', authenticate, authorize('customer'), readLimiter, getNegotiationStatus);
 router.post('/negotiation/accept-counter', authenticate, authorize('customer'), writeLimiter, acceptCounterOffer);
 
 // ID verification endpoints
 router.post('/id-verification/upload', authenticate, authorize('customer'), writeLimiter, uploadIdDocument);
-router.get('/id-verification/status', authenticate, authorize('customer'), getIdVerificationStatus);
-router.get('/id-verification/preview', authenticate, authorize('customer'), previewMyIdDocument);
+router.get('/id-verification/status', authenticate, authorize('customer'), readLimiter, getIdVerificationStatus);
+router.get('/id-verification/preview', authenticate, authorize('customer'), readLimiter, previewMyIdDocument);
 router.delete('/id-verification/delete', authenticate, authorize('customer'), writeLimiter, deleteIdDocument);
 
 // Pickup slot management endpoints

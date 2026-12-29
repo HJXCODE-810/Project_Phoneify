@@ -93,14 +93,14 @@ test('only the four existing secret-protected cron routes precede the admin role
   const path = require('node:path');
   const vm = require('node:vm');
   const routes = [];
-  const write = () => {}, authenticate = () => {}, authorize = () => {};
+  const write = () => {}, read = () => {}, authenticate = () => {}, authorize = () => {};
   const router = new Proxy({}, { get: (_, method) => (...args) => routes.push({ method, args }) });
   const controllers = new Proxy({}, { get: () => () => {} });
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/routes/adminRoutes.js'), 'utf8'), {
     module: { exports: {} },
     require(name) {
       if (name === 'express') return { Router: () => router };
-      if (name.endsWith('rateLimits')) return { limitWrites: write };
+      if (name.endsWith('rateLimits')) return { readLimiter: read, writeLimiter: write };
       if (name.endsWith('authMiddleware')) return { authenticate, authorize: role => { assert.equal(role, 'admin'); return authorize; } };
       return controllers;
     },
@@ -112,5 +112,6 @@ test('only the four existing secret-protected cron routes precede the admin role
     ['post', '/daily-summary-payloads', 2], ['post', '/daily-summary-mark-sent', 2],
   ]);
   assert.equal(routes[guard].args[1], authorize);
-  assert.equal(routes[guard].args[2], write);
+  assert.equal(routes[guard].args[2], read);
+  assert.equal(routes[guard].args[3], write);
 });

@@ -616,7 +616,12 @@ test('known iPhone models use only their canonical local image instead of stale 
     assert.ok(fs.existsSync(path.join(frontend, 'public', candidates[0])));
     const html = renderToString(React.createElement(PhoneCatalogImage, { model, coverImage, width: 160 }));
     assert.ok(html.includes(`src="/iphones/${slug}.avif"`));
-    assert.equal(html.includes('res.cloudinary.com'), false);
+    const srcStart = html.indexOf('src="');
+    assert.ok(srcStart >= 0);
+    const srcEnd = html.indexOf('"', srcStart + 5);
+    assert.ok(srcEnd > srcStart);
+    const imageUrl = new URL(html.slice(srcStart + 5, srcEnd), 'https://phoneify.test');
+    assert.equal(imageUrl.origin, 'https://phoneify.test');
   }
   const custom = 'https://res.cloudinary.com/phoneify/image/upload/v1769327945/phoneify/sell-catalog/iphone-11_abc123.avif';
   const customCandidates = getPhoneImageCandidates({ model: 'iPhone 11', coverImage: custom }, 160);

@@ -1,11 +1,11 @@
 const express = require('express');
 const { authenticate, authorize } = require('../middlewares/authMiddleware');
-const { limitWrites } = require('../middlewares/rateLimits');
+const { readLimiter, writeLimiter } = require('../middlewares/rateLimits');
 const support = require('../controllers/supportController');
 const { streamConversation, streamInbox } = require('../services/supportRealtime');
 
 const router = express.Router();
-router.use(authenticate, authorize('customer', 'admin'), limitWrites);
+router.use(authenticate, authorize('customer', 'admin'), readLimiter, writeLimiter);
 router.post('/conversations', authorize('customer'), support.openConversation);
 router.get('/conversations', support.listConversations);
 router.get('/events/inbox', authorize('admin'), streamInbox);
