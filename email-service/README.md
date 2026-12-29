@@ -28,7 +28,7 @@ Vercel Cron sends `Authorization: Bearer $CRON_SECRET` to the scheduled endpoint
 
 ## Deploy
 
-Connect the Vercel project to the repository's `main` branch. `vercel.json` skips builds for all other branches, including pull-request previews. The Render backend and worker are configured to auto-deploy from `main` in `render.yaml`.
+Connect the Vercel project to the repository's `main` branch. `vercel.json` enables automatic Git deployments only for `main`, so pull-request branches do not start Vercel deployments. Its ignored build command remains as a fallback for non-`main` builds started through other paths. The Render backend and worker are configured to auto-deploy from `main` in `render.yaml`.
 
 From this directory:
 
