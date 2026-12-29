@@ -114,6 +114,13 @@ router.post('/add-executive', addExecutive);
 router.patch('/update-executive', updateExecutive);
 router.delete('/delete-executive', deleteExecutive);
 router.post('/assign-task', assignTask);
+const scheduleAdmin = require('../controllers/pickupScheduleAdminController');
+router.get('/pickup-schedule', scheduleAdmin.getScheduleBoard);
+router.patch('/pickup-schedule/settings', scheduleAdmin.updateScheduleSettings);
+router.post('/pickup-schedule/duty', scheduleAdmin.setExecutiveDuty);
+router.post('/pickup-schedule/priority', scheduleAdmin.updateOrderPriority);
+router.post('/pickup-schedule/retry', scheduleAdmin.retryWaitingOrders);
+router.post('/pickup-schedule/move-waiting', scheduleAdmin.moveWaitingOrder);
 
 // Sell phone pricing management
 router.get('/sell/pricing', getSellPricingSnapshot);

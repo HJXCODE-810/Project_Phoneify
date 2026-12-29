@@ -26,6 +26,9 @@ const adminRoutes = require('./routes/adminRoutes');
 const executiveRoutes = require('./routes/executiveRoutes');
 const sellRoutes = require('./routes/sellRoutes');
 const ariaRoutes = require('./routes/ariaRoutes');
+const supportRoutes = require('./routes/supportRoutes');
+const SupportConversation = require('./models/SupportConversation');
+const SupportMessage = require('./models/SupportMessage');
 const errorHandler = require('./middlewares/errorHandler');
 const { sanitizeRequest } = require('./utils/sanitizeRequest');
 const { isSupabaseSessionPooler } = require('./utils/databaseUrl');
@@ -116,6 +119,7 @@ app.use('/api/admin', adminRoutes); // IP guard is inside the router, after cron
 app.use('/api/executive', apiIpLimiter, executiveRoutes);
 app.use('/api/sell', apiIpLimiter, sellRoutes);
 app.use('/api/aria', apiIpLimiter, ariaRoutes);
+app.use('/api/support', apiIpLimiter, supportRoutes);
 
 app.use(errorHandler);
 
@@ -198,7 +202,11 @@ const PORT = process.env.PORT;
 
 // Connect to MongoDB and validate Prisma connections, then start server
 Promise.all([
-  connectDB(),
+  connectDB().then(async () => {
+    // The partial unique index is part of the open-chat concurrency guarantee.
+    await SupportConversation.createIndexes();
+    await SupportMessage.createIndexes();
+  }),
   validatePrismaConnections()
 ])
   .then(([mongoConnected, prismaResults]) => {

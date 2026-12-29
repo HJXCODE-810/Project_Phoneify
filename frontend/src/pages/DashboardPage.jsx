@@ -1,3 +1,4 @@
+import { confirmDialog, notify } from '../utils/dialogs';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { getUser } from '../api/client';
@@ -8,6 +9,7 @@ import { getIdVerificationLabel } from '../utils/tradeInPresentation';
 import LoadingSpinner from '../components/LoadingSpinner';
 import PhoneCatalogImage from '../components/PhoneCatalogImage';
 import IdDocumentPreview from '../components/IdDocumentPreview';
+import UploadedIdPreview from '../components/UploadedIdPreview';
 
 const DashboardPage = () => {
   const navigate = useNavigate();
@@ -25,7 +27,6 @@ const DashboardPage = () => {
   const [idDeleting, setIdDeleting] = useState(false);
 
   // Today-slot actions (extend/cancel with feedback)
-  const [nowTick, setNowTick] = useState(Date.now());
   const [selectedSellOrderId, setSelectedSellOrderId] = useState(null);
   const [showTodayActionsModal, setShowTodayActionsModal] = useState(false);
   const [todayActionMode, setTodayActionMode] = useState('extend'); // 'extend' | 'cancel'
@@ -46,11 +47,6 @@ const DashboardPage = () => {
     }
   }, [navigate]);
 
-  useEffect(() => {
-    const id = setInterval(() => setNowTick(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
-
   const loadAvailableSlots = async () => {
     try {
       const { dates } = await fetchAvailableSlots();
@@ -68,20 +64,6 @@ const DashboardPage = () => {
     d1.setHours(0, 0, 0, 0);
     d2.setHours(0, 0, 0, 0);
     return d1.getTime() === d2.getTime();
-  };
-
-  const formatCountdown = (ms) => {
-    const remaining = Math.max(0, ms);
-    const hrs = Math.floor(remaining / (1000 * 60 * 60));
-    const mins = Math.floor((remaining % (1000 * 60 * 60)) / (1000 * 60));
-    const secs = Math.floor((remaining % (1000 * 60)) / 1000);
-    return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-  };
-
-  const getThreeHourWindowCountdown = () => {
-    // Simple UI clock: show a 3-hour countdown from "now"
-    const end = nowTick + 3 * 60 * 60 * 1000;
-    return formatCountdown(end - nowTick);
   };
 
   const openTodayActions = async (orderId, mode) => {
@@ -104,25 +86,26 @@ const DashboardPage = () => {
 
       if (todayActionMode === 'extend') {
         if (!newDate) {
-          alert('Please select a new date');
+          notify('Please select a new date');
           return;
         }
+        if (!updateReason.trim()) { notify('Please enter a reason for changing the day'); return; }
         await updatePickupSlot(selectedSellOrderId, newDate, updateReason);
-        alert('✅ Slot updated successfully');
+        notify('✅ Slot updated successfully');
       } else {
         if (!customerFeedback.trim()) {
-          alert('Please enter feedback');
+          notify('Please enter feedback');
           return;
         }
         await cancelByCustomer(selectedSellOrderId, customerFeedback);
-        alert('✅ Order cancelled. Thank you for your feedback.');
+        notify('✅ Order cancelled. Thank you for your feedback.');
       }
 
       setShowTodayActionsModal(false);
       setSelectedSellOrderId(null);
       await fetchOrders();
     } catch (e) {
-      alert(e.response?.data?.message || '❌ Action failed');
+      notify(e.response?.data?.message || '❌ Action failed');
     } finally {
       setSubmittingTodayAction(false);
     }
@@ -142,7 +125,7 @@ const DashboardPage = () => {
       setOrdersError(error.response?.status === 429 ? 'Too many requests. Please wait before refreshing your orders.' : errorMessage);
       // Show user-friendly error but don't crash the page
       if (error.code !== 'ECONNABORTED') {
-        alert(`⚠️ ${errorMessage}`);
+        notify(`⚠️ ${errorMessage}`);
       }
     } finally {
       setLoadingOrders(false);
@@ -165,7 +148,7 @@ const DashboardPage = () => {
     if (file.size > 5 * 1024 * 1024) {
       setIdFile(null);
       e.target.value = '';
-      alert('File size must be less than 5MB');
+      notify('File size must be less than 5MB');
       return;
     }
 
@@ -173,7 +156,7 @@ const DashboardPage = () => {
     if (!allowedTypes.includes(file.type)) {
       setIdFile(null);
       e.target.value = '';
-      alert('Only JPEG, PNG, and PDF files are allowed');
+      notify('Only JPEG, PNG, and PDF files are allowed');
       return;
     }
 
@@ -181,7 +164,7 @@ const DashboardPage = () => {
   };
 
   const handleUploadId = async () => {
-    if (!idFile || !idNumber) return alert('Please provide both ID file and number');
+    if (!idFile || !idNumber) return notify('Please provide both ID file and number');
 
     setIdUploading(true);
     const formData = new FormData();
@@ -190,51 +173,51 @@ const DashboardPage = () => {
 
     try {
       const result = await uploadIdDocument(formData);
-      alert(result.replaced ? '✅ ID replaced successfully' : '✅ ID uploaded successfully');
+      notify(result.replaced ? '✅ ID replaced successfully' : '✅ ID uploaded successfully');
       setIdFile(null);
       setIdNumber('');
       setShowIdModal(false);
       // Reload ID verification status
       loadIdVerificationStatus();
     } catch (error) {
-      alert(error.response?.data?.message || '❌ Failed to upload ID');
+      notify(error.response?.data?.message || '❌ Failed to upload ID');
     } finally {
       setIdUploading(false);
     }
   };
 
   const handleDeleteId = async () => {
-    if (!window.confirm('Are you sure you want to delete your uploaded ID? You will need to upload it again if required.')) {
+    if (!await confirmDialog('Are you sure you want to delete your uploaded ID? You will need to upload it again if required.')) {
       return;
     }
 
     setIdDeleting(true);
     try {
       await deleteIdDocument();
-      alert('✅ ID deleted successfully');
+      notify('✅ ID deleted successfully');
       // Reload ID verification status
       loadIdVerificationStatus();
     } catch (error) {
       console.error('Error deleting ID:', error);
-      alert(error.response?.data?.message || '❌ Failed to delete ID');
+      notify(error.response?.data?.message || '❌ Failed to delete ID');
     } finally {
       setIdDeleting(false);
     }
   };
 
   const handleCancelOrder = async (orderId) => {
-    if (!window.confirm('Are you sure you want to cancel this order?')) {
+    if (!await confirmDialog('Are you sure you want to cancel this order?')) {
       return;
     }
 
     try {
       setCancellingOrderId(orderId);
       await cancelOrder(orderId);
-      alert('✅ Order cancelled successfully!');
+      notify('✅ Order cancelled successfully!');
       // Refresh orders list
       fetchOrders();
     } catch (error) {
-      alert(error.response?.data?.message || '❌ Failed to cancel order');
+      notify(error.response?.data?.message || '❌ Failed to cancel order');
     } finally {
       setCancellingOrderId(null);
     }
@@ -368,7 +351,8 @@ const DashboardPage = () => {
                     )}
                   </div>
                 </div>
-                <div className="flex gap-3">
+                <div className="flex flex-wrap gap-3">
+                  <UploadedIdPreview />
                   <button
                     onClick={() => setShowIdModal(true)}
                     className="px-4 py-2 bg-blue-500 text-white font-semibold rounded-lg hover:bg-blue-600 transition"
@@ -448,6 +432,7 @@ const DashboardPage = () => {
                               <p className="text-sm text-gray-900">
                                 <span className="font-medium">Delivery:</span> {order.deliveryAddress || 'Not provided'}
                               </p>
+                              <Link to={`/support/order/${encodeURIComponent(order._id)}`} className="inline-block text-sm font-semibold text-emerald-800 underline">Contact Support</Link>
                             </div>
                             </div>
                           </div>
@@ -464,7 +449,6 @@ const DashboardPage = () => {
                               <div className="text-xs bg-gray-50 rounded-lg p-2 text-gray-900">
                                 <p className="font-medium">Executive Assigned</p>
                                 <p>{order.executiveId.name}</p>
-                                <p>{order.executiveId.phoneNumber}</p>
                               </div>
                             ) : order.status === 'pending' ? (
                               <button
@@ -492,6 +476,7 @@ const DashboardPage = () => {
                     </svg>
                     Sell Phone Orders
                   </h3>
+                  <Link to="/my-sell-orders" className="mb-4 inline-block font-semibold text-emerald-800 underline">View all sell orders</Link>
                   <div className="space-y-4">
                     {orders.filter(order => order.isTradeIn).map((order) => (
                       <div key={order._id} className="bg-white rounded-xl shadow-lg border border-emerald-200 p-6 hover:shadow-xl transition-shadow">
@@ -514,6 +499,7 @@ const DashboardPage = () => {
                             <div className="space-y-1">
                               <TradeInPriceSummary order={order} compact />
                               <Link to={`/my-sell-orders?orderId=${encodeURIComponent(order._id)}`} className="inline-block text-sm font-semibold text-emerald-800 underline">View trade-in details and offers</Link>
+                              <Link to={`/support/order/${encodeURIComponent(order._id)}`} className="ml-3 inline-block text-sm font-semibold text-emerald-800 underline">Contact Support</Link>
                               <p className="text-sm text-gray-900">
                                 <span className="font-medium">Pickup:</span> {order.tradeInDetails?.pickupAddress || 'Not provided'}
                               </p>
@@ -521,6 +507,7 @@ const DashboardPage = () => {
                                 <p className="text-sm text-gray-900">
                                   <span className="font-medium">Slot:</span>{' '}
                                   {new Date(order.tradeInDetails.pickupSlot.date).toLocaleDateString('en-IN', {
+                                    timeZone: 'Asia/Kolkata',
                                     weekday: 'short',
                                     day: 'numeric',
                                     month: 'short',
@@ -542,12 +529,9 @@ const DashboardPage = () => {
 
                               return (
                                 <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-                                  <p className="text-sm font-semibold text-emerald-900">⏰ Today is your assigned pickup day</p>
+                                  <p className="text-sm font-semibold text-emerald-900">⏰ Pickup day update</p>
                                   <p className="text-xs text-emerald-800 mt-1">
-                                    Executive will reach your doorstep within <span className="font-semibold">3 hours</span>.
-                                  </p>
-                                  <p className="text-xs text-emerald-800 mt-1">
-                                    Countdown: <span className="font-mono font-semibold">{getThreeHourWindowCountdown()}</span>
+                                    {order.tradeInDetails?.schedule?.state === 'assigned' ? 'Executive assigned. Arrival time to be confirmed within 8 AM–8 PM IST.' : 'Phoneify will confirm your pickup day and executive.'}
                                   </p>
                                   <div className="mt-3 flex gap-2">
                                     <button
@@ -580,7 +564,6 @@ const DashboardPage = () => {
                               <div className="text-xs bg-gray-50 rounded-lg p-2 text-gray-900">
                                 <p className="font-medium">Executive Assigned</p>
                                 <p>{order.executiveId.name}</p>
-                                <p>{order.executiveId.phoneNumber}</p>
                               </div>
                             ) : order.status === 'pending' ? (
                               <button
@@ -640,7 +623,7 @@ const DashboardPage = () => {
                     </div>
                   </div>
                   <div>
-                    <p className="text-sm font-semibold text-gray-700 mb-2">Reason (optional)</p>
+                  <p className="text-sm font-semibold text-gray-700 mb-2">Reason (required)</p>
                     <textarea
                       value={updateReason}
                       onChange={(e) => setUpdateReason(e.target.value)}

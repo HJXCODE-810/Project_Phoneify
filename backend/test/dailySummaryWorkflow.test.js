@@ -109,7 +109,7 @@ function workerHarness(service) {
   const module = { exports: {} };
   vm.runInNewContext(source('backend/scripts/processJobs.js'), {
     module, global: {}, __dirname: path.join(root, 'backend/scripts'), Date: TestDate, console: quiet,
-    process: { env: {} }, setTimeout() {}, setImmediate() {},
+    process: { env: {} }, setTimeout() {}, setImmediate() {}, setInterval() { return 1; }, clearInterval() {},
     require(name) {
       if (name === 'fs') return { existsSync: () => false };
       if (name === 'path') return path;
@@ -117,6 +117,7 @@ function workerHarness(service) {
       if (name.endsWith('/db')) return { connectDB: async () => { captured.connections = (captured.connections || 0) + 1; } };
       if (name.endsWith('/Job')) return Job;
       if (name.endsWith('/dailySummaryCronService')) return service;
+      if (name.endsWith('/supportRetentionService')) return { purgeExpiredSupportMessages: async () => 0 };
       throw new Error(`Unexpected import ${name}`);
     },
   });

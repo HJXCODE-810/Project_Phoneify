@@ -1,3 +1,4 @@
+import { confirmDialog, notify } from '../utils/dialogs';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { sendOtp, verifyOtp, signup } from '../api/auth';
@@ -41,8 +42,8 @@ export default function LoginPage() {
       
       // If user not found, suggest signup
       if (err.response?.data?.requireSignup) {
-        setTimeout(() => {
-          if (window.confirm('User not found. Would you like to sign up?')) {
+        setTimeout(async () => {
+          if (await confirmDialog('User not found. Would you like to sign up?')) {
             setMode('signup');
             setStep('input');
           }
@@ -98,7 +99,7 @@ export default function LoginPage() {
         
         // Show success message after navigation
         setTimeout(() => {
-          alert(`✅ Login Successful! Welcome ${roleName}: ${data.user.name || data.user.email || data.user.phoneNumber}!`);
+          notify(`✅ Login Successful! Welcome ${roleName}: ${data.user.name || data.user.email || data.user.phoneNumber}!`);
         }, 100);
       }
     } catch (err) {
@@ -125,7 +126,7 @@ export default function LoginPage() {
         await sendOtp({ email: signupEmail });
         
         // Show success message
-        alert(
+        notify(
           '✅ Account created successfully!\n\n' +
           'A login code has been sent to your email address.'
         );

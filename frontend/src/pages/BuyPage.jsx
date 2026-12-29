@@ -1,3 +1,4 @@
+import { notify } from '../utils/dialogs';
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { getUser } from '../api/client';
@@ -195,12 +196,12 @@ const BuyPage = () => {
   const handleBuyClick = (phone) => {
     if (!phone.isAvailable) return;
     if (!user) {
-      alert('Please login to purchase');
+      notify('Please login to purchase');
       navigate('/login');
       return;
     }
     if (user.role !== 'customer') {
-      alert('Purchases require a customer account. Your current account can browse the catalog.');
+      notify('Purchases require a customer account. Your current account can browse the catalog.');
       return;
     }
     setSelectedPhone(phone);
@@ -212,14 +213,14 @@ const BuyPage = () => {
   const handleConfirmPurchase = async (e) => {
     e.preventDefault();
     if (!deliveryAddress.trim()) {
-      alert('Please enter delivery address');
+      notify('Please enter delivery address');
       return;
     }
 
     try {
       setPurchasing(true);
       await createOrder({ phoneId: selectedPhone._id, deliveryAddress });
-      alert('✅ Order placed successfully! Check your dashboard for updates.');
+      notify('✅ Order placed successfully! Check your dashboard for updates.');
       setShowPurchaseModal(false);
       setSelectedPhone(null);
       setDeliveryAddress('');
@@ -228,7 +229,7 @@ const BuyPage = () => {
       navigate('/dashboard');
     } catch (err) {
       fetchPhones({ background: true });
-      alert(err.response?.data?.message || 'Failed to place order');
+      notify(err.response?.data?.message || 'Failed to place order');
     } finally {
       setPurchasing(false);
     }

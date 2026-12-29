@@ -20,6 +20,8 @@ const Phone = require('../src/models/Phone');
 const User = require('../src/models/User');
 const Order = require('../src/models/Order');
 const Task = require('../src/models/Task');
+const ExecutiveScheduleDay = require('../src/models/ExecutiveScheduleDay');
+const PickupScheduleSettings = require('../src/models/PickupScheduleSettings');
 const BuyStockAlert = require('../src/models/BuyStockAlert');
 const phoneRoutes = require('../src/routes/phoneRoutes');
 const orderRoutes = require('../src/routes/orderRoutes');
@@ -37,7 +39,7 @@ const originalMethods = new Map([
   [Phone, { find: Phone.find, findById: Phone.findById, create: Phone.create, findOneAndUpdate: Phone.findOneAndUpdate, updateOne: Phone.updateOne, updateMany: Phone.updateMany }],
   [User, { findById: User.findById, find: User.find }],
   [Order, { create: Order.create, find: Order.find, findById: Order.findById, findOne: Order.findOne, exists: Order.exists, bulkWrite: Order.bulkWrite }],
-  [Task, { find: Task.find, findOne: Task.findOne, create: Task.create, updateMany: Task.updateMany }],
+  [Task, { find: Task.find, findOne: Task.findOne, exists: Task.exists, create: Task.create, updateMany: Task.updateMany }],
   [BuyStockAlert, { findOne: BuyStockAlert.findOne, findOneAndUpdate: BuyStockAlert.findOneAndUpdate, create: BuyStockAlert.create, updateOne: BuyStockAlert.updateOne }],
 ]);
 let taskReconciliationCalls = [];
@@ -50,6 +52,7 @@ beforeEach(() => {
     taskReconciliationCalls.push(args);
     return { modifiedCount: 1 };
   });
+  stub(Task, 'exists', async () => null);
 });
 
 afterEach(() => {
@@ -94,6 +97,41 @@ function invokeController(handler, req) {
     handler(req, res, (error) => error ? reject(error) : resolve(res));
   });
 }
+
+test('adding an executive accepts only 10-digit phone numbers', async (t) => {
+  const findUser = t.mock.method(User, 'findOne', async () => ({ role: 'executive' }));
+  for (const phoneNumber of [undefined, 9876543210, '', '987654321', '98765432101', '+919876543210', '98765a3210', '987654321 ']) {
+    const response = await invokeController(adminController.addExecutive, { body: { phoneNumber, email: 'executive@example.com' } });
+    assert.equal(response.statusCode, 400);
+  }
+  assert.equal(findUser.mock.callCount(), 0);
+  for (const phoneNumber of ['0123456789', '1234567890', '5876543210', '9123456789']) {
+    const response = await invokeController(adminController.addExecutive, { body: { phoneNumber, email: 'executive@example.com' } });
+    assert.equal(response.statusCode, 201);
+    assert.deepEqual(findUser.mock.calls.at(-1).arguments[0], { phoneNumber: { $eq: phoneNumber } });
+  }
+});
+
+test('executive creation reports duplicate keys without exposing values', async (t) => {
+  t.mock.method(User, 'findOne', async () => null);
+  const createUser = t.mock.method(User, 'create', async () => {
+    throw Object.assign(new Error('duplicate'), { code: 11000 });
+  });
+  for (const [keyPattern, expected] of [
+    [{ email: 1 }, 'This email is already registered'],
+    [{ phoneNumber: 1 }, 'This phone number is already registered'],
+    [{ legacyField: 1 }, 'A unique database field conflicts with an existing account'],
+  ]) {
+    createUser.mock.mockImplementation(async () => {
+      throw Object.assign(new Error('duplicate'), { code: 11000, keyPattern, keyValue: { private: 'secret' } });
+    });
+    const response = await invokeController(adminController.addExecutive, {
+      body: { phoneNumber: '1234567890', email: 'executive@example.com' },
+    });
+    assert.equal(response.statusCode, 409);
+    assert.deepEqual(response.body, { message: expected });
+  }
+});
 
 function assertTaskReconciliation(orderId, status, taskType) {
   const [filter, update] = taskReconciliationCalls.at(-1) || [];
@@ -782,25 +820,27 @@ test('purchase reassignment leaves one open delivery task and retains cancelled 
     customerId: { email: '' }, increment() {}, async save(options) { assert.equal(options.session, session); },
   };
   const tasks = [
-    { orderId, executiveId: previousExecutive, taskType: 'delivery', status: 'in-progress' },
-    { orderId, executiveId: previousExecutive, taskType: 'pickup', status: 'pending' },
+    { orderId, executiveId: previousExecutive, taskType: 'delivery', status: 'pending', async save() {} },
+    { orderId, executiveId: previousExecutive, taskType: 'pickup', status: 'pending', async save() {} },
   ];
   const session = { async withTransaction(work) { await work(); }, async endSession() {} };
   const originalStartSession = mongoose.startSession;
+  const originalSettings = PickupScheduleSettings.findById;
+  const originalDays = ExecutiveScheduleDay.find;
+  const originalReserve = ExecutiveScheduleDay.findOneAndUpdate;
   mongoose.startSession = async () => session;
   try {
+    PickupScheduleSettings.findById = () => ({ lean: async () => ({ dailyLimit: 3, leadHours: 6 }) });
+    ExecutiveScheduleDay.find = () => ({ lean: async () => [{ _id: 'day', executiveId: nextExecutive, booked: 0, onDuty: true }] });
+    ExecutiveScheduleDay.findOneAndUpdate = async () => ({ _id: 'day', booked: 1 });
+    stub(User, 'find', () => ({ select: () => ({ lean: async () => [{ _id: nextExecutive }] }) }));
     stub(Order, 'findById', () => ({
       populate() { return this; },
+      session: async () => order,
       then(resolve, reject) { return Promise.resolve(order).then(resolve, reject); },
     }));
     stub(User, 'findById', async (id) => ({ _id: id, role: 'executive' }));
-    stub(Task, 'updateMany', async (filter, update, options) => {
-      assert.equal(options.session, session);
-      assert.equal(String(filter.orderId), orderId);
-      assert.deepEqual(filter.status.$in, ['pending', 'in-progress']);
-      assert.deepEqual(update, { $set: { status: 'cancelled' }, $inc: { __v: 1 } });
-      for (const task of tasks) if (['pending', 'in-progress'].includes(task.status)) task.status = 'cancelled';
-    });
+    stub(Task, 'find', () => ({ session: async () => tasks.filter((task) => ['pending', 'in-progress'].includes(task.status)) }));
     stub(Task, 'create', async (records, options) => {
       assert.equal(options.session, session);
       tasks.push(records[0]);
@@ -809,7 +849,7 @@ test('purchase reassignment leaves one open delivery task and retains cancelled 
     stub(Task, 'findOne', async () => ({ ...tasks[0], status: 'pending' }));
 
     const assignment = await invokeController(adminController.assignTask, {
-      body: { orderId, executiveId: nextExecutive, taskType: 'delivery' },
+      body: { orderId, executiveId: nextExecutive, taskType: 'delivery', serviceDate: getAvailablePickupDates(2)[0].date },
     });
     assert.equal(assignment.statusCode, 201);
     assert.equal(order.status, 'assigned');
@@ -827,6 +867,9 @@ test('purchase reassignment leaves one open delivery task and retains cancelled 
     assert.equal(order.status, 'assigned');
   } finally {
     mongoose.startSession = originalStartSession;
+    PickupScheduleSettings.findById = originalSettings;
+    ExecutiveScheduleDay.find = originalDays;
+    ExecutiveScheduleDay.findOneAndUpdate = originalReserve;
   }
 });
 
@@ -1008,10 +1051,11 @@ test('member trade-in details query filters by customer, trade-in type, and sele
   const orderId = '507f1f77bcf86cd799439011';
   const selectedOrder = { _id: orderId, customerId: 'test-customer', isTradeIn: true, tradeInDetails: { model: 'iPhone 13' } };
   let databaseFilter;
+  const populates = [];
   stub(Order, 'find', (filter) => {
     databaseFilter = filter;
     return {
-      populate() { return this; },
+      populate(...args) { populates.push(args); return this; },
       sort() { return Promise.resolve([selectedOrder]); },
     };
   });
@@ -1025,6 +1069,7 @@ test('member trade-in details query filters by customer, trade-in type, and sele
   assert.equal(databaseFilter.customerId, 'test-customer');
   assert.equal(databaseFilter._id.toString(), orderId);
   assert.equal(databaseFilter.isTradeIn, true);
+  assert.deepEqual(populates.find(([path]) => path === 'executiveId'), ['executiveId', 'name']);
   assert.equal(response.body.orders[0]._id, selectedOrder._id);
   assert.equal(response.body.orders[0].tradeInDetails.model, selectedOrder.tradeInDetails.model);
   assert.equal(response.body.orders[0].valuation.inspected, null);
@@ -1108,7 +1153,7 @@ test('pending cancellation review prevents pickup rescheduling and immediate can
     async save() { throw new Error('pending requests must not mutate the order'); },
   };
   stub(Order, 'findById', async () => order);
-  const pickupDate = getAvailablePickupDates(2)[1].date;
+  const pickupDate = getAvailablePickupDates(2).at(-1).date;
 
   const reschedule = await invokeController(orderController.updatePickupSlot, {
     params: { orderId: order._id },
@@ -1134,7 +1179,7 @@ test('guest buy route stays public while the buy action sends guests to login', 
 
   assert.ok(buyRoute, 'buy route should exist');
   assert.doesNotMatch(buyRoute[0], /ProtectedRoute/, 'phone browsing should not require login');
-  assert.match(buyPageSource, /if \(!user\)\s*\{\s*alert\('Please login to purchase'\);\s*navigate\('\/login'\);/);
+  assert.match(buyPageSource, /if \(!user\)\s*\{\s*notify\('Please login to purchase'\);\s*navigate\('\/login'\);/);
 });
 
 

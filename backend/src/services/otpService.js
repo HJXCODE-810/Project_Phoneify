@@ -57,42 +57,35 @@ async function verifyOtp(phoneNumber, email, code) {
   }
 
   if (record.expiresAt.getTime() < Date.now()) {
-    if (email) {
-      await Otp.deleteMany({ email });
-    } else {
-      await Otp.deleteMany({ phoneNumber });
-    }
+    await Otp.deleteOne({ _id: record._id });
     return { valid: false, reason: 'OTP expired' };
   }
 
   const suppliedHash = Buffer.from(hashOtp(code), 'hex');
   const storedHash = Buffer.from(record.code, 'hex');
   const matches = storedHash.length === suppliedHash.length && crypto.timingSafeEqual(storedHash, suppliedHash);
+  if (matches) {
+    // Consume the exact record atomically so concurrent requests cannot reuse it.
+    const consumed = await Otp.findOneAndDelete({
+      _id: record._id, code: record.code,
+      attempts: { $lt: OTP_MAX_ATTEMPTS }, expiresAt: { $gt: new Date() },
+    });
+    return consumed ? { valid: true } : { valid: false, reason: 'Invalid or expired OTP' };
+  }
   const attemptRecord = await Otp.findOneAndUpdate(
     { _id: record._id, attempts: { $lt: OTP_MAX_ATTEMPTS }, expiresAt: { $gt: new Date() } },
     { $inc: { attempts: 1 } },
     { returnDocument: 'after' }
   );
   if (!attemptRecord) {
-    await Otp.deleteMany(query);
     return { valid: false, reason: 'Too many invalid attempts. Request a new OTP.' };
   }
 
-  if (!matches) {
-    if (attemptRecord.attempts >= OTP_MAX_ATTEMPTS) {
-      await Otp.deleteMany(query);
-      return { valid: false, reason: 'Too many invalid attempts. Request a new OTP.' };
-    }
-    return { valid: false, reason: 'Invalid OTP' };
+  if (attemptRecord.attempts >= OTP_MAX_ATTEMPTS) {
+    await Otp.deleteOne({ _id: record._id, attempts: { $gte: OTP_MAX_ATTEMPTS } });
+    return { valid: false, reason: 'Too many invalid attempts. Request a new OTP.' };
   }
-
-  if (email) {
-    await Otp.deleteMany({ email });
-  } else {
-    await Otp.deleteMany({ phoneNumber });
-  }
-  
-  return { valid: true };
+  return { valid: false, reason: 'Invalid OTP' };
 }
 
 module.exports = {

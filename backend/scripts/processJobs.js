@@ -11,12 +11,28 @@ require('dotenv').config({ path: fs.existsSync(rootEnvPath) ? rootEnvPath : back
 const { connectDB } = require('../src/config/db');
 const Job = require('../src/models/Job');
 const { sendDailySummariesToAllAdmins } = require('../src/services/dailySummaryCronService');
+const { purgeExpiredSupportMessages } = require('../src/services/supportRetentionService');
 
 // Worker configuration
 const LOCK_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes
 const POLL_DELAY_MS = 3000;
 const MAX_ATTEMPTS = 3;
 let startPromise = null;
+let supportCleanupTimer = null;
+let supportCleanupRunning = false;
+
+async function runSupportCleanup() {
+  if (supportCleanupRunning || global.__JOB_WORKER_SHOULD_STOP__) return;
+  supportCleanupRunning = true;
+  try {
+    await purgeExpiredSupportMessages();
+  } catch {
+    // The next pass retries safely; never log transcript or customer details.
+    console.error('Support message cleanup failed; will retry');
+  } finally {
+    supportCleanupRunning = false;
+  }
+}
 
 async function processJob(job) {
   console.log(`Processing job ${job.jobId} type=${job.type}`);
@@ -121,6 +137,8 @@ async function main() {
     global.__JOB_WORKER_SHOULD_STOP__ = false;
     await connectDB();
     console.log('Job worker started, polling for jobs...');
+    await runSupportCleanup();
+    supportCleanupTimer = setInterval(runSupportCleanup, 60_000);
     pollLoop();
   } catch (err) {
     console.error('Failed to start job worker');
@@ -138,6 +156,8 @@ async function start() {
 async function stop() {
   console.log('Job worker stopping...');
   global.__JOB_WORKER_SHOULD_STOP__ = true;
+  if (supportCleanupTimer) clearInterval(supportCleanupTimer);
+  supportCleanupTimer = null;
 }
 
 module.exports = { start, stop, processJob, claimNextJob };

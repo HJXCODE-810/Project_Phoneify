@@ -1,3 +1,4 @@
+import { confirmDialog, notify, promptDialog } from '../utils/dialogs';
 import React, { useState, useEffect } from 'react';
 import { isRateLimitError, pollingInterval } from '../utils/apiRateLimit';
 import { useNavigate } from 'react-router-dom';
@@ -43,6 +44,8 @@ import DelayedLoadingSpinner from '../components/DelayedLoadingSpinner';
 import NotesCard from '../components/NotesCard';
 import AdminPhoneInventory from '../components/AdminPhoneInventory';
 import AdminPhoneLifecycle from '../components/AdminPhoneLifecycle';
+import AdminSupportInbox from '../components/AdminSupportInbox';
+import AdminPickupSchedule from '../components/AdminPickupSchedule';
 import AdminAriaEvaluation from '../components/AdminAriaEvaluation';
 import AdminActionQueue from '../components/AdminActionQueue';
 import { buildAdminActionQueue } from '../utils/adminActionQueue';
@@ -228,6 +231,8 @@ const AdminPage = () => {
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [selectedExecutive, setSelectedExecutive] = useState('');
+  const [assignmentDate, setAssignmentDate] = useState('');
+  const [assignmentReason, setAssignmentReason] = useState('');
   
   // Price Deduction Modal State
   const [showPriceModal, setShowPriceModal] = useState(false);
@@ -345,6 +350,8 @@ const AdminPage = () => {
   const actionCount = buildAdminActionQueue(orders).queue.length;
   const openAssignOrder = (order) => {
     setSelectedOrder(order);
+    setAssignmentDate(order.tradeInDetails?.schedule?.dateKey || (order.tradeInDetails?.pickupSlot?.date ? new Date(order.tradeInDetails.pickupSlot.date).toISOString().slice(0, 10) : ''));
+    setAssignmentReason('');
     setShowAssignModal(true);
   };
   const openInspectionReview = (order) => {
@@ -361,9 +368,9 @@ const AdminPage = () => {
     try {
       await updateOrderStatus(orderId, newStatus);
       await loadData();
-      alert('✅ Order status updated successfully');
+      notify('✅ Order status updated successfully');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to update status');
+      notify(err.response?.data?.message || 'Failed to update status');
     }
   };
 
@@ -380,9 +387,9 @@ const AdminPage = () => {
       setNewExecPhone('');
       setNewExecEmail('');
       await loadData();
-      alert('✅ Executive added successfully');
+      notify('✅ Executive added successfully');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to add executive');
+      notify(err.response?.data?.message || 'Failed to add executive');
     }
   };
 
@@ -392,15 +399,18 @@ const AdminPage = () => {
       await assignTask({
         orderId: selectedOrder._id,
         executiveId: selectedExecutive,
-        taskType: selectedOrder.isTradeIn ? 'pickup' : 'delivery'
+        taskType: selectedOrder.isTradeIn ? 'pickup' : 'delivery',
+        serviceDate: assignmentDate,
+        reason: assignmentReason,
       });
       setShowAssignModal(false);
       setSelectedOrder(null);
       setSelectedExecutive('');
+      setAssignmentReason('');
       await loadData();
-      alert('✅ Executive assigned successfully');
+      notify('✅ Executive assigned successfully');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to assign executive');
+      notify(err.response?.data?.message || 'Failed to assign executive');
     }
   };
 
@@ -419,14 +429,14 @@ const AdminPage = () => {
       setEditExecPhone('');
       setEditExecEmail('');
       await loadData();
-      alert('✅ Executive updated successfully');
+      notify('✅ Executive updated successfully');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to update executive');
+      notify(err.response?.data?.message || 'Failed to update executive');
     }
   };
 
   const handleDeleteExecutive = async (executive) => {
-    const confirmed = window.confirm(
+    const confirmed = await confirmDialog(
       `Are you sure you want to delete ${executive.name || executive.phoneNumber}? This action cannot be undone.`
     );
     if (!confirmed) return;
@@ -434,9 +444,9 @@ const AdminPage = () => {
     try {
       await deleteExecutive(executive._id);
       await loadData();
-      alert('✅ Executive deleted successfully');
+      notify('✅ Executive deleted successfully');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to delete executive');
+      notify(err.response?.data?.message || 'Failed to delete executive');
     }
   };
 
@@ -445,9 +455,9 @@ const AdminPage = () => {
       const newValue = !emailSettings.dailySummary;
       const response = await toggleDailySummary(newValue);
       await loadData();
-      alert(response.message);
+      notify(response.message);
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to update email settings');
+      notify(err.response?.data?.message || 'Failed to update email settings');
     }
   };
 
@@ -455,9 +465,9 @@ const AdminPage = () => {
     setSendingTest(true);
     try {
       await sendTestSummary();
-      alert('✅ Test email sent successfully! Check your inbox.');
+      notify('✅ Test email sent successfully! Check your inbox.');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to send test email');
+      notify(err.response?.data?.message || 'Failed to send test email');
     } finally {
       setSendingTest(false);
     }
@@ -470,12 +480,12 @@ const AdminPage = () => {
     const normalizedFinalPrice = approved ? normalizeRupeeInputValue(finalApprovedPrice) : '';
 
     if (approved && normalizedFinalPrice === '') {
-      alert('Please enter the final approved price');
+      notify('Please enter the final approved price');
       return;
     }
 
     if (approved && normalizedFinalPrice < 500) {
-      alert('Final price must be at least ₹500');
+      notify('Final price must be at least ₹500');
       return;
     }
 
@@ -483,9 +493,9 @@ const AdminPage = () => {
       ? `Send Phoneify's ₹${normalizedFinalPrice.toLocaleString()} offer to the member? This does not complete the deal.`
       : 'Decline this proposed offer and keep the order in verification?';
 
-    if (!confirm(confirmMessage)) return;
+    if (!await confirmDialog(confirmMessage)) return;
     const hasImeiMismatch = priceApprovalOrder.tradeInDetails?.verification?.imeiMatchesDeclared === false;
-    if (approved && hasImeiMismatch && !confirm('The inspected IMEI differs from the member declaration. Confirm that you reviewed this mismatch and want to continue?')) return;
+    if (approved && hasImeiMismatch && !await confirmDialog('The inspected IMEI differs from the member declaration. Confirm that you reviewed this mismatch and want to continue?')) return;
 
     try {
       setApprovingPrice(true);
@@ -497,14 +507,14 @@ const AdminPage = () => {
         confirmImeiMismatch: approved && hasImeiMismatch,
       });
 
-      alert(approved ? '✅ Offer sent. The member can accept or counter; final admin approval will still be required.' : '⚠️ Offer declined. Order remains under verification.');
+      notify(approved ? '✅ Offer sent. The member can accept or counter; final admin approval will still be required.' : '⚠️ Offer declined. Order remains under verification.');
       setShowPriceApprovalModal(false);
       setPriceApprovalOrder(null);
       setFinalApprovedPrice('');
       setRejectionNotes('');
       await loadData();
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to process price approval');
+      notify(err.response?.data?.message || 'Failed to process price approval');
     } finally {
       setApprovingPrice(false);
     }
@@ -516,33 +526,33 @@ const AdminPage = () => {
     let counterAmount;
     let notes = '';
     if (action === 'counter') {
-      const input = window.prompt('Enter Phoneify counter offer in rupees (minimum ₹500):', String(order.valuation?.currentOffer ?? order.valuation?.inspected ?? ''));
+      const input = await promptDialog('Enter Phoneify counter offer in rupees (minimum ₹500):', String(order.valuation?.currentOffer ?? order.valuation?.inspected ?? ''));
       if (input === null) return;
       counterAmount = Number(input);
       if (!Number.isFinite(counterAmount) || counterAmount < 500) {
-        alert('Enter a valid counter offer of at least ₹500.');
+        notify('Enter a valid counter offer of at least ₹500.');
         return;
       }
-      notes = window.prompt('Optional note for the member:', '') || '';
+      notes = await promptDialog('Optional note for the member:', '') || '';
     }
     const actionLabel = action === 'accept' ? 'accept the member’s amount' : action === 'counter' ? 'send this counter offer' : 'decline and close this trade-in request';
-    if (!window.confirm(`Are you sure you want to ${actionLabel}?`)) return;
+    if (!await confirmDialog(`Are you sure you want to ${actionLabel}?`)) return;
     try {
       await respondToNegotiation({ orderId: order._id, action, counterAmount, notes, expectedOffer: expectedTradeInOffer(order) });
       await loadData();
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to respond to negotiation');
+      notify(err.response?.data?.message || 'Failed to respond to negotiation');
     }
   };
 
   const handleFinalizeTradeIn = async (order) => {
     const amount = Number(order.tradeInDetails?.negotiation?.finalAgreedAmount || 0);
-    if (!window.confirm(`Give final admin approval for ₹${amount.toLocaleString('en-IN')} and complete this trade-in?`)) return;
+    if (!await confirmDialog(`Give final admin approval for ₹${amount.toLocaleString('en-IN')} and complete this trade-in?`)) return;
     try {
       await finalizeTradeInDeal(order._id);
       await loadData();
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to complete the trade-in');
+      notify(err.response?.data?.message || 'Failed to complete the trade-in');
     }
   };
 
@@ -551,23 +561,23 @@ const AdminPage = () => {
     if (!cancellationOrder) return;
 
     if (!hasReviewableCancellationRequest(cancellationOrder)) {
-      alert('This order is already closed or the request is no longer pending. Refresh the order list.');
+      notify('This order is already closed or the request is no longer pending. Refresh the order list.');
       await loadData();
       return;
     }
 
-    if (!confirm('Approve this cancellation request? Order will be marked as cancelled.')) return;
+    if (!await confirmDialog('Approve this cancellation request? Order will be marked as cancelled.')) return;
 
     try {
       setProcessingCancellation(true);
       await approveCancellationRequest(cancellationOrder._id);
-      alert('✅ Cancellation approved. Customer has been notified.');
+      notify('✅ Cancellation approved. Customer has been notified.');
       setShowCancellationModal(false);
       setCancellationOrder(null);
       setCancellationRejectionNotes('');
       await loadData();
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to approve cancellation');
+      notify(err.response?.data?.message || 'Failed to approve cancellation');
       if (err.response?.status === 409) {
         setShowCancellationModal(false);
         setCancellationOrder(null);
@@ -583,28 +593,28 @@ const AdminPage = () => {
     if (!cancellationOrder) return;
 
     if (!hasReviewableCancellationRequest(cancellationOrder)) {
-      alert('This order is already closed or the request is no longer pending. Refresh the order list.');
+      notify('This order is already closed or the request is no longer pending. Refresh the order list.');
       await loadData();
       return;
     }
 
     if (!cancellationRejectionNotes.trim()) {
-      alert('Please provide a reason for rejection');
+      notify('Please provide a reason for rejection');
       return;
     }
 
-    if (!confirm('Reject this cancellation request? Order will remain active.')) return;
+    if (!await confirmDialog('Reject this cancellation request? Order will remain active.')) return;
 
     try {
       setProcessingCancellation(true);
       await rejectCancellationRequest(cancellationOrder._id, cancellationRejectionNotes);
-      alert('✅ Cancellation rejected. Customer has been notified.');
+      notify('✅ Cancellation rejected. Customer has been notified.');
       setShowCancellationModal(false);
       setCancellationOrder(null);
       setCancellationRejectionNotes('');
       await loadData();
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to reject cancellation');
+      notify(err.response?.data?.message || 'Failed to reject cancellation');
       if (err.response?.status === 409) {
         setShowCancellationModal(false);
         setCancellationOrder(null);
@@ -947,10 +957,20 @@ const AdminPage = () => {
             className={`min-w-0 rounded-lg px-3 py-3 text-sm font-semibold ${activeTab === 'aria-evaluation' ? 'bg-emerald-700 text-white' : 'bg-white text-gray-700 hover:bg-gray-100'}`}>
             ARIA Evaluation
           </button>
+          <button type="button" onClick={() => setActiveTab('support')}
+            className={`min-w-0 rounded-lg px-3 py-3 text-sm font-semibold ${activeTab === 'support' ? 'bg-emerald-700 text-white' : 'bg-white text-gray-700 hover:bg-gray-100'}`}>
+            Support Inbox
+          </button>
+          <button type="button" onClick={() => setActiveTab('pickup-schedule')}
+            className={`min-w-0 rounded-lg px-3 py-3 text-sm font-semibold ${activeTab === 'pickup-schedule' ? 'bg-emerald-700 text-white' : 'bg-white text-gray-700 hover:bg-gray-100'}`}>
+            Pickup Schedule
+          </button>
         </div>
 
         {activeTab === 'phone-lifecycle' && <AdminPhoneLifecycle onOpenInventory={(source) => { setInventorySource(source); setActiveTab('buy-inventory'); }} />}
         {activeTab === 'aria-evaluation' && <AdminAriaEvaluation />}
+        {activeTab === 'support' && <AdminSupportInbox />}
+        {activeTab === 'pickup-schedule' && <AdminPickupSchedule onChanged={loadData} />}
 
         {/* Orders Tab */}
         {activeTab === 'orders' && !adminOrdersQuery.data && <p className="rounded-xl border border-gray-200 bg-white p-4 text-gray-700">Orders have not loaded yet. <button className="font-semibold text-emerald-700 underline" onClick={handleRefresh}>Retry refresh</button></p>}
@@ -1299,7 +1319,7 @@ const AdminPage = () => {
                                   }));
                                 } catch (error) {
                                   console.error('Failed to load ID document:', error);
-                                  alert('Failed to load ID document');
+                                  notify('Failed to load ID document');
                                 } finally {
                                   setLoadingIdUrl(false);
                                 }
@@ -1492,7 +1512,7 @@ const AdminPage = () => {
               setShowEditDevice(true);
             }}
             onRemove={async (device) => {
-              if (!window.confirm(`Remove ${device.displayName || device.model} from trade-in eligibility?`)) return;
+              if (!await confirmDialog(`Remove ${device.displayName || device.model} from trade-in eligibility?`)) return;
               try {
                 await deleteSellDevice(device._id);
                 await loadData();
@@ -1530,9 +1550,14 @@ const AdminPage = () => {
                 <input
                   className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-transparent text-gray-900"
                   value={newExecPhone}
-                  onChange={(e) => setNewExecPhone(e.target.value)}
+                  onChange={(e) => setNewExecPhone(e.target.value.replace(/[^0-9]/g, '').slice(0, 10))}
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  pattern="[0-9]{10}"
+                  title="Enter a 10-digit phone number"
                   required
-                  placeholder="1234567890"
+                  placeholder="9876543210"
                 />
               </div>
               <div>
@@ -1636,6 +1661,10 @@ const AdminPage = () => {
               <p className="font-mono font-semibold text-black">{selectedOrder._id.slice(-8)}</p>
             </div>
             <form onSubmit={handleAssignExecutive} className="space-y-4">
+              <label className="block text-sm font-semibold text-gray-900">Service day
+                <input type="date" required value={assignmentDate || selectedOrder.tradeInDetails?.schedule?.dateKey || ''}
+                  onChange={(event) => setAssignmentDate(event.target.value)} className="mt-1 w-full rounded border p-2" />
+              </label>
               <div>
                 <label className="block text-sm font-semibold text-gray-900 mb-2">Select Executive</label>
                 <select
@@ -1664,6 +1693,9 @@ const AdminPage = () => {
                   )}
                 </select>
               </div>
+              <label className="block text-sm font-semibold text-gray-900">Reason for change (optional)
+                <input value={assignmentReason} maxLength={300} onChange={(event) => setAssignmentReason(event.target.value)} className="mt-1 w-full rounded border p-2" />
+              </label>
               <div className="flex gap-3 mt-6">
                 <button
                   type="button"
@@ -1896,7 +1928,7 @@ const AdminPage = () => {
                       await loadData();
                     } catch (error) {
                       console.error('Failed to mark ID document verified');
-                      alert('Failed to update ID verification status');
+                      notify('Failed to update ID verification status');
                     }
                   }}
                   className="flex-1 px-4 py-3 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 font-medium"
@@ -1978,7 +2010,7 @@ const AdminPage = () => {
                   await loadData();
                 } catch (error) {
                   console.error('Failed to add device:', error);
-                  alert('Failed to add device: ' + (error.response?.data?.error || error.message));
+                  notify('Failed to add device: ' + (error.response?.data?.error || error.message));
                 }
               }}
               className="space-y-4"
@@ -2026,7 +2058,7 @@ const AdminPage = () => {
                         const file = e.target.files[0];
                         if (file) {
                           if (file.size > 5 * 1024 * 1024) {
-                            alert('File size must be less than 5MB');
+                            notify('File size must be less than 5MB');
                             return;
                           }
                           setImageFile(file);
@@ -2166,7 +2198,7 @@ const AdminPage = () => {
                   await loadData();
                 } catch (error) {
                   console.error('Failed to update device:', error);
-                  alert('Failed to update device: ' + (error.response?.data?.error || error.message));
+                  notify('Failed to update device: ' + (error.response?.data?.error || error.message));
                 }
               }}
               className="space-y-4"
@@ -2213,7 +2245,7 @@ const AdminPage = () => {
                         const file = e.target.files[0];
                         if (file) {
                           if (file.size > 5 * 1024 * 1024) {
-                            alert('File size must be less than 5MB');
+                            notify('File size must be less than 5MB');
                             return;
                           }
                           setImageFile(file);

@@ -1,3 +1,4 @@
+import { notify } from '../utils/dialogs';
 import axios from 'axios';
 import { createRateLimitTracker, isRateLimitError } from '../utils/apiRateLimit';
 import { isTrustedApiPath, resolveApiBase } from '../utils/apiBase';
@@ -68,7 +69,7 @@ api.interceptors.response.use(
       // Only logout and redirect if not already on login page
       if (currentPath !== '/login') {
         logout();
-        alert('🔒 Your session has expired. Please login again.');
+        await notify('🔒 Your session has expired. Please login again.');
         window.location.replace('/login');
       }
     }

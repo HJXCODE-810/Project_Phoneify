@@ -1,11 +1,11 @@
 # Phoneify Codex Evidence Pack
 
-Updated 23 December 2026. This pack records the project lifecycle, Codex work, release checks and commit history for the Phoneify GFG submission. The latest verified `main` merge is [PR #45, `aa027fb`](https://github.com/HJXCODE-810/Project_Phoneify/commit/aa027fb45bdab854b6421838808c47da7eec16f7). The checked-out branch is `v2.1.2` at `2c51f33`.
+Updated 28 December 2026. This pack records the project lifecycle, Codex work, release checks and commit history for the Phoneify GFG submission. The historical hosted verification below covers [PR #45, `aa027fb`](https://github.com/HJXCODE-810/Project_Phoneify/commit/aa027fb45bdab854b6421838808c47da7eec16f7). The checked-out branch is `v2.1.2` at `10802a9`; local refs also include merge #46. Hosted checks for #46 and the current working tree have not been verified in this update.
 
 ## Evidence scope
 
-- Release and hosted-check claims below refer to the named commits. The commit ledger includes all 131 unique commits reachable from the local refs at the time of this update, including historical and unmerged refs. Cached remote-tracking refs can outlive GitHub branches.
-- The repository also has uncommitted UI and navigation changes. They are excluded from the commit ledger and from the hosted release claims.
+- Release and hosted-check claims below refer to the named commits. The commit ledger includes all 134 unique commits reachable from the local refs at the time of this update, including historical and unmerged refs. Cached remote-tracking refs can outlive GitHub branches.
+- The repository also has uncommitted backend, frontend, test and documentation changes. They are excluded from the commit ledger and from the hosted release claims.
 - Codex supported development, testing, review, documentation and release troubleshooting. GitHub Actions and the hosting providers run the deployed checks.
 - The supplied updated pack contains a redacted conversation history. Keep raw conversations and identity-bearing screenshots outside this repository. Attach reviewed Codex session exports or judge-accessible screenshots separately when the submission requires turn-level evidence.
 
@@ -52,7 +52,9 @@ The following entries come from the supplied evidence pack and owner-confirmed o
 | `f251aa0` presentation and workflow commit | `gpt-6-luna` | xhigh | No commit-specific model or effort was supplied. |
 | 17 December ARIA, inventory, catalog and session work | `gpt-6-luna` | xhigh | Owner-confirmed work groups. |
 | 18 December later EC2 support and evidence update | `gpt-6-astra` | Light | Later turns only. Earlier implementation turns have no inferred attribution. |
-| 19–23 December releases and current local changes | `gpt-6-luna` | xhigh | No verified per-turn metadata supplied for these changes. |
+| 19–23 December releases | `gpt-6-luna` | xhigh | No verified per-turn metadata supplied for these changes. |
+| 27 December work | `gpt-6-luna` | xhigh | No session metadata was available to verify the model, effort or work for this date. |
+| 28 December local workflow review, testing, security review and evidence update | `gpt-6-luna` | xhigh | Local checks are recorded below. The session model and reasoning effort were not available for verification. |
 
 The supplied conversation history also records an evidence-update response at 08:43:12 UTC on 18 December using `gpt-6.3-astra` with low effort. It reports checking 119 commit IDs and 22 local branch names. This is historical session metadata, not attribution for the later releases.
 
@@ -94,6 +96,32 @@ The 23 December working tree passed 165 Node tests and the frontend production b
 - API limits report aggregate 429 counts without logging customer identifiers or request bodies. The frontend respects retry timing. See [rate limits](../backend/src/middlewares/rateLimits.js), [monitoring](../backend/src/middlewares/rateLimitMonitor.js) and [client handling](../frontend/src/utils/apiRateLimit.js).
 - Local changes add selected-file ID previews and preserve the signed-in session on browser Back. These changes are not part of the merged release above. The preview stays in the browser until the customer submits the file.
 
+## 28 December local implementation and remaining plan
+
+The owner reports testing both backend and frontend on localhost. The exact scenarios and results were not supplied. The following code review and automated checks cover the current working tree.
+
+| Area | Implemented locally | Remaining verification or decision |
+| --- | --- | --- |
+| Order support chat | Customer order chats and admin inbox, role and ownership checks, one open chat per order, retry-safe messages, authenticated live updates, closure and 30-day message purge. See [support guide](../backend/SUPPORT_CHAT.md). | Verify a two-session customer/admin exchange, reconnect, closure and worker cleanup against a transaction-capable staging database. Choose a separate retention period for resolution summaries. Shared event fan-out is needed if the API runs on multiple instances. Attachments, calling, typing indicators and read receipts are outside this version. |
+| Dynamic executive scheduling | Admin daily limits and duty roster, capacity-aware pickup assignment, urgent waiting queue, rescheduling, unavailability handling and shared pickup/delivery capacity. Legacy undated tasks are flagged for reconciliation. See [pickup walkthrough](../backend/PICKUP_SCHEDULING.md). | Verify concurrent booking, cancellation and rescheduling against MongoDB transactions; reconcile legacy tasks and set the next seven days of duty coverage. Confirm actual arrival times manually and verify assignment emails with the configured transport. No route-distance optimization is implemented. |
+| Other local workflow work | ID preview, shared dialogs, session/back navigation and listing changes are present in the working tree or recent local commits. | Verify role-specific browser journeys and private document access in a safe environment. Keep identity files and credentials out of evidence. |
+
+`npm test` passed 197 tests with mocked persistence. `npm run build` from `frontend/` passed, with a large-chunk warning for the LiveKit bundle. Playwright reported 54/54 passing browser cases using installed Chrome across desktop and mobile profiles, including support chat, pickup scheduling and ID previews. That run preceded the latest security hardening. The Windows runner stalled after reporting the cases and was interrupted, so its final process exit status remains unconfirmed. Earlier runs exposed outdated native-dialog assertions; the affected tests now handle the in-app dialogs. The browser tests use synthetic API responses and do not establish live database or provider behavior.
+
+Dependency advisory checks returned zero vulnerabilities for the root, frontend and email-service projects after access to the npm registry was available. Backend unit and workflow tests use Node's built-in test runner. Jest is not configured. Hosted CI and security scans for the current changes remain unverified.
+
+### Local security review
+
+- Protected API requests now check the account's current role and active status. Deleted, deactivated and role-changed accounts cannot continue using old tokens. Support streams recheck accounts on their heartbeat.
+- OTP verification atomically consumes a matching record. Regression tests cover concurrent reuse and failed attempts.
+- Support streams have per-user and per-process connection limits and disconnect slow readers on backpressure. The client respects the retry delay on a 429 response.
+- A limited credential-pattern scan of changed non-environment files found no matches. It is not a replacement for Gitleaks or CodeQL. The root `.env` is ignored, and only example environment filenames were found in the tracked file list.
+- Live account revocation, database behavior and stream limits still need staging verification. Existing JWTs remain usable after local logout until expiry if the account remains authorized.
+
+The infrastructure review covered caching, retries, health checks and optional Redis. Error boundaries, readiness endpoints, shared Redis infrastructure and deployment-update prompts remain recommendations. No implementation or hosted configuration change is claimed for them.
+
+Before release, run browser checks with an installed supported browser, review the working-tree diff and run CI, CodeQL, secret scanning and dependency advisory checks on the resulting commit. Verify Render API/worker and Vercel deployments separately after an authorized release. No hosted settings were changed for this review.
+
 ## Submission checks
 
 Use the [demo guide](PHONEIFY_GFG_CODEX_DEMO_GUIDE.md) for a synthetic walkthrough. Keep original Codex exports or reviewed screenshots available for judge verification. Check the [validation sheet](PHONEIFY_PROJECT_VALIDATION_SHEET.md) for actual interviews before claiming customer outcomes. Verify live provider billing, Render deployment and any new EC2 deployment separately.
@@ -112,10 +140,13 @@ Times below are IST, using Git committer timestamps. These five commits are also
 
 ## Complete commit ledger
 
-The ledger below was generated from `git log --all` on 23 December 2026. Dates are committer dates. It includes merge, dependency-bot and historical agent checkpoint commits when reachable from local refs. Commit metadata alone does not establish Codex authorship or model settings.
+The ledger below reflects `git log --all` through 28 December 2026. Dates are committer dates. It includes merge, dependency-bot and historical agent checkpoint commits when reachable from local refs. Commit metadata alone does not establish Codex authorship or model settings.
 
 | Date | Commit | Author | Subject |
 | --- | --- | --- | --- |
+| 2026-12-26 | [b90be374cb24](https://github.com/HJXCODE-810/Project_Phoneify/commit/b90be374cb24a3b3f6102a2fb10ad82b70cac3c9) | dependabot[bot] | Bump nodemailer from 10.6.3 to 11.1.0 in /email-service |
+| 2026-12-23 | [b02a886e4a18](https://github.com/HJXCODE-810/Project_Phoneify/commit/b02a886e4a188615028a156c94b95ccfa0b1c2ea) | Hrithik Jerath | Merge pull request #46 from HJXCODE-810/v2.1.2 |
+| 2026-12-23 | [10802a9d21e0](https://github.com/HJXCODE-810/Project_Phoneify/commit/10802a9d21e071727202f8c332f7fb237cb368ac) | HJXCODE-810 | Preserve login on back navigation, add ID previews, simplify listing details and update the evidence pack |
 | 2026-12-23 | [aa027fb45bda](https://github.com/HJXCODE-810/Project_Phoneify/commit/aa027fb45bdab854b6421838808c47da7eec16f7) | Hrithik Jerath | Merge pull request #45 from HJXCODE-810/v2.1.2 |
 | 2026-12-23 | [2c51f33fe833](https://github.com/HJXCODE-810/Project_Phoneify/commit/2c51f33fe83372e9d2ed0a23cdb70824448f1acb) | HJXCODE-810 | feat: improve trade-in, ARIA, admin and production workflows |
 | 2026-12-23 | [86c2d5f5273b](https://github.com/HJXCODE-810/Project_Phoneify/commit/86c2d5f5273bbaa3d927da712fe6b34546007f17) | Hrithik Jerath | Merge pull request #44 from HJXCODE-810/v2.1.1 |

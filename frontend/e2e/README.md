@@ -1,5 +1,11 @@
 # Phoneify browser walkthrough
 
+The suite includes desktop and mobile coverage for support chat, pickup scheduling, ID previews, authentication, session expiry, catalog filters, ARIA, admin actions and the buyer/seller walkthrough.
+
+Run backend unit and workflow tests with `npm test` from the repository root. These use Node's built-in test runner with mocked persistence. Jest is not configured.
+
+Run the browser suite with `npm run test:e2e` from `frontend/`. Support tests cover message retry IDs and admin closure, while scheduling tests exercise the duty roster and urgent queue. API responses are synthetic, so live MongoDB transactions and email delivery need separate verification.
+
 One synthetic buyer/seller scenario runs twice: desktop Chromium and Chromium with the Pixel 5 viewport, touch input and mobile user agent. This is browser emulation, not a physical Android or iOS installation test.
 
 From `frontend/`:

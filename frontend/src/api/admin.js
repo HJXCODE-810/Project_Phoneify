@@ -39,6 +39,36 @@ export async function assignTask(payload) {
   return data;
 }
 
+export async function getPickupSchedule(date) {
+  const { data } = await api.get('/api/admin/pickup-schedule', { params: { date } });
+  return data;
+}
+
+export async function setPickupDailyLimit(dailyLimit) {
+  const { data } = await api.patch('/api/admin/pickup-schedule/settings', { dailyLimit });
+  return data;
+}
+
+export async function setExecutiveDuty(executiveId, dateKey, onDuty) {
+  const { data } = await api.post('/api/admin/pickup-schedule/duty', { executiveId, dateKey, onDuty });
+  return data;
+}
+
+export async function setPickupPriority(orderId, priority, reason) {
+  const { data } = await api.post('/api/admin/pickup-schedule/priority', { orderId, priority, reason });
+  return data;
+}
+
+export async function retryPickupSchedule(dateKey) {
+  const { data } = await api.post('/api/admin/pickup-schedule/retry', { dateKey });
+  return data;
+}
+
+export async function moveWaitingPickup(orderId, dateKey, reason) {
+  const { data } = await api.post('/api/admin/pickup-schedule/move-waiting', { orderId, dateKey, reason });
+  return data;
+}
+
 export async function updateExecutive(payload) {
   const { data } = await api.patch('/api/admin/update-executive', payload);
   return data;

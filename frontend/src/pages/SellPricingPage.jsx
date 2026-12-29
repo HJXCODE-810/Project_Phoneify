@@ -1,3 +1,4 @@
+import { notify } from '../utils/dialogs';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Button from '../components/Button';
@@ -64,7 +65,7 @@ const SellPricingPage = ({ embedded = false }) => {
       await loadSnapshot();
       setSavingKey('');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to update price');
+      notify(err.response?.data?.message || 'Failed to update price');
       setSavingKey('');
     }
   };
@@ -80,7 +81,7 @@ const SellPricingPage = ({ embedded = false }) => {
       await loadSnapshot();
       setSavingKey('');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to update deduction');
+      notify(err.response?.data?.message || 'Failed to update deduction');
       setSavingKey('');
     }
   };

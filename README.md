@@ -469,7 +469,7 @@ Maintained by the Phoneify project contributors. Add a support channel here only
 ## 🎯 Future Enhancements
 
 - [ ] Payment gateway integration
-- [ ] Real-time chat support
+- [x] Order support chat with customer/admin messaging and live updates (see [support chat](backend/SUPPORT_CHAT.md))
 - [ ] Push notifications
 - [ ] Multi-language support
 - [ ] Android phone support

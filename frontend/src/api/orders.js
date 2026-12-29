@@ -51,6 +51,11 @@ export async function getIdVerificationStatus() {
   return data;
 }
 
+export async function getMyIdDocumentPreview() {
+  const { data } = await api.get('/api/orders/id-verification/preview');
+  return data;
+}
+
 export async function deleteIdDocument() {
   const { data } = await api.delete('/api/orders/id-verification/delete');
   return data;

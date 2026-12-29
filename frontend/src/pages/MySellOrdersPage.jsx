@@ -1,3 +1,4 @@
+import { notify } from '../utils/dialogs';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -9,6 +10,7 @@ import { getMyOrders, updatePickupSlot, requestCancellation, cancelByCustomer, u
 import { fetchAvailableSlots } from '../api/sell';
 import PhoneCatalogImage from '../components/PhoneCatalogImage';
 import IdDocumentPreview from '../components/IdDocumentPreview';
+import UploadedIdPreview from '../components/UploadedIdPreview';
 import { getUser } from '../api/client';
 import { getQueryUserId, queryKeys } from '../utils/queryKeys';
 
@@ -59,13 +61,6 @@ const MySellOrdersPage = () => {
     loadIdVerificationStatus();
   }, []);
 
-  // Tick for countdown UI (3-hour window on assigned day)
-  const [nowTick, setNowTick] = useState(Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNowTick(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
-
   const loadOrders = () => queryClient.invalidateQueries({ queryKey: sellOrdersQueryKey });
 
   const loadSlots = async () => {
@@ -94,7 +89,7 @@ const MySellOrdersPage = () => {
       if (file.size > 5 * 1024 * 1024) {
         setIdFile(null);
         e.target.value = '';
-        alert('File size must be less than 5MB');
+        notify('File size must be less than 5MB');
         return;
       }
       // Validate file type
@@ -102,7 +97,7 @@ const MySellOrdersPage = () => {
       if (!allowedTypes.includes(file.type)) {
         setIdFile(null);
         e.target.value = '';
-        alert('Only JPEG, PNG, and PDF files are allowed');
+        notify('Only JPEG, PNG, and PDF files are allowed');
         return;
       }
       setIdFile(file);
@@ -111,11 +106,11 @@ const MySellOrdersPage = () => {
 
   const handleUploadId = async () => {
     if (!idFile) {
-      alert('Please select a file to upload');
+      notify('Please select a file to upload');
       return;
     }
     if (!idNumber || idNumber.trim().length < 12) {
-      alert('Please enter a valid 12-digit Aadhar number');
+      notify('Please enter a valid 12-digit Aadhar number');
       return;
     }
 
@@ -133,9 +128,9 @@ const MySellOrdersPage = () => {
       setShowIdUploadModal(false);
       setIdFile(null);
       setIdNumber('');
-      alert('✅ ID uploaded successfully! Our team will verify it shortly.');
+      notify('✅ ID uploaded successfully! Our team will verify it shortly.');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to upload ID');
+      notify(err.response?.data?.message || 'Failed to upload ID');
     } finally {
       setIdUploading(false);
     }
@@ -143,9 +138,10 @@ const MySellOrdersPage = () => {
 
   const handleUpdateSlot = async () => {
     if (!newDate) {
-      alert('Please select a new date');
+      notify('Please select a new date');
       return;
     }
+    if (!updateReason.trim()) { notify('Please enter a reason for changing the day'); return; }
 
     try {
       setSubmitting(true);
@@ -154,9 +150,9 @@ const MySellOrdersPage = () => {
       setNewDate('');
       setUpdateReason('');
       await loadOrders();
-      alert('Pickup date updated successfully. An email has been sent to the executive.');
+      notify('Pickup day updated successfully. Arrival time remains to be confirmed.');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to update date');
+      notify(err.response?.data?.message || 'Failed to update date');
     } finally {
       setSubmitting(false);
     }
@@ -164,7 +160,7 @@ const MySellOrdersPage = () => {
 
   const handleRequestCancellation = async () => {
     if (!cancellationReason.trim()) {
-      alert('Please provide a reason for cancellation');
+      notify('Please provide a reason for cancellation');
       return;
     }
 
@@ -172,16 +168,16 @@ const MySellOrdersPage = () => {
       setSubmitting(true);
       if (cancellationMode === 'cancelled-by-customer') {
         await cancelByCustomer(selectedOrderId, cancellationReason);
-        alert('✅ Order cancelled successfully. Thank you for your feedback.');
+        notify('✅ Order cancelled successfully. Thank you for your feedback.');
       } else {
         await requestCancellation(selectedOrderId, cancellationReason);
-        alert('Cancellation request submitted. An email has been sent to the admin.');
+        notify('Cancellation request submitted. An email has been sent to the admin.');
       }
       setShowCancellationModal(false);
       setCancellationReason('');
       await loadOrders();
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to request cancellation');
+      notify(err.response?.data?.message || 'Failed to request cancellation');
     } finally {
       setSubmitting(false);
     }
@@ -215,9 +211,9 @@ const MySellOrdersPage = () => {
       setNegotiatingOrderId(orderId);
       await acceptCounterOffer(orderId, expectedTradeInOffer(orders.find((order) => order._id === orderId)));
       await loadOrders();
-      alert('You accepted the offer. The admin will complete the final approval.');
+      notify('You accepted the offer. The admin will complete the final approval.');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to accept offer');
+      notify(err.response?.data?.message || 'Failed to accept offer');
       if (err.response?.status === 409) await loadOrders();
     } finally {
       setNegotiatingOrderId(null);
@@ -228,7 +224,7 @@ const MySellOrdersPage = () => {
     const draft = offerDrafts[orderId] || {};
     const amount = Number(draft.amount);
     if (!Number.isFinite(amount) || amount < 500) {
-      alert('Enter an amount of at least ₹500');
+      notify('Enter an amount of at least ₹500');
       return;
     }
     try {
@@ -236,9 +232,9 @@ const MySellOrdersPage = () => {
       await proposeNegotiation(orderId, Math.round(amount), draft.notes || '', expectedTradeInOffer(orders.find((order) => order._id === orderId)));
       await loadOrders();
       setOfferDrafts((prev) => ({ ...prev, [orderId]: { amount: '', notes: '' } }));
-      alert('Your counter offer was sent to Phoneify for review.');
+      notify('Your counter offer was sent to Phoneify for review.');
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to send counter offer');
+      notify(err.response?.data?.message || 'Failed to send counter offer');
       if (err.response?.status === 409) await loadOrders();
     } finally {
       setNegotiatingOrderId(null);
@@ -252,15 +248,6 @@ const MySellOrdersPage = () => {
     d1.setHours(0, 0, 0, 0);
     d2.setHours(0, 0, 0, 0);
     return d1.getTime() === d2.getTime();
-  };
-
-  const getThreeHourCountdown = () => {
-    const end = nowTick + 3 * 60 * 60 * 1000;
-    const remaining = Math.max(0, end - nowTick);
-    const hrs = Math.floor(remaining / (1000 * 60 * 60));
-    const mins = Math.floor((remaining % (1000 * 60 * 60)) / (1000 * 60));
-    const secs = Math.floor((remaining % (1000 * 60)) / 1000);
-    return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   };
 
   const getCancellationStatusBadge = (status) => {
@@ -423,7 +410,7 @@ const MySellOrdersPage = () => {
 
             {idVerification.isUploaded && (
               <div className="bg-gradient-to-r from-emerald-50 to-green-50 border-2 border-emerald-300 rounded-3xl shadow-lg p-6 mb-8">
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center gap-4">
                   <span className="text-3xl">✅</span>
                   <div className="flex-1">
                     <h3 className="text-xl font-bold text-emerald-900 mb-1">{getIdVerificationLabel(idVerification)}</h3>
@@ -447,6 +434,7 @@ const MySellOrdersPage = () => {
                       </p>
                     )}
                   </div>
+                  <UploadedIdPreview />
                 </div>
               </div>
             )}
@@ -502,6 +490,7 @@ const MySellOrdersPage = () => {
                         <h3 className="text-2xl font-bold text-gray-900">
                           {order.tradeInDetails.model} ({order.tradeInDetails.storage})
                         </h3>
+                        <Link to={`/support/order/${encodeURIComponent(order._id)}`} className="mt-2 inline-block text-sm font-semibold text-emerald-800 underline">Contact Support</Link>
                       </div>
                     </div>
                     <div className="text-right">
@@ -546,29 +535,25 @@ const MySellOrdersPage = () => {
                         <>
                           <p className="text-lg font-bold text-gray-900 mb-2">
                             {new Date(order.tradeInDetails.pickupSlot.date).toLocaleDateString('en-IN', {
+                              timeZone: 'Asia/Kolkata',
                               weekday: 'long',
                               month: 'long',
                               day: 'numeric'
                             })}
                           </p>
-                          <p className="text-lg font-bold text-emerald-600 mb-4">
-                            {order.tradeInDetails.pickupSlot.timeSlot}
-                          </p>
+                          <p className="text-sm text-blue-800 mb-4">{order.tradeInDetails.schedule?.state === 'assigned' ? 'Executive assigned · arrival time to be confirmed' : 'Pickup day awaiting confirmation'}</p>
 
-                          {/* TODAY SLOT: show 3-hour clock + extend/cancel with feedback */}
+                          {/* Same-day actions: arrival time remains unconfirmed until coordinated. */}
                           {isTodaySlot && (
                             <div className="bg-emerald-50 border-2 border-emerald-200 rounded-xl p-4 mb-4">
                               <div className="flex items-start gap-2 mb-3">
                                 <span className="text-xl">⏰</span>
                                 <div className="flex-1">
                                   <p className="text-sm font-bold text-emerald-800 mb-1">
-                                    Today is your assigned pickup day
+                                    {order.tradeInDetails.schedule?.state === 'assigned' ? 'Today is your assigned pickup day' : 'Pickup day is awaiting confirmation'}
                                   </p>
                                   <p className="text-xs text-emerald-700">
-                                    Executive will reach your doorstep within <span className="font-semibold">3 hours</span>.
-                                  </p>
-                                  <p className="text-xs text-emerald-700 mt-1">
-                                    Countdown: <span className="font-mono font-semibold">{getThreeHourCountdown()}</span>
+                                    Phoneify will confirm your arrival time. Service hours are 8 AM–8 PM IST.
                                   </p>
                                 </div>
                               </div>
@@ -885,7 +870,7 @@ const MySellOrdersPage = () => {
               {/* Reason for Update */}
               <div>
                 <label className="block text-lg font-semibold text-gray-900 mb-2">
-                  Reason for Update (optional)
+                  Reason for Update (required)
                 </label>
                 <textarea
                   value={updateReason}
@@ -911,7 +896,7 @@ const MySellOrdersPage = () => {
                 </button>
                 <button
                   type="button"
-                  disabled={!newDate || submitting}
+                  disabled={!newDate || !updateReason.trim() || submitting}
                   onClick={handleUpdateSlot}
                   className={`flex-1 rounded-2xl px-6 py-3 font-semibold transition-all ${
                     newDate && !submitting
