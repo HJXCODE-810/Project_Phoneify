@@ -13,9 +13,7 @@ const {
 router.get('/catalog', publicLimiter, getSellCatalog);
 router.get('/questions', publicLimiter, getSellQuestions);
 router.get('/available-slots', publicLimiter, getAvailableSlots);
-router.use('/quote', authenticatedIpLimiter);
-router.use('/submit', authenticatedIpLimiter);
-router.post('/quote', authenticate, authorize('customer'), queryLimiter, getSellQuote);
-router.post('/submit', authenticate, authorize('customer'), writeLimiter, submitSellRequest);
+router.post('/quote', authenticatedIpLimiter, authenticate, authorize('customer'), queryLimiter, getSellQuote);
+router.post('/submit', authenticatedIpLimiter, authenticate, authorize('customer'), writeLimiter, submitSellRequest);
 
 module.exports = router;

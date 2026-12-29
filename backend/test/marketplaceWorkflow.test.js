@@ -202,8 +202,9 @@ test('anonymous users can browse, while order creation and ID status stay custom
   const idStatusRoute = orderRoutes.stack.find((layer) => layer.route?.path === '/id-verification/status' && layer.route.methods.get);
   assert.ok(purchaseRoute, 'POST /api/orders route should exist');
   assert.ok(idStatusRoute, 'ID status route should exist');
-  assert.equal(purchaseRoute.route.stack[0].name, 'authenticate');
-  assert.equal(purchaseRoute.route.stack[2].handle, require('../src/middlewares/rateLimits').writeLimiter);
+  assert.equal(purchaseRoute.route.stack[0].handle, require('../src/middlewares/rateLimits').authenticatedIpLimiter);
+  assert.equal(purchaseRoute.route.stack[1].name, 'authenticate');
+  assert.equal(purchaseRoute.route.stack[3].handle, require('../src/middlewares/rateLimits').writeLimiter);
   assert.equal(purchaseRoute.route.stack.at(-1).name, 'createOrder');
 
   const app = require('express')();
@@ -218,8 +219,9 @@ test('anonymous users can browse, while order creation and ID status stay custom
     await new Promise(resolve => server.close(resolve));
   }
 
-  assert.equal(idStatusRoute.route.stack[0].name, 'authenticate');
-  const roleGuard = idStatusRoute.route.stack[1].handle;
+  assert.equal(idStatusRoute.route.stack[0].handle, require('../src/middlewares/rateLimits').authenticatedIpLimiter);
+  assert.equal(idStatusRoute.route.stack[1].name, 'authenticate');
+  const roleGuard = idStatusRoute.route.stack[2].handle;
   const executiveResponse = createResponse();
   roleGuard({ user: { role: 'executive' } }, executiveResponse, () => assert.fail('executives cannot read customer ID status'));
   assert.equal(executiveResponse.statusCode, 403);

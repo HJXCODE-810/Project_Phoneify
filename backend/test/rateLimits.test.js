@@ -121,16 +121,11 @@ test('authenticated route groups apply the IP gate before authentication and acc
   const path = require('node:path');
   const source = name => fs.readFileSync(path.join(__dirname, `../src/routes/${name}Routes.js`), 'utf8');
 
-  const executive = source('executive');
-  assert.match(executive, /router\.use\(authenticatedIpLimiter, authenticate, authorize\('executive'\), readLimiter, writeLimiter\)/);
-
-  const orders = source('order');
-  assert.ok(orders.indexOf('router.use(authenticatedIpLimiter)') < orders.indexOf("router.post('/', authenticate"));
-
-  const support = source('support');
-  assert.ok(support.indexOf('router.use(authenticatedIpLimiter)') < support.indexOf('router.use(authenticate,'));
-
-  const sell = source('sell');
-  assert.ok(sell.indexOf("router.use('/quote', authenticatedIpLimiter)") < sell.indexOf("router.post('/quote', authenticate"));
-  assert.ok(sell.indexOf("router.use('/submit', authenticatedIpLimiter)") < sell.indexOf("router.post('/submit', authenticate"));
+  for (const name of ['executive', 'order', 'support', 'sell']) {
+    const protectedRoutes = source(name).split(/\r?\n/).filter(line => /router\.(?:get|post|put|patch|delete)\(/.test(line) && line.includes('authenticate'));
+    assert.ok(protectedRoutes.length > 0, `${name} should declare protected routes`);
+    for (const route of protectedRoutes) {
+      assert.match(route, /router\.(?:get|post|put|patch|delete)\([^,]+, authenticatedIpLimiter, authenticate,/, `${name} route should put the IP limiter before authentication`);
+    }
+  }
 });
