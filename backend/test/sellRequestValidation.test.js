@@ -57,3 +57,20 @@ test('submission keys reject query operators and oversized strings', async () =>
     assert.equal(result.body.message, 'Invalid submission key.');
   }
 });
+
+test('customer IMEI omission requires an explicit boolean skip and never accepts conflicting or oversized input', async t => {
+  const body = { deviceId, variantId, customerName: 'Test customer', pickupAddress: 'Test address', pickupDate: getAvailablePickupDates(2)[0].date, answers: { condition: 'good' }, expectedEstimate: { basePrice: 10000, calculatedPrice: 10000 } };
+  for (const fields of [{}, { declaredImeiSkipped: 'true' }, { declaredImeiSkipped: true, declaredImeiNumber: '111111111111111' }, { declaredImeiNumber: '1'.repeat(100000) }, { declaredImeiNumber: '11111111111111x' }, { declaredImeiNumber: { $ne: null } }]) {
+    const response = await invoke(submitSellRequest, { ...body, ...fields });
+    assert.equal(response.code, 400);
+    assert.match(response.body.message, /IMEI/);
+  }
+  const Settings = require('../src/models/PickupScheduleSettings');
+  t.mock.method(Settings, 'findById', () => ({ lean: async () => ({ leadHours: 0 }) }));
+  let submitted;
+  const captured = new Error('captured mocked submission');
+  t.mock.method(Order, 'create', async data => { submitted = data; throw captured; });
+  await assert.rejects(invoke(submitSellRequest, { ...body, declaredImeiSkipped: true }), error => error === captured);
+  assert.equal(submitted.tradeInDetails.declaredImeiSkipped, true);
+  assert.equal(submitted.tradeInDetails.declaredImeiNumber, undefined);
+});

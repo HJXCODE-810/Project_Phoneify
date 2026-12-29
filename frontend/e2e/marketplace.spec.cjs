@@ -109,3 +109,34 @@ test('buyer and seller walkthrough with synthetic data', async ({ page, context 
   expect(calls.unexpected).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test('seller can explicitly skip IMEI after reading guidance, without submitting a fabricated value', async ({ page, context }) => {
+  const calls = await mockDemoApi(context);
+  await page.addInitScript(user => {
+    localStorage.setItem('user', JSON.stringify(user));
+    localStorage.setItem('token', 'synthetic');
+    localStorage.setItem('lastActivity', String(Date.now()));
+  }, customer);
+  await page.goto('/sell');
+  await page.getByRole('button', { name: /Apple iPhone Get instant quote/ }).click();
+  await page.getByRole('button', { name: /Apple iPhone 13/ }).click();
+  await page.getByRole('button', { name: '128 GB', exact: true }).click();
+  await page.getByRole('button', { name: /Describe condition/ }).click();
+  for (const answer of ['No screen issues', 'No body issues', 'Box present', 'Charger present']) await page.getByRole('button', { name: answer, exact: true }).click();
+  await page.getByRole('button', { name: /Get estimated offer/ }).click();
+  await page.getByRole('button', { name: 'Continue to pickup details' }).click();
+  await page.getByRole('button', { name: /Demo pickup day/ }).click();
+  await page.getByText('How to find your IMEI', { exact: true }).click();
+  const imeiInput = page.getByLabel('Device IMEI number');
+  await imeiInput.fill(imei);
+  await page.getByRole('checkbox', { name: /I cannot find my IMEI/ }).check();
+  await expect(imeiInput).toBeDisabled();
+  await expect(imeiInput).toHaveValue('');
+  await page.getByPlaceholder('Enter your complete pickup address').fill(pickupAddress);
+  await page.getByRole('button', { name: /Review trade-in request/ }).click();
+  await expect(page.getByText('Executive will verify at pickup', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Submit trade-in request', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Order placed', exact: true })).toBeVisible();
+  expect(calls.sells).toHaveLength(1);
+  expect(calls.sells[0]).toMatchObject({ declaredImeiSkipped: true, declaredImeiNumber: '' });
+});

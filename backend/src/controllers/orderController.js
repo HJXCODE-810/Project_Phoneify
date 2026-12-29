@@ -1,4 +1,5 @@
 const { presentOrder } = require('../services/orderPresentation');
+const { orderDeviceName } = require('../utils/orderDeviceName');
 const { matchesExpectedOffer, isTradeInPriceReleased, canRespondToTradeInOffer } = require('../services/tradeInOfferPolicy');
 const Phone = require('../models/Phone');
 const mongoose = require('mongoose');
@@ -12,6 +13,7 @@ const { assignOrder, getSettings, releaseHeldReservation, notifyAssignment } = r
 const { getSupabaseAdmin, getBucketName } = require('../services/supabaseService');
 const { prisma } = require('../services/prisma');
 const { releasePurchaseReservation } = require('../services/inventoryService');
+const delivery = require('../services/deliverySchedulingService');
 const { reconcileTasksForOrder } = require('../services/executiveTaskLifecycle');
 const { hasPendingCancellationRequest, isTerminalOrderStatus } = require('../services/orderStatusPolicy');
 const { refreshBuyStockAlert } = require('../services/buyStockAlertService');
@@ -57,6 +59,7 @@ async function createOrder(req, res, next) {
         phoneId: phone._id,
         buyPriceAtOrder: Number(phone.price || 0),
         deliveryAddress: deliveryAddress.trim(),
+        deliverySchedule: delivery.createDeliveryWindow(),
         status: 'pending',
       });
     } catch (error) {
@@ -64,6 +67,15 @@ async function createOrder(req, res, next) {
       await Phone.updateOne({ _id: phone._id, isAvailable: false }, { $set: { isAvailable: true } }).catch(() => {});
       throw error;
     }
+
+    // A failed or unavailable assignment must not undo a successfully placed purchase.
+    try {
+      const assignment = await delivery.assignDeliveryOrder({ order });
+      if (assignment) {
+        order = assignment.order;
+        void delivery.notifyDeliveryAssignment(assignment).catch(() => {});
+      }
+    } catch { console.warn('Purchase awaiting delivery assignment'); }
 
     // Keep checkout responsive; the stock notification runs as a best-effort
     // side effect after the reservation and order have both succeeded.
@@ -82,20 +94,19 @@ async function createOrder(req, res, next) {
         `Hi ${user.name || 'Customer'},\n\n` +
         `Thank you for your purchase! Your order has been confirmed.\n\n` +
         `ORDER DETAILS:\n` +
-        `Order ID: ${order._id.toString().slice(-8)}\n` +
         `Phone: ${phone.model} (${phone.storage})\n` +
         `Condition: ${phone.condition}\n` +
         `Price: ₹${phone.price}\n` +
         `Delivery Address: ${deliveryAddress}\n\n` +
-        `STATUS: Pending\n\n` +
-        `We will assign an executive shortly who will contact you for delivery arrangements.\n` +
+        `STATUS: ${order.status || 'pending'}\n\n` +
+        `Delivery due by ${order.deliverySchedule?.dueDateKey || 'the delivery window'} (IST). An executive will confirm a tentative day and time.\n` +
         `You can track your order status in your dashboard.\n\n` +
         `Thank you for choosing Phoneify!\n\n` +
         `- Team Phoneify`;
 
       sendEmail(
         user.email,
-        `Order Confirmed - #${order._id.toString().slice(-8).toUpperCase()}`,
+        `Order confirmed - ${orderDeviceName(orderWithPhone)}`,
         emailText,
         htmlContent
       ).catch(() => console.error('Failed to send order confirmation email'));
@@ -156,18 +167,19 @@ async function cancelOrder(req, res, next) {
       return res.status(403).json({ message: 'Unauthorized to cancel this order' });
     }
 
-    // Only allow cancellation if order is pending (not assigned yet)
-    if (order.status !== 'pending') {
-      return res.status(400).json({ message: 'Order cannot be cancelled. It has already been assigned.' });
+    if (!order.isTradeIn && order.deliverySchedule?.dueDateKey) {
+      await delivery.cancelManagedPurchase({ orderId: order._id, customerId: req.user.id });
+      order.status = 'cancelled';
+      void delivery.retryWaitingDeliveries().catch(() => {});
+    } else {
+      // Legacy purchases and trade-ins keep their existing cancellation rules.
+      if (order.status !== 'pending') return res.status(400).json({ message: 'Order cannot be cancelled. It has already been assigned.' });
+      order.status = 'cancelled';
+      await order.save();
+      await releaseHeldReservation(order._id);
+      await reconcileTasksForOrder(order);
+      await releasePurchaseReservation(order);
     }
-
-    // Update order status to cancelled
-    order.status = 'cancelled';
-    await order.save();
-    await releaseHeldReservation(order._id);
-    await reconcileTasksForOrder(order);
-
-    await releasePurchaseReservation(order);
 
     // Send cancellation email to customer
     if (order.customerId.email) {
@@ -176,7 +188,6 @@ async function cancelOrder(req, res, next) {
         `Hi ${order.customerId.name || 'Customer'},\n\n` +
         `Your order has been cancelled successfully.\n\n` +
         `ORDER DETAILS:\n` +
-        `Order ID: ${order._id.toString().slice(-8)}\n` +
         (order.isTradeIn 
           ? `Trade-in: ${order.tradeInDetails?.model || 'Device'}\n`
           : `Phone: ${order.phoneId?.model || 'iPhone'} (${order.phoneId?.storage || ''})\n`
@@ -188,7 +199,7 @@ async function cancelOrder(req, res, next) {
 
       sendEmail(
         order.customerId.email,
-        `Order Cancelled - #${order._id.toString().slice(-8).toUpperCase()}`,
+        `Order cancelled - ${orderDeviceName(order)}`,
         emailText,
         htmlContent
       ).catch(() => console.error('Failed to send cancellation email'));

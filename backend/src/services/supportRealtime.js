@@ -38,6 +38,7 @@ function beginStream(req, res, collection, key) {
   const userKey = `${req.user.role}:${req.user.id}`;
   const userCount = connectionsByUser.get(userKey) || 0;
   if (userCount >= MAX_CONNECTIONS_PER_USER || connectionCount >= MAX_CONNECTIONS_PER_PROCESS) {
+    res.locals.rateLimitScope = 'support-stream';
     res.set('Retry-After', '30');
     return res.status(429).json({ message: 'Too many live support connections. Please retry later.' });
   }

@@ -45,14 +45,16 @@ test('admin status editor offers only legal manual transitions', async ({ contex
     return route.fulfill({ json: { orders: [], executives: [], devices: [] } });
   });
   await page.goto('/admin');
+  await page.getByRole('button', { name: /Sell \(Trade-in\)/ }).click();
   const trade = page.getByLabel('Update trade-in order status');
   await expect(trade).toBeDisabled();
   await expect(trade).toHaveValue('awaiting-customer-approval');
   await expect(trade.locator('option')).toHaveCount(1);
+  await expect(page.getByText('Use the dedicated workflow actions to advance this order')).toBeVisible();
+  await page.getByRole('button', { name: /Buy \(Purchase\)/ }).click();
   const purchase = page.getByLabel('Update purchase order status');
   await expect(purchase).toBeEnabled();
   await expect(purchase.locator('option')).toHaveText(['Assigned', 'Cancelled']);
-  await expect(page.getByText('Use the dedicated workflow actions to advance this order')).toBeVisible();
 });
 
 test('member timeline keeps inspection value and hides offer controls once completed', async ({ context, page }, testInfo) => {

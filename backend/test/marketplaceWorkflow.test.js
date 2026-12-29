@@ -33,6 +33,7 @@ const { generateAccessToken } = require('../src/services/tokenService');
 const { buildBuyCatalog } = require('../src/services/buyCatalogService');
 const { buildSellCatalogSnapshot } = require('../src/services/sellCatalogSnapshot');
 const { getAvailablePickupDates } = require('../src/utils/slotUtils');
+const delivery = require('../src/services/deliverySchedulingService');
 const { explainValuation } = require('../src/services/ariaValuationService');
 
 const originalMethods = new Map([
@@ -201,16 +202,26 @@ test('anonymous users can browse, while order creation and ID status stay custom
   const idStatusRoute = orderRoutes.stack.find((layer) => layer.route?.path === '/id-verification/status' && layer.route.methods.get);
   assert.ok(purchaseRoute, 'POST /api/orders route should exist');
   assert.ok(idStatusRoute, 'ID status route should exist');
-  assert.equal(purchaseRoute.route.stack[0].name, 'authenticate');
-  assert.equal(purchaseRoute.route.stack[2].handle, require('../src/middlewares/rateLimits').customerLimiter);
+  assert.equal(purchaseRoute.route.stack[0].handle, require('../src/middlewares/rateLimits').authenticatedIpLimiter);
+  assert.equal(purchaseRoute.route.stack[1].name, 'authenticate');
+  assert.equal(purchaseRoute.route.stack[3].handle, require('../src/middlewares/rateLimits').writeLimiter);
   assert.equal(purchaseRoute.route.stack.at(-1).name, 'createOrder');
 
-  const anonymousResponse = createResponse();
-  purchaseRoute.route.stack[0].handle({ headers: {} }, anonymousResponse, () => assert.fail('anonymous purchase must not continue'));
-  assert.equal(anonymousResponse.statusCode, 401);
+  const app = require('express')();
+  app.use('/api/orders', orderRoutes);
+  const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  try {
+    const anonymousResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/orders`, { method: 'POST' });
+    assert.equal(anonymousResponse.status, 401);
+    await anonymousResponse.text();
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
 
-  assert.equal(idStatusRoute.route.stack[0].name, 'authenticate');
-  const roleGuard = idStatusRoute.route.stack[1].handle;
+  assert.equal(idStatusRoute.route.stack[0].handle, require('../src/middlewares/rateLimits').authenticatedIpLimiter);
+  assert.equal(idStatusRoute.route.stack[1].name, 'authenticate');
+  const roleGuard = idStatusRoute.route.stack[2].handle;
   const executiveResponse = createResponse();
   roleGuard({ user: { role: 'executive' } }, executiveResponse, () => assert.fail('executives cannot read customer ID status'));
   assert.equal(executiveResponse.statusCode, 403);
@@ -224,7 +235,8 @@ test('anonymous users can browse, while order creation and ID status stay custom
   assert.deepEqual(customerStatus.body.idVerification, { isUploaded: false });
 });
 
-test('only one concurrent buyer reserves a listed phone', async () => {
+test('only one concurrent buyer reserves a listed phone', async (t) => {
+  const autoAssign = t.mock.method(delivery, 'assignDeliveryOrder', async () => null);
   let available = true;
   let ordersCreated = 0;
   let savedOrderData;
@@ -258,6 +270,8 @@ test('only one concurrent buyer reserves a listed phone', async () => {
   assert.deepEqual(responses.map((response) => response.statusCode).sort(), [201, 404]);
   assert.equal(ordersCreated, 1);
   assert.equal(savedOrderData.buyPriceAtOrder, 35000);
+  assert.ok(savedOrderData.deliverySchedule.dueDateKey);
+  assert.equal(autoAssign.mock.callCount(), 1);
   assert.equal(available, false);
 });
 
@@ -828,19 +842,23 @@ test('purchase reassignment leaves one open delivery task and retains cancelled 
   const originalSettings = PickupScheduleSettings.findById;
   const originalDays = ExecutiveScheduleDay.find;
   const originalReserve = ExecutiveScheduleDay.findOneAndUpdate;
+  const originalUserUpdate = User.updateOne;
+  const originalNotify = delivery.notifyDeliveryAssignment;
   mongoose.startSession = async () => session;
   try {
     PickupScheduleSettings.findById = () => ({ lean: async () => ({ dailyLimit: 3, leadHours: 6 }) });
-    ExecutiveScheduleDay.find = () => ({ lean: async () => [{ _id: 'day', executiveId: nextExecutive, booked: 0, onDuty: true }] });
+    ExecutiveScheduleDay.find = () => ({ session() { return this; }, lean: async () => [] });
     ExecutiveScheduleDay.findOneAndUpdate = async () => ({ _id: 'day', booked: 1 });
-    stub(User, 'find', () => ({ select: () => ({ lean: async () => [{ _id: nextExecutive }] }) }));
+    stub(User, 'find', () => ({ select() { return this; }, session() { return this; }, lean: async () => [{ _id: nextExecutive }] }));
+    User.updateOne = async () => ({ matchedCount: 1 });
+    delivery.notifyDeliveryAssignment = async () => {};
     stub(Order, 'findById', () => ({
       populate() { return this; },
       session: async () => order,
       then(resolve, reject) { return Promise.resolve(order).then(resolve, reject); },
     }));
     stub(User, 'findById', async (id) => ({ _id: id, role: 'executive' }));
-    stub(Task, 'find', () => ({ session: async () => tasks.filter((task) => ['pending', 'in-progress'].includes(task.status)) }));
+    stub(Task, 'find', filter => filter.orderId?.$ne ? ({ select() { return this; }, session() { return this; }, lean: async () => [] }) : ({ session: async () => tasks.filter((task) => ['pending', 'in-progress'].includes(task.status)) }));
     stub(Task, 'create', async (records, options) => {
       assert.equal(options.session, session);
       tasks.push(records[0]);
@@ -849,7 +867,7 @@ test('purchase reassignment leaves one open delivery task and retains cancelled 
     stub(Task, 'findOne', async () => ({ ...tasks[0], status: 'pending' }));
 
     const assignment = await invokeController(adminController.assignTask, {
-      body: { orderId, executiveId: nextExecutive, taskType: 'delivery', serviceDate: getAvailablePickupDates(2)[0].date },
+      body: { orderId, executiveId: nextExecutive, taskType: 'delivery' },
     });
     assert.equal(assignment.statusCode, 201);
     assert.equal(order.status, 'assigned');
@@ -857,6 +875,8 @@ test('purchase reassignment leaves one open delivery task and retains cancelled 
     assert.equal(tasks.length, 3);
     assert.equal(tasks.filter((task) => ['pending', 'in-progress'].includes(task.status)).length, 1);
     assert.equal(tasks.at(-1).taskType, 'delivery');
+    assert.equal(tasks.at(-1).serviceDateKey, undefined);
+    assert.equal(tasks.at(-1).scheduleMode, 'delivery-window');
     assert.deepEqual(tasks.slice(0, 2).map((task) => task.status), ['cancelled', 'cancelled']);
 
     const stale = await invokeController(executiveController.updateTaskStatus, {
@@ -870,6 +890,8 @@ test('purchase reassignment leaves one open delivery task and retains cancelled 
     PickupScheduleSettings.findById = originalSettings;
     ExecutiveScheduleDay.find = originalDays;
     ExecutiveScheduleDay.findOneAndUpdate = originalReserve;
+    User.updateOne = originalUserUpdate;
+    delivery.notifyDeliveryAssignment = originalNotify;
   }
 });
 
@@ -941,7 +963,8 @@ test('admin offer does not complete a trade-in; explicit final approval requires
       model: 'iPhone 13',
       storage: '128 GB',
       calculatedPrice: 90000,
-      verification: { imeiMatchesDeclared: true, revisedPrice: 90000 },
+      declaredImeiNumber: '111111111111111',
+      verification: { imeiNumber: '111111111111111', imeiMatchesDeclared: true, revisedPrice: 90000 },
       priceApproval: { afterVisitPrice: 90000, approvalStatus: 'pending' },
       negotiation: { isActive: false, status: 'none', history: [] },
     },
@@ -1287,4 +1310,98 @@ test('purchase must receive a delivery task and a stale pickup cannot complete i
   assert.equal(task.status, 'completed');
   assert.equal(orderSaves, 1);
   assert.equal(taskSaves, 1);
+});
+
+
+test('executive open task metadata is admin-only, scoped by typed ID and limited to pending or in-progress tasks', async () => {
+  const express = require('express');
+  const adminRoutes = require('../src/routes/adminRoutes');
+  const executiveId = '000000000000000000000321';
+  const actorId = '000000000000000000000322';
+  let role = 'admin';
+  let taskQueries = 0;
+  stub(User, 'findById', () => ({ select: () => ({ lean: async () => ({ role, isActive: true }) }) }));
+  stub(Task, 'find', (filter) => {
+    taskQueries++;
+    assert.ok(filter.executiveId instanceof mongoose.Types.ObjectId);
+    assert.equal(String(filter.executiveId), executiveId);
+    assert.deepEqual(filter.status, { $in: ['pending', 'in-progress'] });
+    return { select(fields) { assert.equal(fields, 'orderId taskType status serviceDateKey'); return this; }, sort() { return this; }, lean: async () => [{ orderId: 'test-order', taskType: 'pickup', status: 'pending', serviceDateKey: '2026-12-30' }] };
+  });
+  const app = express();
+  app.use('/api/admin', adminRoutes);
+  const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  const origin = `http://127.0.0.1:${server.address().port}/api/admin/executives/`;
+  const auth = () => ({ Authorization: `Bearer ${generateAccessToken({ userId: actorId, role })}` });
+  try {
+    const path = `${executiveId}/open-tasks`;
+    assert.equal((await fetch(origin + path)).status, 401);
+    for (role of ['customer', 'executive']) assert.equal((await fetch(origin + path, { headers: auth() })).status, 403);
+    role = 'admin';
+    assert.equal((await fetch(origin + 'invalid/open-tasks', { headers: auth() })).status, 400);
+    assert.equal(taskQueries, 0);
+    const response = await fetch(origin + path, { headers: auth() });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal((await response.json()).tasks[0].status, 'pending');
+    assert.equal(taskQueries, 1);
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('admin cannot send or finalize an offer without physical IMEI; skipped declaration requires explicit review', async () => {
+  const order = {
+    _id: '000000000000000000000099', isTradeIn: true, status: 'in-verification',
+    customerId: { name: 'Test Customer', email: '' },
+    tradeInDetails: {
+      model: 'iPhone 13', declaredImeiSkipped: true,
+      verification: { revisedPrice: 10000 },
+      priceApproval: { afterVisitPrice: 10000, approvalStatus: 'pending' },
+      negotiation: { isActive: false, status: 'none', history: [] },
+    },
+    async save() {},
+  };
+  stub(Order, 'findById', () => ({
+    populate() { return this; },
+    then(resolve, reject) { return Promise.resolve(order).then(resolve, reject); },
+  }));
+  const request = { user: { id: 'test-admin' }, body: { orderId: order._id, approved: true, finalApprovedPrice: 9500 } };
+  assert.equal((await invokeController(adminController.approveFinalPrice, request)).statusCode, 409);
+  order.tradeInDetails.verification.imeiNumber = '111111111111111';
+  assert.equal((await invokeController(adminController.approveFinalPrice, request)).statusCode, 409);
+  assert.equal((await invokeController(adminController.approveFinalPrice, { ...request, body: { ...request.body, confirmImeiSkip: true } })).statusCode, 200);
+  assert.equal(order.tradeInDetails.verification.imeiSkipReviewedBy, 'test-admin');
+  order.status = 'awaiting-final-approval';
+  order.tradeInDetails.negotiation = { isActive: false, status: 'agreed', finalAgreedAmount: 9500, history: [] };
+  delete order.tradeInDetails.verification.imeiNumber;
+  assert.equal((await invokeController(adminController.finalizeTradeInDeal, request)).statusCode, 409);
+  order.tradeInDetails.verification.imeiNumber = '111111111111111';
+  delete order.tradeInDetails.verification.imeiSkipReviewedBy;
+  assert.equal((await invokeController(adminController.finalizeTradeInDeal, request)).statusCode, 409);
+  assert.equal((await invokeController(adminController.finalizeTradeInDeal, { ...request, body: { ...request.body, confirmImeiSkip: true } })).statusCode, 200);
+  assert.equal(order.status, 'completed');
+});
+
+test('admin order list attaches support notifications to the correct order and remains available if support lookup fails', async t => {
+  const SupportConversation = require('../src/models/SupportConversation');
+  const purchase = { _id: new mongoose.Types.ObjectId(), status: 'assigned', isTradeIn: false };
+  const tradeIn = { _id: new mongoose.Types.ObjectId(), status: 'pending', isTradeIn: true, tradeInDetails: { model: 'Test phone' } };
+  const conversationId = new mongoose.Types.ObjectId();
+  stub(Order, 'find', () => ({ populate() { return this; }, sort: async () => [purchase, tradeIn] }));
+  let unavailable = false;
+  t.mock.method(SupportConversation, 'aggregate', async () => {
+    if (unavailable) throw new Error('Synthetic support query failure');
+    return [{ _id: conversationId, orderId: tradeIn._id, pendingMessages: 2 }];
+  });
+  const response = await invokeController(adminController.getAllOrders, { user: { role: 'admin' } });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.orders[0].supportChat, null);
+  assert.deepEqual(response.body.orders[1].supportChat, { conversationId: String(conversationId), pendingMessages: 2 });
+  unavailable = true;
+  const fallback = await invokeController(adminController.getAllOrders, { user: { role: 'admin' } });
+  assert.equal(fallback.statusCode, 200);
+  assert.equal(fallback.body.orders.length, 2);
+  assert.equal(fallback.body.orders[1].supportChat, null);
 });

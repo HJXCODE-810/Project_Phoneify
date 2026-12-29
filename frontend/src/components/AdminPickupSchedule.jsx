@@ -36,7 +36,7 @@ export default function AdminPickupSchedule({ onChanged }) {
   return <section className="space-y-5 rounded-xl border border-gray-200 bg-white p-5 text-gray-900">
     <div>
       <h2 className="text-xl font-bold">Pickup schedule</h2>
-      <p className="text-sm text-gray-600">One daily limit for every executive. Mark members on duty before customers request pickup. Hours: 8 AM–8 PM IST.</p>
+      <p className="text-sm text-gray-600">Active executives are on duty by default every day. Uncheck a member for leave or half-day unavailability. Reassign existing tasks if needed. Hours: 8 AM–8 PM IST.</p>
     </div>
     <div className="flex flex-wrap items-end gap-3">
       <label className="text-sm font-semibold">Service day <input type="date" value={dateKey} min={todayInIndia()} onChange={(event) => setDateKey(event.target.value)} className="mt-1 block rounded border p-2" /></label>
@@ -50,7 +50,7 @@ export default function AdminPickupSchedule({ onChanged }) {
         <div className="font-semibold">{executive.name || executive.email}</div>
         <div className="text-sm text-gray-600">{executive.email} · {executive.booked}/{board.settings.dailyLimit} tasks</div>
         {executive.hasLegacyTasks && <p className="text-xs text-amber-700">Older undated task: complete or reconcile it before automatic booking.</p>}
-        <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={executive.onDuty} disabled={busy || !executive.isActive} onChange={(event) => {
+        <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={executive.onDuty} disabled={busy || !executive.isActive || board.dateKey !== dateKey} onChange={(event) => {
           const nextDuty = event.target.checked;
           setBoard((current) => ({ ...current, executives: current.executives.map((item) => item._id === executive._id ? { ...item, onDuty: nextDuty } : item) }));
           void act(() => setExecutiveDuty(executive._id, dateKey, nextDuty));

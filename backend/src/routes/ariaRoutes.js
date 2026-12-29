@@ -1,5 +1,6 @@
 const express = require('express');
 const { authenticate, authorize } = require('../middlewares/authMiddleware');
+const { writeLimiter, queryLimiter, workerLimiter } = require('../middlewares/rateLimits');
 const { activate, release, charge, getConfig, createVoiceSession, verifyToolToken, hasActiveToolSession } = require('../services/ariaSessionService');
 const { runAriaTool, validateAction } = require('../services/ariaToolsService');
 const { waitForAriaWorker } = require('../services/ariaWorkerReadiness');
@@ -24,7 +25,7 @@ function worker(req, res, next) {
   return next();
 }
 
-router.post('/usage', worker, async (req, res) => {
+router.post('/usage', workerLimiter, worker, async (req, res) => {
   const { room } = req.claims;
   const id = room.slice(5);
   const { kind, units } = req.body || {};
@@ -36,7 +37,7 @@ router.post('/usage', worker, async (req, res) => {
   return res.sendStatus(allowed ? 204 : 429);
 });
 
-router.post('/tools', worker, async (req, res, next) => {
+router.post('/tools', workerLimiter, worker, async (req, res, next) => {
   try {
     if (!await hasActiveToolSession(req.claims)) return res.status(401).json({ message: 'Unauthorized' });
     return next();
@@ -45,9 +46,9 @@ router.post('/tools', worker, async (req, res, next) => {
   }
 }, query);
 router.use(authenticate, authorize('customer'));
-router.post('/query', query);
+router.post('/query', queryLimiter, query);
 
-router.post('/session', async (req, res) => {
+router.post('/session', writeLimiter, async (req, res) => {
   const config = getConfig();
   if (!config) return res.status(503).json({ message: 'Voice is unavailable. Use the text options below.' });
   try {

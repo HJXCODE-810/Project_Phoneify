@@ -18,6 +18,14 @@ const orderSchema = new mongoose.Schema(
       default: undefined,
       select: false,
     },
+    // Purchase-only delivery window. No visit date is assigned at checkout.
+    deliverySchedule: {
+      dueDateKey: String,
+      dateKey: String,
+      tentativeTime: String,
+      scheduledAt: Date,
+      startedAt: Date,
+    },
     deliveryAddress: { type: String, trim: true },
     tradeInDetails: {
       model: { type: String, trim: true },
@@ -70,6 +78,7 @@ const orderSchema = new mongoose.Schema(
       notes: { type: String, trim: true },
       rawAnswers: { type: mongoose.Schema.Types.Mixed },
       conditionRuleSnapshot: { type: [mongoose.Schema.Types.Mixed], default: [] },
+      declaredImeiSkipped: { type: Boolean },
       declaredImeiNumber: { type: String, trim: true, maxlength: 15 },
       // PICKUP SLOT MANAGEMENT
       pickupSlot: {
@@ -117,6 +126,8 @@ const orderSchema = new mongoose.Schema(
         imeiMatchesDeclared: { type: Boolean },
         imeiMismatchReviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
         imeiMismatchReviewedAt: { type: Date },
+        imeiSkipReviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        imeiSkipReviewedAt: { type: Date },
         conditionMatchesDeclared: { type: Boolean },
         actualAnswers: { type: mongoose.Schema.Types.Mixed },
         actualQuestionAnswers: [

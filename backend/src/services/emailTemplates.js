@@ -1,7 +1,9 @@
 // Email HTML Templates for Phoneify
+const { orderDeviceName } = require('../utils/orderDeviceName');
+const escapeEmailHtml = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 
 const getEmailHeader = () => `
-  <div style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); padding: 30px 20px; text-align: center;">
+  <div style="background-color: #047857; background-image: linear-gradient(135deg, #10b981 0%, #059669 100%); padding: 30px 20px; text-align: center;">
     <h1 style="color: white; margin: 0; font-size: 32px; font-weight: bold;">📱 Phoneify</h1>
     <p style="color: rgba(255,255,255,0.9); margin: 10px 0 0 0; font-size: 14px;">Your Trusted Phone Marketplace</p>
   </div>
@@ -59,6 +61,28 @@ const getEmailWrapper = (content) => `
 </html>
 `;
 
+function getDeliveryUpdateHtml({ deviceName, dateLabel, tentativeTime, executiveName }) {
+  const scheduled = Boolean(tentativeTime);
+  let dashboardUrl = 'https://g-s-delhi.vercel.app/dashboard';
+  try {
+    const configured = new URL('/dashboard', process.env.FRONTEND_URL || dashboardUrl);
+    if (configured.protocol === 'https:' || configured.protocol === 'http:') dashboardUrl = configured.href;
+  } catch { /* Keep the existing dashboard link if configuration is invalid. */ }
+  return getEmailWrapper(`
+    <h2 style="color:#1f2937;font-size:24px;margin:0 0 12px;">${scheduled ? 'Your tentative delivery is scheduled' : 'Your delivery executive is assigned'}</h2>
+    <p style="color:#4b5563;font-size:16px;line-height:1.6;">${scheduled ? 'Your executive will coordinate your delivery. Here are your tentative arrival details.' : 'Your executive will confirm a tentative arrival day and time within your delivery window.'}</p>
+    <div style="background-color:#ecfdf5;border-left:4px solid #059669;border-radius:12px;padding:24px;margin:24px 0;">
+      <p style="color:#065f46;font-weight:700;margin:0 0 12px;font-size:20px;">${escapeEmailHtml(deviceName)}</p>
+      <p style="color:#374151;margin:0 0 6px;font-size:14px;">${scheduled ? 'Tentative delivery day' : 'Delivery due by'}</p>
+      <p style="color:#111827;font-weight:700;margin:0 0 12px;font-size:18px;">${escapeEmailHtml(dateLabel)}</p>
+      ${scheduled ? `<p style="color:#374151;margin:0;font-size:14px;">Tentative time: <strong>${escapeEmailHtml(tentativeTime)} IST</strong></p>` : ''}
+      ${executiveName ? `<p style="color:#374151;margin:12px 0 0;font-size:14px;">Executive: <strong>${escapeEmailHtml(executiveName)}</strong></p>` : ''}
+    </div>
+    <p style="color:#4b5563;font-size:14px;line-height:1.6;">You can see the latest delivery details in your Phoneify dashboard.</p>
+    <a href="${escapeEmailHtml(dashboardUrl)}" style="display:inline-block;background-color:#047857;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;">View your orders</a>
+  `);
+}
+
 // OTP Email Template
 function getOtpEmailHtml(code, expiryMinutes = 5) {
   const content = `
@@ -85,8 +109,7 @@ function getOtpEmailHtml(code, expiryMinutes = 5) {
 
 // Order Confirmation Email Template
 function getOrderConfirmationHtml(order) {
-  const { _id, phoneId, deliveryAddress, status } = order;
-  const orderId = _id.toString().slice(-8).toUpperCase();
+  const { phoneId, deliveryAddress, status } = order;
   
   const content = `
     <div>
@@ -98,10 +121,6 @@ function getOrderConfirmationHtml(order) {
       <div style="background-color: #f9fafb; border-radius: 12px; padding: 25px; margin: 0 0 30px 0; border-left: 4px solid #10b981;">
         <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📦 Order Details</h3>
         <table style="width: 100%; border-collapse: collapse;">
-          <tr>
-            <td style="padding: 8px 0; color: #6b7280; font-size: 14px; width: 40%;">Order ID:</td>
-            <td style="padding: 8px 0; color: #1f2937; font-size: 14px; font-weight: 600;">#${orderId}</td>
-          </tr>
           <tr>
             <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">Status:</td>
             <td style="padding: 8px 0;">
@@ -162,7 +181,6 @@ function getOrderConfirmationHtml(order) {
 
 // Order Cancellation Email Template
 function getOrderCancellationHtml(order) {
-  const orderId = order._id.toString().slice(-8).toUpperCase();
   const isTradeIn = order.isTradeIn;
   
   // Get order details based on type
@@ -213,7 +231,7 @@ function getOrderCancellationHtml(order) {
       </table>
       <h2 style="color: #1f2937; font-size: 24px; margin: 0 0 10px 0;">${isTradeIn ? 'Trade-in Request' : 'Order'} Cancelled</h2>
       <p style="color: #6b7280; font-size: 16px; margin: 0 0 30px 0;">
-        Your ${isTradeIn ? 'trade-in request' : 'order'} <strong>#${orderId}</strong> has been cancelled successfully.
+        Your ${isTradeIn ? 'trade-in request' : 'order'} for <strong>${escapeEmailHtml(orderDeviceName(order))}</strong> has been cancelled successfully.
       </p>
       
       <div style="background-color: #f9fafb; border-radius: 12px; padding: 25px; margin: 0 0 30px 0; text-align: left;">
@@ -234,7 +252,6 @@ function getOrderCancellationHtml(order) {
 
 // Trade-in Customer Confirmation Email (Simple - No Deductions)
 function getTradeInCustomerConfirmationHtml(order) {
-  const orderId = order._id.toString().slice(-8).toUpperCase();
   const tradeInDetails = order.tradeInDetails || {};
   const brand = tradeInDetails.model && tradeInDetails.model.toLowerCase().includes('iphone')
     ? 'Apple'
@@ -251,10 +268,6 @@ function getTradeInCustomerConfirmationHtml(order) {
       <div style="background-color: #f9fafb; border-radius: 12px; padding: 25px; margin: 0 0 30px 0; border-left: 4px solid #10b981;">
         <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📋 Request Details</h3>
         <table style="width: 100%; border-collapse: collapse;">
-          <tr>
-            <td style="padding: 8px 0; color: #6b7280; font-size: 14px; width: 40%;">Request ID:</td>
-            <td style="padding: 8px 0; color: #1f2937; font-size: 14px; font-weight: 600;">#${orderId}</td>
-          </tr>
           <tr>
             <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">Status:</td>
             <td style="padding: 8px 0;">
@@ -558,7 +571,6 @@ function getExecutiveTaskHtml(order, taskType, customerName, customerPhone, cust
 
 // Executive Assignment Email Template (sent to customer)
 function getExecutiveAssignmentHtml(order, executiveName) {
-  const orderId = order._id.toString().slice(-8).toUpperCase();
   const isTradeIn = order.isTradeIn || order.type === 'trade-in';
   const tradeInDetails = order.tradeInDetails || {};
   const pickupSlot = tradeInDetails.pickupSlot;
@@ -590,7 +602,7 @@ function getExecutiveAssignmentHtml(order, executiveName) {
       <div style="background-color: #f9fafb; border-radius: 12px; padding: 25px; margin: 0 0 30px 0;">
         <h3 style="color: #1f2937; font-size: 16px; margin: 0 0 15px 0;">📦 Order Information</h3>
         <p style="color: #6b7280; font-size: 14px; margin: 0 0 8px 0;">
-          <strong>Order ID:</strong> #${orderId}
+          <strong>Device:</strong> ${escapeEmailHtml(orderDeviceName(order))}
         </p>
         <p style="color: #6b7280; font-size: 14px; margin: 0;">
           <strong>Type:</strong> ${isTradeIn ? 'Trade-in Request' : 'Purchase Order'}
@@ -1113,7 +1125,6 @@ function getPriceApprovalApprovedHtml(order, finalPrice) {
 }
 
 function getPriceApprovalDeclinedHtml(order, rejectionNotes) {
-  const orderId = order._id.toString().slice(-8).toUpperCase();
   const tradeInDetails = order.tradeInDetails || {};
   const customerName = tradeInDetails.customerName || order.customerId?.name || 'Customer';
   const model = tradeInDetails.model || 'your device';
@@ -1132,7 +1143,7 @@ function getPriceApprovalDeclinedHtml(order, rejectionNotes) {
           ${rejectionNotes ? `<strong>Reason:</strong> ${rejectionNotes}` : 'Our team needs a little more time to find the best possible value for you.'}
         </p>
         <p style="color: #92400e; font-size: 13px; margin: 10px 0 0 0;">
-          Order #${orderId}
+          ${escapeEmailHtml(orderDeviceName(order))}
         </p>
       </div>
 
@@ -1315,20 +1326,20 @@ function getFinalBillWithIdUploadHtml(order, finalAmount, needsIdUpload = true) 
 }
 
 // ID Upload Reminder Email Template
-function getIdUploadReminderHtml(customerName, orderId) {
+function getIdUploadReminderHtml(customerName, deviceName) {
   const uploadUrl = 'https://g-s-delhi.vercel.app/dashboard';
   const content = `
     <div style="text-align: center;">
       <h2 style="color: #1f2937; font-size: 28px; margin: 0 0 20px 0;">🙏 Thank You for Choosing Phoneify!</h2>
       <p style="color: #6b7280; font-size: 16px; margin: 0 0 30px 0;">
-        Dear <strong>${customerName}</strong>, we appreciate your trust in us.
+        Dear <strong>${escapeEmailHtml(customerName)}</strong>, we appreciate your trust in us.
       </p>
     </div>
 
     <div style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); border-radius: 12px; padding: 30px; margin: 0 0 30px 0; text-align: center;">
       <h3 style="color: white; font-size: 20px; margin: 0 0 15px 0;">📱 Your Sell Order Details</h3>
       <p style="color: rgba(255,255,255,0.9); font-size: 16px; margin: 0;">
-        Order ID: <strong>#${orderId}</strong>
+        Device: <strong>${escapeEmailHtml(deviceName)}</strong>
       </p>
     </div>
 
@@ -1388,6 +1399,7 @@ function getIdUploadReminderHtml(customerName, orderId) {
 }
 
 module.exports = {
+  getDeliveryUpdateHtml,
   getOtpEmailHtml,
   getOrderConfirmationHtml,
   getOrderCancellationHtml,

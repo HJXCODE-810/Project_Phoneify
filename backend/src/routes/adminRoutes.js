@@ -1,11 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const { authenticate, authorize } = require('../middlewares/authMiddleware');
-const { adminLimiter, apiIpLimiter } = require('../middlewares/rateLimits');
+const { readLimiter, writeLimiter } = require('../middlewares/rateLimits');
 const { serveIdDocument, markIdDocumentVerified } = require('../controllers/orderController');
 const { 
   getAllOrders,
   getAllExecutives,
+  getExecutiveOpenTasks,
   getIdVerifications,
   getIdDocumentByUserId,
   updateOrderStatus,
@@ -78,10 +79,8 @@ router.get('/job-status/:jobId', async (req, res) => {
 router.post('/daily-summary-payloads', getDailySummaryPayloads);
 router.post('/daily-summary-mark-sent', markDailySummaryPayloadsSent);
 
-// Only these preceding cron routes bypass throttling; their handlers verify
-// BACKEND_CRON_SECRET before accessing data. All normal admin routes retain both guards.
-router.use(apiIpLimiter);
-router.use(authenticate, authorize('admin'), adminLimiter);
+// Cron handlers above verify BACKEND_CRON_SECRET. Normal admin routes require an admin session.
+router.use(authenticate, authorize('admin'), readLimiter, writeLimiter);
 
 router.post('/aria-evaluation', async (req, res) => {
   const { evaluateAria } = require('../services/ariaEvaluationService');
@@ -99,6 +98,7 @@ router.post('/phone-lifecycles/:orderId/events', recordPhoneLifecycle);
 
 router.get('/orders', getAllOrders);
 router.get('/executives', getAllExecutives);
+router.get('/executives/:executiveId/open-tasks', getExecutiveOpenTasks);
 router.get('/debug/id-verifications', getIdVerifications);
 router.patch('/orders/status', updateOrderStatus);
 router.post('/add-phone', addPhone);
@@ -116,6 +116,7 @@ router.delete('/delete-executive', deleteExecutive);
 router.post('/assign-task', assignTask);
 const scheduleAdmin = require('../controllers/pickupScheduleAdminController');
 router.get('/pickup-schedule', scheduleAdmin.getScheduleBoard);
+router.get('/pickup-schedule/assignment-dates', scheduleAdmin.getAssignmentDates);
 router.patch('/pickup-schedule/settings', scheduleAdmin.updateScheduleSettings);
 router.post('/pickup-schedule/duty', scheduleAdmin.setExecutiveDuty);
 router.post('/pickup-schedule/priority', scheduleAdmin.updateOrderPriority);

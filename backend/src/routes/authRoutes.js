@@ -1,30 +1,16 @@
 const express = require('express');
-const rateLimit = require('express-rate-limit');
+const { createLimiter } = require('../middlewares/rateLimits');
 const { signup, sendOtp, validateLoginInput, verifyOtp } = require('../controllers/authController');
 
 const router = express.Router();
 
-// Strict rate limiting for OTP endpoints to prevent brute force attacks
-const otpLimiter = rateLimit({
-  windowMs: 5 * 60 * 1000, // 5 minute window
-  max: 10, // 10 requests per window
-  message: 'Too many OTP requests. Please try again after 5 minutes.',
-  standardHeaders: true,
-  legacyHeaders: false,
-  skipSuccessfulRequests: false, // Count all requests, even successful ones
-});
+// Independent budgets allow a user to verify a code after the send limit is reached.
+const signupLimiter = createLimiter('auth-signup', 10);
+const sendOtpLimiter = createLimiter('auth-send', 10);
+const verifyOtpLimiter = createLimiter('auth-verify', 20);
 
-// Generic auth rate limiter
-const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 10, // 10 requests per window
-  message: 'Too many signup attempts. Please try again later.',
-  standardHeaders: true,
-  legacyHeaders: false,
-});
-
-router.post('/signup', authLimiter, signup);
-router.post('/send-otp', otpLimiter, sendOtp);
-router.post('/verify-otp', otpLimiter, validateLoginInput, verifyOtp);
+router.post('/signup', signupLimiter, signup);
+router.post('/send-otp', sendOtpLimiter, sendOtp);
+router.post('/verify-otp', verifyOtpLimiter, validateLoginInput, verifyOtp);
 
 module.exports = router;

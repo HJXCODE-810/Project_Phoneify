@@ -16,7 +16,6 @@ if (missingEnvVars.length > 0) {
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
-const rateLimit = require('express-rate-limit');
 const { connectDB } = require('./config/db');
 const { prisma, disconnectPrisma, isTransactionPooler } = require('./services/prisma');
 const authRoutes = require('./routes/authRoutes');
@@ -32,7 +31,6 @@ const SupportMessage = require('./models/SupportMessage');
 const errorHandler = require('./middlewares/errorHandler');
 const { sanitizeRequest } = require('./utils/sanitizeRequest');
 const { isSupabaseSessionPooler } = require('./utils/databaseUrl');
-const { apiIpLimiter } = require('./middlewares/rateLimits');
 const { createRateLimitMonitor } = require('./middlewares/rateLimitMonitor');
 
 const app = express();
@@ -54,15 +52,6 @@ app.use((req, res, next) => {
 app.use(helmet({
   crossOriginResourcePolicy: { policy: "cross-origin" } // Allow images from frontend
 }));
-
-// Rate limiting with proper trust proxy support
-const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 10, // 10 requests per window
-  message: 'Too many authentication attempts, please try again later.',
-  standardHeaders: true,
-  legacyHeaders: false,
-});
 
 const configuredCorsOrigins = [
   process.env.FRONTEND_URL,
@@ -112,14 +101,14 @@ app.use((req, res, next) => {
 
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 
-app.use('/api/auth', authLimiter, authRoutes); // Rate limit auth endpoints
-app.use('/api/phones', apiIpLimiter, phoneRoutes);
-app.use('/api/orders', apiIpLimiter, orderRoutes);
-app.use('/api/admin', adminRoutes); // IP guard is inside the router, after cron routes.
-app.use('/api/executive', apiIpLimiter, executiveRoutes);
-app.use('/api/sell', apiIpLimiter, sellRoutes);
-app.use('/api/aria', apiIpLimiter, ariaRoutes);
-app.use('/api/support', apiIpLimiter, supportRoutes);
+app.use('/api/auth', authRoutes);
+app.use('/api/phones', phoneRoutes);
+app.use('/api/orders', orderRoutes);
+app.use('/api/admin', adminRoutes);
+app.use('/api/executive', executiveRoutes);
+app.use('/api/sell', sellRoutes);
+app.use('/api/aria', ariaRoutes);
+app.use('/api/support', supportRoutes);
 
 app.use(errorHandler);
 

@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const schema = new mongoose.Schema({
   executiveId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   dateKey: { type: String, required: true },
-  onDuty: { type: Boolean, default: false },
+  onDuty: { type: Boolean, default: true },
   booked: { type: Number, min: 0, default: 0 },
   lastAssignedAt: { type: Date },
 }, { timestamps: true });

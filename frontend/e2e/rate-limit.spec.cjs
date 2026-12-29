@@ -18,12 +18,12 @@ test('admin retains loaded data, honors Retry-After and recovers automatically',
     return route.fulfill({ json: { orders: [], executives: [], devices: [], settings: { emailNotifications: { dailySummary: true } } } });
   });
   await page.goto('/admin');
-  await expect(page.getByText('No Orders Yet')).toBeVisible();
+  await expect(page.getByText('No purchase orders yet')).toBeVisible();
   await expect(page.getByText('ENABLED', { exact: true })).toBeVisible();
   const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
   await refresh.click();
   await expect(page.getByRole('alert')).toContainText('Request limit reached');
-  await expect(page.getByText('No Orders Yet')).toBeVisible();
+  await expect(page.getByText('No purchase orders yet')).toBeVisible();
   await expect(page.getByText('ENABLED', { exact: true })).toBeVisible();
   await refresh.click();
   expect(orderRequests).toBe(2);

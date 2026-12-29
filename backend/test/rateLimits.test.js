@@ -65,6 +65,7 @@ test('rate-limit monitoring emits only bounded aggregate counters and resets aft
   assert.equal(requestGroup('/api/sell/catalog', 'GET'), 'public');
   assert.equal(requestGroup('/api/sell/submit', 'POST'), 'customer');
   assert.equal(requestGroup('/api/unknown/secret-id', 'POST'), 'other');
+  assert.equal(requestGroup('/api/support/conversations/secret-id/events', 'GET'), 'support');
   monitor.record('admin', 200);
   monitor.record('admin', 429, 'ip');
   monitor.record('aria', 429);
@@ -87,29 +88,44 @@ test('rate-limit monitoring emits only bounded aggregate counters and resets aft
   assert.equal(events[1].level, 'info');
 });
 
-test('only the four existing secret-protected cron routes precede the admin IP and role guards', () => {
+test('only the four existing secret-protected cron routes precede the admin role and write guards', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const vm = require('node:vm');
   const routes = [];
-  const ip = () => {}, admin = () => {}, authenticate = () => {}, authorize = () => {};
+  const write = () => {}, read = () => {}, authenticate = () => {}, authorize = () => {};
   const router = new Proxy({}, { get: (_, method) => (...args) => routes.push({ method, args }) });
   const controllers = new Proxy({}, { get: () => () => {} });
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/routes/adminRoutes.js'), 'utf8'), {
     module: { exports: {} },
     require(name) {
       if (name === 'express') return { Router: () => router };
-      if (name.endsWith('rateLimits')) return { apiIpLimiter: ip, adminLimiter: admin };
+      if (name.endsWith('rateLimits')) return { readLimiter: read, writeLimiter: write };
       if (name.endsWith('authMiddleware')) return { authenticate, authorize: role => { assert.equal(role, 'admin'); return authorize; } };
       return controllers;
     },
   });
-  const guard = routes.findIndex(route => route.method === 'use' && route.args[0] === ip);
+  const guard = routes.findIndex(route => route.method === 'use' && route.args[0] === authenticate);
   assert.equal(guard, 4);
   assert.deepEqual(routes.slice(0, guard).map(route => [route.method, route.args[0], route.args.length]), [
     ['post', '/trigger-daily-summary', 2], ['get', '/job-status/:jobId', 2],
     ['post', '/daily-summary-payloads', 2], ['post', '/daily-summary-mark-sent', 2],
   ]);
-  assert.equal(routes[guard + 1].args[0], authenticate);
-  assert.equal(routes[guard + 1].args[2], admin);
+  assert.equal(routes[guard].args[1], authorize);
+  assert.equal(routes[guard].args[2], read);
+  assert.equal(routes[guard].args[3], write);
+});
+
+test('authenticated route groups apply the IP gate before authentication and account limits', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const source = name => fs.readFileSync(path.join(__dirname, `../src/routes/${name}Routes.js`), 'utf8');
+
+  for (const name of ['executive', 'order', 'support', 'sell']) {
+    const protectedRoutes = source(name).split(/\r?\n/).filter(line => /router\.(?:get|post|put|patch|delete)\(/.test(line) && line.includes('authenticate'));
+    assert.ok(protectedRoutes.length > 0, `${name} should declare protected routes`);
+    for (const route of protectedRoutes) {
+      assert.match(route, /router\.(?:get|post|put|patch|delete)\([^,]+, authenticatedIpLimiter, authenticate,/, `${name} route should put the IP limiter before authentication`);
+    }
+  }
 });

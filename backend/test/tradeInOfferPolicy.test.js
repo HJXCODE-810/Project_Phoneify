@@ -20,3 +20,17 @@ test('concurrent order changes return a reviewable conflict instead of a generic
   assert.equal(res.code, 409);
   assert.match(res.body.message, /Refresh and review/);
 });
+
+test('unexpected errors stay generic and have a safe correlation ID, even with a statusCode property', (t) => {
+  const logged = [];
+  t.mock.method(console, 'error', (...args) => logged.push(args));
+  const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
+  const error = Object.assign(new Error('private database details'), { statusCode: 409 });
+  errorHandler(error, { method: 'POST', route: { path: '/assign-task' }, originalUrl: '/api/admin/assign-task?secret=private' }, res, () => assert.fail('Error must be handled'));
+  assert.equal(res.code, 500);
+  assert.equal(res.body.message, 'Internal server error');
+  assert.equal(typeof res.body.requestId, 'string');
+  assert.equal(logged[0][1].requestId, res.body.requestId);
+  assert.equal(logged[0][1].route, '/assign-task');
+  assert.equal(JSON.stringify(logged).includes('private'), false);
+});

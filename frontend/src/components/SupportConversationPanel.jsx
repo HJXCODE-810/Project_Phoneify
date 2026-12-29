@@ -4,7 +4,7 @@ import { closeSupportConversation, getSupportConversation, getSupportMessages, l
 const cursorFor = (message) => `${new Date(message.createdAt).toISOString()}|${message.id}`;
 const sortMessages = (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 
-export default function SupportConversationPanel({ conversation: initialConversation, admin = false, onChange }) {
+export default function SupportConversationPanel({ conversation: initialConversation, admin = false, onChange, onMutation }) {
   const [conversation, setConversation] = useState(initialConversation);
   const [messages, setMessages] = useState([]);
   const [nextBefore, setNextBefore] = useState(null);
@@ -103,6 +103,7 @@ export default function SupportConversationPanel({ conversation: initialConversa
       sendIdRef.current = null;
       setError('');
       onChange?.(conversation);
+      onMutation?.();
     } catch (cause) { setSendError(cause.response?.data?.message || 'Message was not confirmed. You can retry.'); }
     finally { setSending(false); }
   };
@@ -115,6 +116,7 @@ export default function SupportConversationPanel({ conversation: initialConversa
       const updated = await closeSupportConversation(conversation.id, summary.trim());
       setConversation(updated);
       onChange?.(updated);
+      onMutation?.();
       setError('');
     } catch (cause) { setError(cause.response?.data?.message || 'Could not close the conversation.'); }
     finally { setClosing(false); }
@@ -124,9 +126,9 @@ export default function SupportConversationPanel({ conversation: initialConversa
     <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm" aria-label="Support conversation">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b pb-4">
         <div>
-          <h2 className="text-xl font-bold text-gray-900">Order #{conversation.orderId.slice(-8).toUpperCase()}</h2>
-          <p className="text-sm text-gray-600">{conversation.order?.device || 'Order support'} · {conversation.category.replaceAll('-', ' ')}</p>
-          {admin && conversation.customer?.name && <p className="text-sm text-gray-600">Customer: {conversation.customer.name}</p>}
+          <h2 className="text-xl font-bold text-gray-900">{admin ? conversation.customer?.name || 'Customer' : conversation.order?.device || 'Order support'}</h2>
+          {admin && <p className="text-sm text-gray-600">Order #{conversation.orderId.slice(-8).toUpperCase()}</p>}
+          <p className="text-sm text-gray-600">{admin && `${conversation.order?.device || 'Order support'} · `}{conversation.category.replaceAll('-', ' ')}</p>
         </div>
         <span className={`rounded-full px-3 py-1 text-sm font-semibold ${conversation.status === 'open' ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-700'}`}>
           {conversation.status === 'open' ? 'Open' : 'Closed'}

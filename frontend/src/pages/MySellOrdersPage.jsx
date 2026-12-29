@@ -486,11 +486,10 @@ const MySellOrdersPage = () => {
                         className="h-20 w-20 shrink-0 rounded-lg bg-white object-contain"
                       />
                       <div>
-                        <p className="text-sm text-gray-600 mb-1">Order #{order._id.toString().slice(-8).toUpperCase()}</p>
                         <h3 className="text-2xl font-bold text-gray-900">
                           {order.tradeInDetails.model} ({order.tradeInDetails.storage})
                         </h3>
-                        <Link to={`/support/order/${encodeURIComponent(order._id)}`} className="mt-2 inline-block text-sm font-semibold text-emerald-800 underline">Contact Support</Link>
+                        <Link to={`/support/order/${encodeURIComponent(order._id)}`} state={{ deviceName: [order.tradeInDetails.model, order.tradeInDetails.storage].filter(Boolean).join(' · ') }} className="mt-2 inline-block text-sm font-semibold text-emerald-800 underline">Contact Support</Link>
                       </div>
                     </div>
                     <div className="text-right">

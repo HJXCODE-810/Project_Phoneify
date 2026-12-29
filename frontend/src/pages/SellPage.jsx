@@ -73,6 +73,7 @@ const SellPage = () => {
     // Do not use signup `address` — require user to enter pickup address during sell flow
     pickupAddress: '',
     declaredImeiNumber: '',
+    declaredImeiSkipped: false,
     notes: '',
   });
   const [useAlternateEmail, setUseAlternateEmail] = useState(false);
@@ -185,7 +186,8 @@ const SellPage = () => {
         expectedEstimate: { basePrice: lockedQuote?.basePrice, calculatedPrice: lockedQuote?.calculatedPrice },
         customerName: user?.name || 'Customer',
         pickupAddress: form.pickupAddress,
-        declaredImeiNumber: form.declaredImeiNumber.trim(),
+        declaredImeiNumber: form.declaredImeiSkipped ? '' : form.declaredImeiNumber.trim(),
+        declaredImeiSkipped: form.declaredImeiSkipped,
         contactEmail: useAlternateEmail ? alternateEmail : (user?.email || ''),
         payoutMethod: 'UPI (manual payout)',
         preferredSlot: selectedSlot?.dayName || 'Flexible window',
@@ -685,7 +687,7 @@ const SellPage = () => {
             <div className="mb-10 text-center">
               <p className="text-sm uppercase tracking-[0.4em] text-emerald-500">Pickup details</p>
               <h3 className="text-3xl font-bold text-gray-900 mt-2">Pickup details</h3>
-              <p className="text-gray-600 mt-2">Choose a pickup date and provide the device IMEI and address. Review everything before submitting.</p>
+              <p className="text-gray-600 mt-2">Choose a pickup date within the next seven days, enter the IMEI if known, and provide your address.</p>
             </div>
             <form onSubmit={(event) => { event.preventDefault(); if (!selectedDate) { setError('Choose a pickup date.'); return; } setStep('review'); }} className="bg-white border border-gray-200 rounded-3xl p-10 shadow-lg space-y-6">
               {/* Date Selection */}
@@ -738,6 +740,7 @@ const SellPage = () => {
                   pattern="[0-9]{15}"
                   maxLength={15}
                   minLength={15}
+                  disabled={form.declaredImeiSkipped}
                   value={form.declaredImeiNumber}
                   onChange={(event) => setForm((prev) => ({
                     ...prev,
@@ -745,9 +748,13 @@ const SellPage = () => {
                   }))}
                   className="w-full border border-gray-200 rounded-2xl px-4 py-3 text-gray-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                   placeholder="Enter the 15-digit IMEI"
-                  required
+                  required={!form.declaredImeiSkipped}
                 />
-                <p className="mt-2 text-xs text-gray-600">The assigned executive will compare this number with the device during pickup.</p>
+                <label className="mt-3 flex items-start gap-2 text-sm text-gray-700">
+                  <input type="checkbox" checked={form.declaredImeiSkipped} onChange={(event) => setForm(prev => ({ ...prev, declaredImeiSkipped: event.target.checked, declaredImeiNumber: '' }))} className="mt-1 accent-emerald-600" />
+                  I cannot find my IMEI. Let the executive verify it during pickup.
+                </label>
+                <p className="mt-2 text-xs text-gray-600">Physical IMEI verification is required before the trade-in can be completed.</p>
                 <details className="mt-3 rounded-xl border border-gray-200 bg-gray-50 p-4">
                   <summary className="cursor-pointer text-sm font-semibold text-gray-800">How to find your IMEI</summary>
                   <div className="mt-3 space-y-3 text-sm text-gray-700">
@@ -845,7 +852,7 @@ const SellPage = () => {
             <div><dt className="text-sm text-gray-500">Estimated offer</dt><dd className="text-xl font-bold text-emerald-700">₹{lockedQuote.calculatedPrice.toLocaleString('en-IN')}</dd></div>
             <div><dt className="text-sm text-gray-500">Pickup date</dt><dd>{availableDates.find((date) => date.date === selectedDate)?.dayName || selectedDate}</dd></div>
             <div><dt className="text-sm text-gray-500">Pickup address</dt><dd className="whitespace-pre-wrap">{form.pickupAddress}</dd></div>
-            <div><dt className="text-sm text-gray-500">Device IMEI</dt><dd className="font-mono">{form.declaredImeiNumber}</dd></div>
+            <div><dt className="text-sm text-gray-500">Device IMEI</dt><dd className="font-mono">{form.declaredImeiSkipped ? 'Executive will verify at pickup' : form.declaredImeiNumber}</dd></div>
             <div><dt className="text-sm text-gray-500">Notification email</dt><dd>{useAlternateEmail ? alternateEmail : user?.email}</dd></div>
             {questions.map((question) => {
               const selected = Array.isArray(answers[question.key]) ? answers[question.key] : [answers[question.key]];

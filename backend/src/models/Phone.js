@@ -1,4 +1,6 @@
 const mongoose = require('mongoose');
+const { CACHE_KEYS } = require('../services/cache');
+const { invalidateCacheOnWrite } = require('../services/cacheInvalidation');
 
 const phoneSchema = new mongoose.Schema(
   {
@@ -38,4 +40,5 @@ phoneSchema.index({ sourceTradeInOrderId: 1 }, {
   partialFilterExpression: { sourceTradeInOrderId: { $type: 'objectId' } },
 });
 
+invalidateCacheOnWrite(phoneSchema, CACHE_KEYS.phones);
 module.exports = mongoose.model('Phone', phoneSchema);

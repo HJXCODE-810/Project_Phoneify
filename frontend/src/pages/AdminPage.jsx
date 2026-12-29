@@ -12,6 +12,7 @@ import {
   updateExecutive, 
   deleteExecutive, 
   assignTask,
+  getAssignmentDates,
   getAdminSettings,
   toggleDailySummary,
   sendTestSummary,
@@ -46,11 +47,12 @@ import AdminPhoneInventory from '../components/AdminPhoneInventory';
 import AdminPhoneLifecycle from '../components/AdminPhoneLifecycle';
 import AdminSupportInbox from '../components/AdminSupportInbox';
 import AdminPickupSchedule from '../components/AdminPickupSchedule';
+import ExecutiveOrdersDialog from '../components/ExecutiveOrdersDialog';
+import { getExecutiveActiveOrders } from '../utils/executiveOrders';
 import AdminAriaEvaluation from '../components/AdminAriaEvaluation';
 import AdminActionQueue from '../components/AdminActionQueue';
 import { buildAdminActionQueue } from '../utils/adminActionQueue';
 import PhoneCatalogImage from '../components/PhoneCatalogImage';
-import { getOptimizedCloudinaryUrl } from '../utils/cloudinaryUrl';
 
 function isOrderTerminal(order) {
   return ['completed', 'delivered', 'cancelled', 'cancelled-by-customer'].includes(order?.status);
@@ -203,6 +205,7 @@ const AdminPage = () => {
     || adminOverviewQuery.error?.response?.data?.message
     || adminOverviewQuery.error?.message;
   const [activeTab, setActiveTab] = useState('orders'); // 'orders', 'executives', or 'sell-devices'
+  const [supportFocus, setSupportFocus] = useState(null);
   const [inventorySource, setInventorySource] = useState(null);
   const [error, setError] = useState('');
   const pageError = error || queryError;
@@ -210,6 +213,7 @@ const AdminPage = () => {
   const [loadTimeout, setLoadTimeout] = useState(false);
   const [searchOrderId, setSearchOrderId] = useState('');
   const [ordersView, setOrdersView] = useState('all');
+  const [orderType, setOrderType] = useState('purchase');
   
   // Email notification state
   const [sendingTest, setSendingTest] = useState(false);
@@ -220,6 +224,8 @@ const AdminPage = () => {
   const [newExecPhone, setNewExecPhone] = useState('');
   const [newExecEmail, setNewExecEmail] = useState('');
   
+  const [ordersExecutive, setOrdersExecutive] = useState(null);
+
   // Edit Executive Modal State
   const [showEditExecutive, setShowEditExecutive] = useState(false);
   const [editExec, setEditExec] = useState(null);
@@ -233,6 +239,16 @@ const AdminPage = () => {
   const [selectedExecutive, setSelectedExecutive] = useState('');
   const [assignmentDate, setAssignmentDate] = useState('');
   const [assignmentReason, setAssignmentReason] = useState('');
+  const [assigningExecutive, setAssigningExecutive] = useState(false);
+  const assignmentDatesQuery = useQuery({
+    queryKey: ['admin', 'assignment-dates', getQueryUserId(user)],
+    queryFn: getAssignmentDates,
+    enabled: user?.role === 'admin' && showAssignModal && Boolean(selectedOrder?.isTradeIn),
+    staleTime: 0,
+  });
+  const assignmentDates = assignmentDatesQuery.data?.pickupDates || [];
+  const assignmentDateValid = !selectedOrder?.isTradeIn || assignmentDates.some((option) => option.date === assignmentDate);
+  const assignmentDatesBusy = Boolean(selectedOrder?.isTradeIn && (assignmentDatesQuery.isFetching || assignmentDatesQuery.isError));
   
   // Price Deduction Modal State
   const [showPriceModal, setShowPriceModal] = useState(false);
@@ -340,14 +356,20 @@ const AdminPage = () => {
     unassigned: orders.filter(o => !o.executiveId).length
   };
 
-  // Filter orders based on search
-  const filteredOrders = searchOrderId.trim() === ''
-    ? orders
-    : orders.filter(order =>
-        order._id.slice(-8).toUpperCase().includes(searchOrderId.toUpperCase())
-      );
-
-  const actionCount = buildAdminActionQueue(orders).queue.length;
+  const purchaseOrders = orders.filter(order => !order.isTradeIn);
+  const tradeInOrders = orders.filter(order => order.isTradeIn);
+  const isTradeInView = orderType === 'trade-in';
+  const scopedOrders = isTradeInView ? tradeInOrders : purchaseOrders;
+  const search = searchOrderId.trim().toLowerCase();
+  const filteredOrders = scopedOrders.filter(order => !search || order._id.toLowerCase().includes(search));
+  const purchaseActions = buildAdminActionQueue(purchaseOrders).queue.length;
+  const tradeInActions = buildAdminActionQueue(tradeInOrders).queue.length;
+  const actionCount = isTradeInView ? tradeInActions : purchaseActions;
+  const showFullOrder = (order) => {
+    setOrderType(order.isTradeIn ? 'trade-in' : 'purchase');
+    setSearchOrderId(order._id.slice(-8));
+    setOrdersView('all');
+  };
   const openAssignOrder = (order) => {
     setSelectedOrder(order);
     setAssignmentDate(order.tradeInDetails?.schedule?.dateKey || (order.tradeInDetails?.pickupSlot?.date ? new Date(order.tradeInDetails.pickupSlot.date).toISOString().slice(0, 10) : ''));
@@ -395,12 +417,18 @@ const AdminPage = () => {
 
   const handleAssignExecutive = async (e) => {
     e.preventDefault();
+    if (assigningExecutive || assignmentDatesBusy) return;
+    if (!assignmentDateValid || !selectedExecutive) {
+      notify(selectedOrder?.isTradeIn ? 'Choose a currently available pickup day and an executive.' : 'Choose an executive.');
+      return;
+    }
+    setAssigningExecutive(true);
     try {
       await assignTask({
         orderId: selectedOrder._id,
         executiveId: selectedExecutive,
         taskType: selectedOrder.isTradeIn ? 'pickup' : 'delivery',
-        serviceDate: assignmentDate,
+        ...(selectedOrder.isTradeIn ? { serviceDate: assignmentDate } : {}),
         reason: assignmentReason,
       });
       setShowAssignModal(false);
@@ -410,7 +438,10 @@ const AdminPage = () => {
       await loadData();
       notify('✅ Executive assigned successfully');
     } catch (err) {
+      if (err.response?.status === 409 && selectedOrder?.isTradeIn) void assignmentDatesQuery.refetch();
       notify(err.response?.data?.message || 'Failed to assign executive');
+    } finally {
+      setAssigningExecutive(false);
     }
   };
 
@@ -494,7 +525,11 @@ const AdminPage = () => {
       : 'Decline this proposed offer and keep the order in verification?';
 
     if (!await confirmDialog(confirmMessage)) return;
-    const hasImeiMismatch = priceApprovalOrder.tradeInDetails?.verification?.imeiMatchesDeclared === false;
+    const memberImei = priceApprovalOrder.tradeInDetails?.declaredImeiNumber;
+    const inspectedImei = priceApprovalOrder.tradeInDetails?.verification?.imeiNumber;
+    const hasImeiMismatch = priceApprovalOrder.tradeInDetails?.verification?.imeiMatchesDeclared === false || Boolean(memberImei && inspectedImei && memberImei !== inspectedImei);
+    const needsImeiSkip = !priceApprovalOrder.tradeInDetails?.declaredImeiNumber || priceApprovalOrder.tradeInDetails?.declaredImeiSkipped;
+    if (approved && needsImeiSkip && !await confirmDialog('The member did not declare an IMEI. Confirm you reviewed the physical IMEI recorded by the executive?')) return;
     if (approved && hasImeiMismatch && !await confirmDialog('The inspected IMEI differs from the member declaration. Confirm that you reviewed this mismatch and want to continue?')) return;
 
     try {
@@ -505,6 +540,7 @@ const AdminPage = () => {
         finalApprovedPrice: approved ? normalizedFinalPrice : undefined,
         rejectionNotes: !approved ? rejectionNotes : undefined,
         confirmImeiMismatch: approved && hasImeiMismatch,
+        confirmImeiSkip: Boolean(approved && needsImeiSkip),
       });
 
       notify(approved ? '✅ Offer sent. The member can accept or counter; final admin approval will still be required.' : '⚠️ Offer declined. Order remains under verification.');
@@ -549,7 +585,9 @@ const AdminPage = () => {
     const amount = Number(order.tradeInDetails?.negotiation?.finalAgreedAmount || 0);
     if (!await confirmDialog(`Give final admin approval for ₹${amount.toLocaleString('en-IN')} and complete this trade-in?`)) return;
     try {
-      await finalizeTradeInDeal(order._id);
+      const needsImeiSkip = (order.tradeInDetails?.declaredImeiSkipped || !order.tradeInDetails?.declaredImeiNumber) && !order.tradeInDetails?.verification?.imeiSkipReviewedBy;
+      if (needsImeiSkip && !await confirmDialog('Confirm that you reviewed the executive-only IMEI verification before final approval.')) return;
+      await finalizeTradeInDeal(order._id, Boolean(needsImeiSkip));
       await loadData();
     } catch (err) {
       notify(err.response?.data?.message || 'Failed to complete the trade-in');
@@ -957,7 +995,7 @@ const AdminPage = () => {
             className={`min-w-0 rounded-lg px-3 py-3 text-sm font-semibold ${activeTab === 'aria-evaluation' ? 'bg-emerald-700 text-white' : 'bg-white text-gray-700 hover:bg-gray-100'}`}>
             ARIA Evaluation
           </button>
-          <button type="button" onClick={() => setActiveTab('support')}
+          <button type="button" onClick={() => { setSupportFocus(null); setActiveTab('support'); }}
             className={`min-w-0 rounded-lg px-3 py-3 text-sm font-semibold ${activeTab === 'support' ? 'bg-emerald-700 text-white' : 'bg-white text-gray-700 hover:bg-gray-100'}`}>
             Support Inbox
           </button>
@@ -969,24 +1007,37 @@ const AdminPage = () => {
 
         {activeTab === 'phone-lifecycle' && <AdminPhoneLifecycle onOpenInventory={(source) => { setInventorySource(source); setActiveTab('buy-inventory'); }} />}
         {activeTab === 'aria-evaluation' && <AdminAriaEvaluation />}
-        {activeTab === 'support' && <AdminSupportInbox />}
+        {activeTab === 'support' && <AdminSupportInbox key={supportFocus?.orderId || 'all'} initialOrderId={supportFocus?.orderId} initialConversationId={supportFocus?.conversationId} onMutation={() => { void queryClient.invalidateQueries({ queryKey: adminOrdersQueryKey }); }} />}
         {activeTab === 'pickup-schedule' && <AdminPickupSchedule onChanged={loadData} />}
 
         {/* Orders Tab */}
         {activeTab === 'orders' && !adminOrdersQuery.data && <p className="rounded-xl border border-gray-200 bg-white p-4 text-gray-700">Orders have not loaded yet. <button className="font-semibold text-emerald-700 underline" onClick={handleRefresh}>Retry refresh</button></p>}
         {activeTab === 'orders' && adminOrdersQuery.data && (
           <>
+            <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Order type">
+              {[
+                { key: 'purchase', label: 'Buy (Purchase)', count: purchaseOrders.length, actions: purchaseActions },
+                { key: 'trade-in', label: 'Sell (Trade-in)', count: tradeInOrders.length, actions: tradeInActions },
+              ].map(({ key, label, count, actions }) => (
+                <button key={key} type="button" aria-pressed={orderType === key}
+                  onClick={() => { if (orderType !== key) { setOrderType(key); setSearchOrderId(''); } }}
+                  className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600 ${orderType === key ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'}`}>
+                  <span className="font-semibold">{label} ({count})</span>
+                  {actions > 0 && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">{actions} need action</span>}
+                </button>
+              ))}
+            </div>
             <div className="mb-4 flex flex-wrap gap-2" aria-label="Orders view">
               <button type="button" aria-pressed={ordersView === 'all'} onClick={() => setOrdersView('all')}
-                className={`rounded-lg border px-4 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600 ${ordersView === 'all' ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-gray-200 bg-white text-gray-700'}`}>All orders ({orders.length})</button>
+                className={`rounded-lg border px-4 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600 ${ordersView === 'all' ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-gray-200 bg-white text-gray-700'}`}>All orders ({scopedOrders.length})</button>
               <button type="button" aria-pressed={ordersView === 'actions'} onClick={() => setOrdersView('actions')}
                 className={`rounded-lg border px-4 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600 ${ordersView === 'actions' ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>Action required ({actionCount})</button>
             </div>
             {ordersView === 'actions' ? (
-              <AdminActionQueue orders={orders} onAssign={openAssignOrder} onInspection={openInspectionReview}
+              <AdminActionQueue key={orderType} orders={scopedOrders} orderType={orderType} onAssign={openAssignOrder} onInspection={openInspectionReview}
                 onCancellation={openCancellationReview} onCounter={handleNegotiationResponse} onFinalize={handleFinalizeTradeIn}
-                onDetails={(order) => { setSearchOrderId(order._id.slice(-8)); setOrdersView('all'); }} />
-            ) : stats.total === 0 ? (
+                onDetails={showFullOrder} />
+            ) : scopedOrders.length === 0 ? (
               <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-12">
                 <div className="text-center">
                   <div className="inline-flex items-center justify-center w-20 h-20 bg-gray-100 rounded-full mb-4">
@@ -994,9 +1045,9 @@ const AdminPage = () => {
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                     </svg>
                   </div>
-                  <h3 className="text-xl font-bold text-gray-900 mb-2">No Orders Yet</h3>
+                  <h3 className="text-xl font-bold text-gray-900 mb-2">No {isTradeInView ? 'trade-in' : 'purchase'} orders yet</h3>
                   <p className="text-gray-600 mb-6">
-                    There are currently no orders in the system. Orders will appear here once customers start placing them.
+                    Orders of this type will appear here once customers place them.
                   </p>
                   <div className="flex items-center justify-center gap-4">
                     <div className="flex items-center gap-2 text-sm text-gray-500">
@@ -1030,7 +1081,8 @@ const AdminPage = () => {
                       placeholder="Search by Order ID..."
                       value={searchOrderId}
                       onChange={(e) => setSearchOrderId(e.target.value)}
-                      className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent text-gray-900"
+                      aria-label="Search by Order ID"
+                      className="min-w-0 flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent text-gray-900"
                     />
                     {searchOrderId && (
                       <button
@@ -1063,16 +1115,21 @@ const AdminPage = () => {
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[1200px]">
+                    <table aria-label={isTradeInView ? 'Trade-in orders' : 'Purchase orders'} className={`w-full ${isTradeInView ? 'min-w-[1200px]' : 'min-w-[960px]'}`}>
                       <thead className="bg-gray-50 border-b border-gray-200">
                         <tr>
                           <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Order ID</th>
                           <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Customer</th>
-                          <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Type</th>
-                          <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">IMEI</th>
-                          <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Original Price</th>
-                          <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Deducted Price</th>
-                          <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Trade-in offer</th>
+                          <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Device</th>
+                          {isTradeInView ? <>
+                            <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">IMEI</th>
+                            <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Estimated price</th>
+                            <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Inspection value</th>
+                            <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Trade-in offer</th>
+                          </> : <>
+                            <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Purchase price</th>
+                            <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Delivery schedule</th>
+                          </>}
                           <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Executive</th>
                           <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">ID Uploaded</th>
                           <th className="text-left px-6 py-4 text-sm font-semibold text-gray-900">Status</th>
@@ -1085,6 +1142,13 @@ const AdminPage = () => {
                           <tr key={order._id} className="hover:bg-gray-50">
                             <td className="px-6 py-4 text-sm text-black font-mono">
                               {order._id.slice(-8)}
+                              {order.supportChat && <button type="button" onClick={() => { setSupportFocus({ orderId: order._id, conversationId: order.supportChat.conversationId }); setActiveTab('support'); }}
+                                aria-label={`Open support chat for order ${order._id.slice(-8)}${order.supportChat.pendingMessages > 0 ? `, ${order.supportChat.pendingMessages} customer messages awaiting reply` : ''}`}
+                                title={order.supportChat.pendingMessages > 0 ? `${order.supportChat.pendingMessages} customer messages awaiting reply` : 'Open support chat'}
+                                className={`mt-1 flex items-center gap-1 rounded-full px-2 py-1 font-sans text-xs font-semibold ${order.supportChat.pendingMessages > 0 ? 'bg-amber-100 text-amber-900 hover:bg-amber-200' : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'}`}>
+                                <svg aria-hidden="true" className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.7-3.4A7.5 7.5 0 1 1 20 11.5Z" /></svg>
+                                {order.supportChat.pendingMessages > 0 ? `+${order.supportChat.pendingMessages}` : 'Chat'}
+                              </button>}
                             </td>
                       <td className="px-6 py-4">
                         <div>
@@ -1106,11 +1170,12 @@ const AdminPage = () => {
                             className="h-12 w-10 shrink-0 rounded bg-gray-50 object-contain"
                           />
                           <div className="text-sm">
-                            <span className={`font-semibold ${order.isTradeIn ? 'text-emerald-600' : 'text-blue-600'}`}>{order.isTradeIn ? 'Sell' : 'Purchase'}</span>
-                            <p className="text-xs text-gray-500">{order.isTradeIn ? order.tradeInDetails?.model : order.phoneId?.model || 'Phone'}</p>
+                            <p className="font-medium text-gray-900">{(order.isTradeIn ? order.tradeInDetails?.model : order.phoneId?.model) || 'Phone'}</p>
+                            <p className="text-xs text-gray-500">{order.isTradeIn ? order.tradeInDetails?.storage : order.phoneId?.storage}</p>
                           </div>
                         </div>
                       </td>
+                      {isTradeInView ? <>
                       <td className="px-6 py-4">
                         {order.isTradeIn && order.tradeInDetails?.verification?.imeiNumber ? (
                           <div className="text-sm">
@@ -1257,6 +1322,16 @@ const AdminPage = () => {
                           </div>
                         )}
                       </td>
+                      </> : <>
+                        <td className="px-6 py-4 text-sm">
+                          <p className="font-semibold text-gray-900">{formatTradeInMoney(order.buyPriceAtOrder ?? order.phoneId?.price)}</p>
+                          {order.buyPriceAtOrder == null && order.phoneId?.price != null && <p className="text-xs text-gray-500">Current listing price</p>}
+                        </td>
+                        <td className="px-6 py-4 text-sm">
+                          {order.deliverySchedule?.dateKey ? <p className="font-medium text-gray-900">{order.deliverySchedule.dateKey}{order.deliverySchedule.tentativeTime ? ` · ${order.deliverySchedule.tentativeTime} IST` : ''}</p> : <p className="text-gray-500">{isOrderTerminal(order) ? 'Not recorded' : 'Not scheduled'}</p>}
+                          {order.deliverySchedule?.dueDateKey && <p className="text-xs text-gray-500">Due by {order.deliverySchedule.dueDateKey} (IST)</p>}
+                        </td>
+                      </>}
                       <td className="px-6 py-4">
                         {order.executiveId ? (
                           <div>
@@ -1443,14 +1518,15 @@ const AdminPage = () => {
                     </thead>
                     <tbody className="divide-y divide-gray-200">
                       {executives.map((exec) => {
-                        const activeOrders = orders.filter(o => 
-                          o.executiveId?._id === exec._id && 
-                          !['completed', 'delivered', 'cancelled', 'cancelled-by-customer'].includes(o.status)
-                        ).length;
+                        const activeOrders = getExecutiveActiveOrders(orders, exec._id).length;
                         return (
                           <tr key={exec._id} className="hover:bg-gray-50">
                             <td className="px-6 py-4 text-sm font-medium text-gray-900">
-                              {exec.name || 'N/A'}
+                              <button type="button" onClick={() => setOrdersExecutive(exec)}
+                                className="font-semibold text-emerald-700 hover:underline focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                aria-label={`View active orders for ${exec.name || 'executive'}`} aria-haspopup="dialog">
+                                {exec.name || 'N/A'}
+                              </button>
                             </td>
                             <td className="px-6 py-4 text-sm text-gray-600">
                               {exec.phoneNumber || 'N/A'}
@@ -1459,9 +1535,10 @@ const AdminPage = () => {
                               {exec.email || 'N/A'}
                             </td>
                             <td className="px-6 py-4">
-                              <span className="px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-xs font-semibold">
+                              <button type="button" aria-haspopup="dialog" aria-label={`View ${activeOrders} active orders for ${exec.name || 'executive'}`}
+                                onClick={() => setOrdersExecutive(exec)} className="px-3 py-1 bg-blue-100 hover:bg-blue-200 text-blue-800 rounded-full text-xs font-semibold focus-visible:ring-2 focus-visible:ring-blue-500">
                                 {activeOrders} active
-                              </span>
+                              </button>
                             </td>
                             <td className="px-6 py-4">
                               <div className="flex gap-2">
@@ -1529,6 +1606,18 @@ const AdminPage = () => {
           <AdminPhoneInventory initialSource={inventorySource} onSourceConsumed={() => setInventorySource(null)} />
         </div>
       )}
+
+      {ordersExecutive && <ExecutiveOrdersDialog
+        executive={ordersExecutive}
+        orders={getExecutiveActiveOrders(orders, ordersExecutive._id)}
+        userId={getQueryUserId(user)}
+        onClose={() => setOrdersExecutive(null)}
+        onViewOrder={(order) => {
+          setOrdersExecutive(null);
+          showFullOrder(order);
+          setActiveTab('orders');
+        }}
+      />}
 
       {/* Add Executive Modal */}
       {showAddExecutive && (
@@ -1661,10 +1750,23 @@ const AdminPage = () => {
               <p className="font-mono font-semibold text-black">{selectedOrder._id.slice(-8)}</p>
             </div>
             <form onSubmit={handleAssignExecutive} className="space-y-4">
+              {selectedOrder.isTradeIn ? <>
               <label className="block text-sm font-semibold text-gray-900">Service day
-                <input type="date" required value={assignmentDate || selectedOrder.tradeInDetails?.schedule?.dateKey || ''}
-                  onChange={(event) => setAssignmentDate(event.target.value)} className="mt-1 w-full rounded border p-2" />
+                <select required value={assignmentDateValid ? assignmentDate : ''}
+                  disabled={assignmentDatesQuery.isFetching || assignmentDatesQuery.isError || assigningExecutive}
+                  onChange={(event) => setAssignmentDate(event.target.value)} className="mt-1 w-full rounded border p-2">
+                  <option value="">{assignmentDatesQuery.isFetching ? 'Loading service days…' : 'Choose a service day'}</option>
+                  {assignmentDates.map((option) => <option key={option.date} value={option.date}>{option.dayName}</option>)}
+                </select>
               </label>
+              {assignmentDatesQuery.isError && <p role="alert" className="text-sm text-red-700">
+                Service days could not be loaded. <button type="button" className="underline" onClick={() => void assignmentDatesQuery.refetch()}>Retry</button>
+              </p>}
+              {!assignmentDatesQuery.isFetching && !assignmentDatesQuery.isError && assignmentDate && !assignmentDateValid && (
+                <p role="status" className="text-sm text-amber-700">The requested day ({assignmentDate}) has closed or is outside the booking window. Choose a new service day.</p>
+              )}
+              <p className="text-xs text-gray-600">Service hours are 8 AM–8 PM IST. Active executives are on duty by default unless marked off duty. The daily task limit still applies.</p>
+              </> : <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">The executive chooses a tentative delivery day and time within the purchase deadline{selectedOrder.deliverySchedule?.dueDateKey ? ` (${selectedOrder.deliverySchedule.dueDateKey})` : ''}. No service day is required for assignment.</p>}
               <div>
                 <label className="block text-sm font-semibold text-gray-900 mb-2">Select Executive</label>
                 <select
@@ -1674,7 +1776,7 @@ const AdminPage = () => {
                   required
                 >
                   <option value="">Choose an executive</option>
-                  {executives.map((exec) => (
+                  {executives.filter(exec => exec.isActive !== false).map((exec) => (
                     <option key={exec._id} value={exec._id}>
                       {exec.name || exec.phoneNumber} - {exec.phoneNumber}
                     </option>
@@ -1708,8 +1810,9 @@ const AdminPage = () => {
                 >
                   Cancel
                 </button>
-                <Button type="submit" className="flex-1 bg-emerald-500 hover:bg-emerald-600">
-                  Assign
+                <Button type="submit" disabled={assigningExecutive || assignmentDatesBusy || !assignmentDateValid || !selectedExecutive}
+                  className="flex-1 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50">
+                  {assigningExecutive ? 'Assigning…' : 'Assign'}
                 </Button>
               </div>
             </form>
@@ -2033,9 +2136,11 @@ const AdminPage = () => {
                 <div className="flex items-start gap-4">
                   {imagePreview && (
                     <div className="relative w-24 h-32">
-                      <img
-                        src={getOptimizedCloudinaryUrl(imagePreview, 240)}
-                        alt="Preview"
+                      <PhoneCatalogImage
+                        model={deviceForm.model}
+                        coverImage={imagePreview}
+                        label="Preview"
+                        width={240}
                         className="w-full h-full object-contain rounded border border-gray-200"
                       />
                       <button
@@ -2220,9 +2325,11 @@ const AdminPage = () => {
                 <div className="flex items-start gap-4">
                   {imagePreview && (
                     <div className="relative w-24 h-32">
-                      <img
-                        src={getOptimizedCloudinaryUrl(imagePreview, 240)}
-                        alt="Preview"
+                      <PhoneCatalogImage
+                        model={deviceForm.model}
+                        coverImage={imagePreview}
+                        label="Preview"
+                        width={240}
                         className="w-full h-full object-contain rounded border border-gray-200"
                       />
                       <button
@@ -2406,6 +2513,7 @@ const AdminPage = () => {
                     <div>
                       <span className="text-gray-600">Member IMEI:</span>
                       <p className="font-mono font-medium text-gray-900">{priceApprovalOrder.tradeInDetails.declaredImeiNumber || 'Not provided'}</p>
+                      {!priceApprovalOrder.tradeInDetails.declaredImeiNumber && <p className="mt-1 text-xs font-semibold text-amber-700">Executive-only IMEI verification requires admin review.</p>}
                       <span className="mt-2 block text-gray-600">Inspected IMEI:</span>
                       <p className="font-mono font-medium text-gray-900">{priceApprovalOrder.tradeInDetails.verification?.imeiNumber || 'Not inspected'}</p>
                       {priceApprovalOrder.tradeInDetails.verification?.imeiMatchesDeclared === false && (

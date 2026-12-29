@@ -1,4 +1,5 @@
 const Task = require('../models/Task');
+const { orderDeviceName } = require('../utils/orderDeviceName');
 const mongoose = require('mongoose');
 const { isObjectId } = require('../utils/objectId');
 const Order = require('../models/Order');
@@ -8,6 +9,7 @@ const { hasPendingCancellationRequest, isTerminalOrderStatus } = require('../ser
 const { sendEmail } = require('../services/emailService');
 const { releaseHeldReservation, consumeHeldReservation } = require('../services/pickupSchedulingService');
 const { assignWaitingOrders } = require('../services/pickupSchedulingService');
+const delivery = require('../services/deliverySchedulingService');
 const ExecutiveScheduleDay = require('../models/ExecutiveScheduleDay');
 const {
   calculateConditionAdjustedQuote,
@@ -55,6 +57,11 @@ async function updateTaskStatus(req, res, next) {
       return res.status(404).json({ message: 'Task not found' });
     }
 
+    if (task.scheduleMode === delivery.MODE) {
+      const result = await delivery.updateDeliveryStatus({ taskId: task._id, executiveId: req.user.id, status });
+      if (status === 'completed') void delivery.retryWaitingDeliveries().catch(() => {});
+      return res.json({ task: result.task });
+    }
     const order = await Order.findById(task.orderId);
     if (!order || !['pending', 'in-progress'].includes(task.status)
       || String(order.executiveId) !== String(req.user.id)) {
@@ -102,6 +109,21 @@ async function updateTaskStatus(req, res, next) {
   }
 }
 
+async function schedulePurchaseDelivery(req, res, next) {
+  try {
+    const { taskId } = req.params;
+    const { dateKey, tentativeTime } = req.body || {};
+    if (!isObjectId(taskId) || typeof dateKey !== 'string' || typeof tentativeTime !== 'string') return res.status(400).json({ message: 'Valid task, service day and tentative time required.' });
+    const result = await delivery.scheduleDelivery({ taskId, executiveId: req.user.id, dateKey, tentativeTime });
+    let notified = false;
+    try { notified = await delivery.notifyDeliverySchedule(result); } catch { console.warn('Delivery schedule email not sent'); }
+    return res.json({ task: result.task, deliverySchedule: result.order.deliverySchedule, notified });
+  } catch (error) {
+    if (error.code === 11000 || error.name === 'VersionError' || error.code === 112) return res.status(409).json({ message: 'Schedule changed. Refresh and try again.' });
+    return next(error);
+  }
+}
+
 async function reportUnavailableToday(req, res, next) {
   try {
     const { taskId } = req.params;
@@ -141,7 +163,7 @@ async function reportUnavailableToday(req, res, next) {
     if (currentOrder?.status === 'pending') {
       const customer = await require('../models/User').findById(currentOrder.customerId);
       const customerEmail = currentOrder.tradeInDetails?.contactEmail || customer?.email;
-      if (customerEmail) await sendEmail(customerEmail, 'Pickup scheduling update - Phoneify',
+      if (customerEmail) await sendEmail(customerEmail, `Pickup scheduling update - ${orderDeviceName(currentOrder)}`,
         `Your pickup on ${dateKey} needs a new executive. Phoneify is reviewing availability and will confirm an updated plan.`).catch(() => {});
     }
     if (process.env.ADMIN_NOTIFICATION_EMAIL) await sendEmail(process.env.ADMIN_NOTIFICATION_EMAIL, 'Pickup needs reassignment',
@@ -258,6 +280,8 @@ async function submitVerification(req, res, next) {
         : undefined,
       imeiMismatchReviewedBy: undefined,
       imeiMismatchReviewedAt: undefined,
+      imeiSkipReviewedBy: undefined,
+      imeiSkipReviewedAt: undefined,
       conditionMatchesDeclared: adjustment.conditionMatches,
       actualAnswers: adjustment.actualQuote.answers,
       actualQuestionAnswers: adjustment.actualQuote.breakdown,
@@ -310,7 +334,7 @@ async function submitVerification(req, res, next) {
             `Device: ${order.tradeInDetails.model}\n` +
             `Declared IMEI: ${tradeInDetails.declaredImeiNumber ? `••••${tradeInDetails.declaredImeiNumber.slice(-4)}` : 'Not provided'}\n` +
             `Verified IMEI: ••••${normalizedImei.slice(-4)}\n` +
-            `IMEI match: ${tradeInDetails.verification.imeiMatchesDeclared === false ? 'No — review required' : tradeInDetails.verification.imeiMatchesDeclared === true ? 'Yes' : 'Legacy order — no declared IMEI'}\n` +
+            `IMEI match: ${tradeInDetails.verification.imeiMatchesDeclared === false ? 'No — review required' : tradeInDetails.verification.imeiMatchesDeclared === true ? 'Yes' : 'Executive verified — no member declaration'}\n` +
             `Status: ${order.status}\n\n` +
             `Original offer: ₹${originalPrice.toLocaleString()}\n` +
             `Inspection offer: ₹${adjustment.finalPrice.toLocaleString()}\n` +
@@ -346,6 +370,7 @@ module.exports = {
   getTasks,
   updateTaskStatus,
   reportUnavailableToday,
+  schedulePurchaseDelivery,
   getVerificationOrders,
   submitVerification,
 };

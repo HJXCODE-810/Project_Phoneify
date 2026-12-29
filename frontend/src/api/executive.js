@@ -15,6 +15,11 @@ export async function reportUnavailableToday(taskId, reason) {
   return data;
 }
 
+export async function schedulePurchaseDelivery(taskId, dateKey, tentativeTime) {
+  const { data } = await api.post(`/api/executive/tasks/${encodeURIComponent(taskId)}/delivery-schedule`, { dateKey, tentativeTime });
+  return data;
+}
+
 export async function getVerificationOrders() {
   const { data } = await api.get('/api/executive/verification-orders');
   return data;

@@ -211,7 +211,7 @@ async function sendMessage(req, res, next) {
           const updated = await SupportConversation.findOneAndUpdate(
             { _id: conversation._id, status: 'open' },
             { $set: { lastActivityAt: new Date() } },
-            { session, new: true }
+            { session, returnDocument: 'after' }
           );
           if (!updated) {
             const error = new Error('Conversation is closed');
@@ -252,7 +252,7 @@ async function closeConversation(req, res, next) {
           { _id: conversation._id, status: 'open' },
           { $set: { status: 'closed', closedAt: now, purgeAt: new Date(now.getTime() + RETENTION_MS),
             closedBy: req.user.id, resolutionSummary: summary, lastActivityAt: now } },
-          { session, new: true }
+          { session, returnDocument: 'after' }
         );
       });
     } finally { await session.endSession(); }

@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { mockDemoApi, customer } = require('./demo-api.cjs');
+const { mockDemoApi, customer, phone } = require('./demo-api.cjs');
 
 const orderId = '000000000000000000000032';
 const conversationId = '000000000000000000000041';
@@ -19,6 +19,15 @@ async function setupSupport({ context, page }, role) {
   } : null;
   const messages = [];
   const attempts = [];
+  let pendingMessages = 2;
+  if (role === 'admin') await page.route('**/api/admin/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/orders')) return route.fulfill({ json: { orders: [{
+      _id: orderId, status: 'assigned', isTradeIn: false, customerId: customer, phoneId: phone, createdAt: timestamp,
+      supportChat: conversation?.status === 'open' ? { conversationId, pendingMessages } : null,
+    }] } });
+    return route.fulfill({ json: { executives: [], devices: [], settings: {} } });
+  });
   await page.route('**/api/support/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -36,7 +45,8 @@ async function setupSupport({ context, page }, role) {
     }
     if (path === '/api/support/conversations') {
       const status = new URL(request.url()).searchParams.get('status');
-      return reply({ conversations: conversation && (!status || status === conversation.status) ? [conversation] : [], nextBefore: null });
+      const focusedOrderId = new URL(request.url()).searchParams.get('orderId');
+      return reply({ conversations: conversation && (!status || status === conversation.status) && (!focusedOrderId || focusedOrderId === conversation.orderId) ? [conversation] : [], nextBefore: null });
     }
     if (path.endsWith('/messages') && request.method() === 'POST') {
       const body = request.postDataJSON();
@@ -44,6 +54,7 @@ async function setupSupport({ context, page }, role) {
       if (role === 'customer' && attempts.length === 1) return reply({ message: 'Try again' }, 503);
       const message = { id: '000000000000000000000051', conversationId, senderRole: role, text: body.text, createdAt: timestamp, clientMessageId: body.clientMessageId };
       messages.push(message);
+      if (role === 'admin') pendingMessages = 0;
       return reply({ message }, 201);
     }
     if (path.endsWith('/messages')) return reply({ messages, nextBefore: null, nextAfter: null, expired: false });
@@ -60,6 +71,27 @@ async function setupSupport({ context, page }, role) {
 test('customer starts order chat and retries a failed send with the same ID', async ({ context, page }) => {
   const { attempts } = await setupSupport({ context, page }, 'customer');
   await page.goto(`/support/order/${orderId}`);
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    for (const element of [page.getByRole('heading', { name: 'Contact Support' }), page.getByText('Your order', { exact: true }), page.getByRole('link', { name: /Back to orders/ })]) {
+      await expect(element).toBeVisible();
+      const contrast = await element.evaluate(node => {
+        const luminance = color => {
+          const [r, g, b] = color.match(/[\d.]+/g).map(Number).slice(0, 3).map(value => {
+            const channel = value / 255;
+            return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const foreground = luminance(getComputedStyle(node).color);
+        let surface = node;
+        while (surface && getComputedStyle(surface).backgroundColor === 'rgba(0, 0, 0, 0)') surface = surface.parentElement;
+        const background = luminance(surface ? getComputedStyle(surface).backgroundColor : 'rgb(255, 255, 255)');
+        return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+      });
+      expect(contrast).toBeGreaterThanOrEqual(4.5);
+    }
+  }
   await page.getByRole('button', { name: 'Start chat' }).click();
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Where is my pickup?');
   await page.getByRole('button', { name: 'Send message' }).click();
@@ -76,13 +108,22 @@ test('customer starts order chat and retries a failed send with the same ID', as
 test('admin replies and closes a support conversation with a summary', async ({ context, page }) => {
   await setupSupport({ context, page }, 'admin');
   await page.goto('/admin');
-  await page.getByRole('button', { name: 'Support Inbox' }).click();
-  await page.getByRole('button', { name: /Order #00000032/ }).click();
+  const chatBadge = page.getByRole('button', { name: /Open support chat for order 00000032/ });
+  await expect(chatBadge).toHaveText('+2', { timeout: 30000 });
+  await chatBadge.click();
+  await expect(page.getByRole('button', { name: 'All conversations' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Demo Customer.*Order #00000032/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('heading', { name: 'Demo Customer', exact: true })).toBeVisible();
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('We will confirm the day.');
   await page.getByRole('button', { name: 'Send message' }).click();
   await expect(page.getByText('We will confirm the day.')).toBeVisible();
+  await page.getByRole('button', { name: 'Orders Management' }).click();
+  await expect(chatBadge).toHaveText('Chat');
+  await chatBadge.click();
   await page.getByRole('textbox', { name: 'Resolution summary' }).fill('Pickup day confirmed.');
   await page.getByRole('button', { name: 'Close conversation' }).click();
   await expect(page.getByText('Pickup day confirmed.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Send message' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Orders Management' }).click();
+  await expect(chatBadge).toHaveCount(0);
 });
