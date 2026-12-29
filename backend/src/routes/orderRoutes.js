@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { authenticate, authorize } = require('../middlewares/authMiddleware');
-const { readLimiter, writeLimiter } = require('../middlewares/rateLimits');
+const { authenticatedIpLimiter, readLimiter, writeLimiter } = require('../middlewares/rateLimits');
 const {
 	createOrder,
 	getMyOrders,
@@ -17,6 +17,7 @@ const {
 	requestCancellation,
 	cancelByCustomer,
 } = require('../controllers/orderController');
+router.use(authenticatedIpLimiter);
 
 router.post('/', authenticate, authorize('customer'), writeLimiter, createOrder);
 router.get('/my', authenticate, authorize('customer'), readLimiter, getMyOrders);

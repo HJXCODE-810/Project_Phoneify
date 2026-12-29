@@ -115,3 +115,22 @@ test('only the four existing secret-protected cron routes precede the admin role
   assert.equal(routes[guard].args[2], read);
   assert.equal(routes[guard].args[3], write);
 });
+
+test('authenticated route groups apply the IP gate before authentication and account limits', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const source = name => fs.readFileSync(path.join(__dirname, `../src/routes/${name}Routes.js`), 'utf8');
+
+  const executive = source('executive');
+  assert.match(executive, /router\.use\(authenticatedIpLimiter, authenticate, authorize\('executive'\), readLimiter, writeLimiter\)/);
+
+  const orders = source('order');
+  assert.ok(orders.indexOf('router.use(authenticatedIpLimiter)') < orders.indexOf("router.post('/', authenticate"));
+
+  const support = source('support');
+  assert.ok(support.indexOf('router.use(authenticatedIpLimiter)') < support.indexOf('router.use(authenticate,'));
+
+  const sell = source('sell');
+  assert.ok(sell.indexOf("router.use('/quote', authenticatedIpLimiter)") < sell.indexOf("router.post('/quote', authenticate"));
+  assert.ok(sell.indexOf("router.use('/submit', authenticatedIpLimiter)") < sell.indexOf("router.post('/submit', authenticate"));
+});

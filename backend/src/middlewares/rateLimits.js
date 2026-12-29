@@ -31,6 +31,8 @@ function createLimiter(scope, limit, options) {
 const userKey = req => `${req.user.role}:${req.user.id}`;
 const publicLimiter = rateLimit(limiterOptions('public', 120));
 const authFailureLimiter = rateLimit(limiterOptions('auth-fail', 100));
+// Bound requests before authentication, when only the client IP is available.
+const authenticatedIpLimiter = rateLimit(limiterOptions('authenticated-ip', 1200));
 const writeLimiter = rateLimit(limiterOptions('write', 120, {
   keyGenerator: userKey,
   skip: req => !['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method),
@@ -49,4 +51,4 @@ function limitWrites(req, res, next) {
   return next();
 }
 
-module.exports = { createLimiter, publicLimiter, authFailureLimiter, writeLimiter, readLimiter, queryLimiter, workerLimiter, limitWrites };
+module.exports = { createLimiter, publicLimiter, authFailureLimiter, authenticatedIpLimiter, writeLimiter, readLimiter, queryLimiter, workerLimiter, limitWrites };
