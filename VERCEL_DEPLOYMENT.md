@@ -36,7 +36,7 @@ Now let's deploy your frontend to Vercel!
 
 3. **Configure Project Settings**
 
-   Connect the project to the repository's `main` branch. The checked-in `frontend/vercel.json` enables automatic Git deployments only for `main`, so pull-request branches do not start Vercel deployments.
+   Connect the project to the repository's `main` branch. The checked-in `frontend/vercel.json` skips builds for other branches, including pull-request preview branches.
    
    **Framework Preset:** Vite (should auto-detect)
    
@@ -172,7 +172,7 @@ git push
 
 ## Automatic Deployments
 
-After initial setup, Vercel deploys commits from `main`. The `git.deploymentEnabled` setting in `frontend/vercel.json` disables automatic Git deployments for other branches, including pull requests. The ignored build command remains as a fallback for non-`main` builds started through other paths.
+After initial setup, Vercel deploys commits from `main`. Builds from other branches, including pull requests, are skipped by `frontend/vercel.json`.
 
 ---
 
