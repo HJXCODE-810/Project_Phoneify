@@ -16,7 +16,7 @@
     "ioredis": "^6.2.0",
     "jsonwebtoken": "^9.0.3",
     "livekit-server-sdk": "^2.20.2",
-    "mongodb": "^7.0.0",
+    "mongodb": "^8.0.0",
     "mongoose": "^9.0.2",
     "multer": "^2.0.2",
     "node-cron": "^4.2.1",
