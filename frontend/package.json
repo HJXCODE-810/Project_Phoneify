@@ -12,13 +12,15 @@
     "postinstall": "node scripts/fix-vite-exec.js"
   },
   "dependencies": {
+    "@react-three/fiber": "^8.18.0",
     "@supabase/supabase-js": "^2.90.1",
     "@tanstack/react-query": "^5.56.2",
     "axios": "^1.7.9",
     "livekit-client": "^2.26.3",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^7.18.7"
+    "react-router-dom": "^7.18.7",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
