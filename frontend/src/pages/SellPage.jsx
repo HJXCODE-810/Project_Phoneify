@@ -7,6 +7,7 @@ import { computeLocalSellQuote, validateSellAnswers, toggleSellAnswer } from '..
 import androidIcon from '../assets/images/android.png';
 import appleIcon from '../assets/images/apple.png';
 import PhoneCatalogImage from '../components/PhoneCatalogImage';
+import TradeInPreview from '../components/TradeInPreview';
 import { getQueryUserId, queryKeys } from '../utils/queryKeys';
 
 const shimmerBg = 'bg-gradient-to-br from-emerald-500/10 to-teal-500/20';
@@ -562,14 +563,14 @@ const SellPage = () => {
               <p className="text-gray-600">Answer a few questions about your device condition to get accurate pricing.</p>
             </div>
 
-            <div className="grid lg:grid-cols-3 gap-8">
+            <div className="grid lg:grid-cols-[2fr_1fr] gap-6">
               {/* Left Side - Form Sections */}
-              <div className="lg:col-span-2 space-y-6">
+              <div className="condition-questions space-y-6 min-w-0">
                 {!questions.length && <p role="alert" className="rounded-xl bg-amber-50 p-4 text-amber-900">Condition questions are unavailable. Please reload before continuing.</p>}
                 {questions.map(renderQuestion)}
 
                 {/* Action Buttons */}
-                <div className="flex flex-col sm:flex-row gap-4 sticky bottom-4 bg-white p-4 rounded-2xl border-2 border-gray-200 shadow-lg">
+                <div className="flex flex-col sm:flex-row gap-4 lg:sticky bottom-4 bg-white p-4 rounded-2xl border-2 border-gray-200 shadow-lg">
                   <Button
                     type="button"
                     className="flex-1 bg-gray-200 text-gray-900 hover:bg-gray-300"
@@ -589,8 +590,9 @@ const SellPage = () => {
               </div>
 
               {/* Right Side - Device Summary */}
-              <div className="lg:col-span-1">
-                <div className="sticky top-24 bg-gradient-to-br from-emerald-600 to-teal-600 text-white rounded-3xl p-6 shadow-xl">
+              <div className="contents lg:block lg:sticky lg:top-20 lg:self-start lg:max-h-[calc(100svh-6rem)] lg:overflow-y-auto lg:rounded-3xl">
+                <TradeInPreview answers={answers} />
+                <div className="bg-gradient-to-br from-emerald-600 to-teal-600 text-white rounded-3xl p-6 shadow-xl">
                   <div className="mb-6">
                     <p className="text-emerald-100 text-xs uppercase tracking-wider mb-2">Your Device</p>
                     <h4 className="text-2xl font-bold mb-1">{selectedDevice.displayName || selectedDevice.model}</h4>

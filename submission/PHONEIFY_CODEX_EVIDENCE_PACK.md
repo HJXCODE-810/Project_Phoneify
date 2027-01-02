@@ -1,13 +1,43 @@
 # Phoneify Codex Evidence Pack
 
-Updated 28 December 2026. This pack records the project lifecycle, Codex work, release checks and commit history for the Phoneify GFG submission. The historical hosted verification below covers [PR #45, `aa027fb`](https://github.com/HJXCODE-810/Project_Phoneify/commit/aa027fb45bdab854b6421838808c47da7eec16f7). The checked-out branch is `v2.1.2` at `10802a9`; local refs also include merge #46. Hosted checks for #46 and the current working tree have not been verified in this update.
+Updated 2 January 2027. The [interactive trade-in preview](#interactive-trade-in-preview) is a local change on `v2.1.4` based on [`889f147`](https://github.com/HJXCODE-810/Project_Phoneify/commit/889f14764c6dc9ebbe983a7564b7c2559d4c323e). The [verification record](#january-verification-record) separates local tests, dependency findings and hosted checks on the base commit.
 
 ## Evidence scope
 
-- Release and hosted-check claims below refer to the named commits. The commit ledger includes all 134 unique commits reachable from the local refs at the time of this update, including historical and unmerged refs. Cached remote-tracking refs can outlive GitHub branches.
-- The repository also has uncommitted backend, frontend, test and documentation changes. They are excluded from the commit ledger and from the hosted release claims.
+- The ledger covers all 145 commits reachable from local refs and one retained historical entry. It includes unmerged branches and dependency updates. A ledger entry alone does not establish a release.
+- The uncommitted preview, its tests and these submission materials are excluded from the ledger. GitHub checks for the preview await a new commit.
 - Codex supported development, testing, review, documentation and release troubleshooting. GitHub Actions and the hosting providers run the deployed checks.
 - The supplied updated pack contains a redacted conversation history. Keep raw conversations and identity-bearing screenshots outside this repository. Attach reviewed Codex session exports or judge-accessible screenshots separately when the submission requires turn-level evidence.
+
+## Interactive trade-in preview
+
+A seller can see how several condition answers fit together before requesting an estimate. Codex traced the [homepage artwork](../frontend/public/phoneify-hero/README.md) to front and rear PNG renders. The [Blender script](../frontend/scripts/build-preview.py) builds a single [3D model](../frontend/public/phoneify-hero/preview.glb) with raised camera lenses, side buttons and two dent shapes. The [Three.js viewer](../frontend/src/components/TradeInViewer.jsx) uses that model across the catalog. Adding another iPhone requires no model-specific preview code.
+
+The [preview component](../frontend/src/components/TradeInPreview.jsx) reads the existing form answers. It illustrates reported damage without diagnosing the device or calculating the offer. A seller can drag the phone or use Front, Side and Back. An illustrated fallback keeps the form usable if the model cannot load.
+
+| Desktop with multiple faults | Mobile with box present and charger missing |
+| --- | --- |
+| ![Cracked screen, scratches, battery below 80% and a missed tap](assets/trade-in-damage.png) | ![Small green box and crossed-out charger in the bottom-right corner](assets/trade-in-mobile.png) |
+
+These local Chrome captures use synthetic answers. [Desktop accessory view](assets/trade-in-desktop.png) shows the same compact indicators. Feedback during development prompted two changes. A finger taps twice when touch fails, with a static indicator for reduced motion. Small corner icons replace the original labeled badges. Unanswered accessories stay hidden.
+
+**Demo walkthrough**
+
+1. In Sell Phone, choose an iPhone and storage, then open the condition form.
+2. Select cracked glass, scratches and touch issues. Add heavy dents and a cracked back. Inspect each face, then choose battery health below 80% to return to the display.
+3. Mark the box present and charger missing. Switch each answer independently, then reset. The damage and accessory indicators should clear without requesting a quote.
+
+## January verification record
+
+| Evidence | Result and scope |
+| --- | --- |
+| Local tests | All 236 Node tests and 14 ARIA tests passed. Syntax checks passed for 94 backend and email JavaScript files. The frontend production build passed with large-chunk warnings for the lazy-loaded viewer and LiveKit. |
+| [Browser suite](../frontend/e2e/) | All 64 cases passed in 2.9 minutes across desktop and mobile Chrome profiles. The six [preview cases](../frontend/e2e/condition-preview.spec.cjs) cover combined faults, touch visibility, accessory states and positioning, reset and fallback when the GLB request fails. These are simulated browser profiles. |
+| GitHub on `889f147` | CI, CodeQL and secret scanning succeeded. The JavaScript/TypeScript and Python analyses each reported zero results. The branch alert query returned zero open CodeQL alerts. The uncommitted preview has no hosted result yet. |
+| npm advisories | The root audit reported high severity for `ws` and moderate severity for `mongoose`. The frontend reported high severity for `ws`. npm indicated fixes were available. The email service reported zero findings. These results supersede the December audit snapshot. |
+| ARIA environment | An unfiltered audit flagged Pillow 13.0.0 (CVE-2026-137940) and pip 25.0.1 in the local worker environment. The [worker audit policy](../aria-worker/audit_dependencies.py) temporarily exempts that Pillow advisory until 15 January 2027 UTC. The exemption does not resolve the advisory. |
+
+Before release, review the dependency updates and rerun audits. Verify CI, CodeQL and secret scanning against the commit containing the preview. Deployment and customer impact remain unverified.
 
 ## Product and problem
 
@@ -26,7 +56,7 @@ The optional ARIA desk provides read-only customer order and valuation help. Voi
 | Test | Added mocked workflow and ARIA tests, browser walkthroughs, syntax checks and production builds. The latest hosted results are listed below. See [CI configuration](../.github/workflows/ci.yml) and [browser tests](../frontend/e2e/). |
 | Review | Hardened authorization, input validation, order-state transitions, customer-facing projections and dependency auditing. See [order policy](../backend/src/services/orderStatusPolicy.js), [ARIA tools](../backend/src/services/ariaToolsService.js) and [security guidance](../SECURITY.md). |
 | Document | Maintained setup, deployment, workflow and contest guides. The [submission guide](README.md) links the demo and brief. |
-| Ship | Merged the latest changes through PR #45. Frontend and email-service Vercel statuses succeeded on the merge. Render is configured in [render.yaml](../render.yaml); no per-commit Render deployment record was independently verified for this update. |
+| Ship | Verified the release through PR #45 in December. Frontend and email-service Vercel statuses succeeded on the merge. Render is configured in [render.yaml](../render.yaml); no per-commit Render deployment record was independently verified for this update. |
 | Automate | Added CI, CodeQL and secret scanning, plus a protected scheduled-summary handoff. See [workflows](../.github/workflows/), [email service](../email-service/README.md) and [deployment guide](../VERCEL_DEPLOYMENT.md). A successful build does not prove a live email was sent. |
 
 ## Codex capability evidence
@@ -55,6 +85,7 @@ The following entries come from the supplied evidence pack and owner-confirmed o
 | 19–23 December releases | `gpt-6-luna` | xhigh | No verified per-turn metadata supplied for these changes. |
 | 27 December work | `gpt-6-luna` | xhigh | No session metadata was available to verify the model, effort or work for this date. |
 | 28 December local workflow review, testing, security review and evidence update | `gpt-6-luna` | xhigh | Local checks are recorded below. The session model and reasoning effort were not available for verification. |
+| 2 January 2027 · [3D trade-in preview](#interactive-trade-in-preview), mobile and desktop refinements, [verification](#january-verification-record) and evidence update | `gpt-6.3-astra` | Medium | Codex Desktop reported these settings for the conversation at the time of the update. Individual turns may have used different settings. |
 
 The supplied conversation history also records an evidence-update response at 08:43:12 UTC on 18 December using `gpt-6.3-astra` with low effort. It reports checking 119 commit IDs and 22 local branch names. This is historical session metadata, not attribution for the later releases.
 
@@ -66,7 +97,7 @@ The supplied conversation history also records an evidence-update response at 08
 | [PR #44 · `86c2d5f`](https://github.com/HJXCODE-810/Project_Phoneify/commit/86c2d5f5273bbaa3d927da712fe6b34546007f17) | Order-state transitions and review actions | CI #177, CodeQL #180 and secret scan #180 succeeded | Frontend and email service succeeded |
 | [PR #45 · `aa027fb`](https://github.com/HJXCODE-810/Project_Phoneify/commit/aa027fb45bdab854b6421838808c47da7eec16f7) | Trade-in, ARIA, admin and production workflows | [CI #180](https://github.com/HJXCODE-810/Project_Phoneify/actions/runs/51378793559), [CodeQL #183](https://github.com/HJXCODE-810/Project_Phoneify/actions/runs/51378793586) and [secret scan #183](https://github.com/HJXCODE-810/Project_Phoneify/actions/runs/51378793540) succeeded | Frontend and email service succeeded |
 
-The latest CI run passed backend marketplace workflow tests, frontend production build, backend and email syntax, synthetic buyer and seller browser walkthrough, and ARIA worker tests with dependency audit. These are hosted results for the named merge. They do not establish a live customer transaction, a Render deployment or a fresh EC2 rollout.
+The PR #45 CI run passed backend marketplace workflow tests, frontend production build, backend and email syntax, synthetic buyer and seller browser walkthrough, and ARIA worker tests with dependency audit. These are hosted results for the named merge. They do not establish a live customer transaction, a Render deployment or a fresh EC2 rollout.
 
 The 18 December evidence recorded successful CI, CodeQL, secret scanning and Vercel checks for `b98ce0a`. Five focused local Python tests used mocked tokenizer initialization after the vocabulary download failed. The owner reported ARIA working after an EC2 restart. Codex reviewed the supplied service journal and did not independently observe the call. The earlier TTS failure cause remains unknown.
 
@@ -128,7 +159,7 @@ Use the [demo guide](PHONEIFY_GFG_CODEX_DEMO_GUIDE.md) for a synthetic walkthrou
 
 ## 23 December 2026 commit history
 
-Times below are IST, using Git committer timestamps. These five commits are also included in the complete ledger. GitHub's latest verified merge remains PR #45.
+Times below are IST, using Git committer timestamps. These five commits are also included in the complete ledger. PR #45 was the last merge verified in that December review.
 
 | Time (IST) | Commit | Change |
 | --- | --- | --- |
@@ -140,10 +171,22 @@ Times below are IST, using Git committer timestamps. These five commits are also
 
 ## Complete commit ledger
 
-The ledger below reflects `git log --all` through 28 December 2026. Dates are committer dates. It includes merge, dependency-bot and historical agent checkpoint commits when reachable from local refs. Commit metadata alone does not establish Codex authorship or model settings.
+The ledger covers `git log --all` as of 2 January 2027. It preserves `71eb207f45df` from the previous snapshot as a historical entry outside the current refs. Dates are committer dates. It includes merge, dependency-bot and historical agent checkpoint commits when reachable from local refs. Commit metadata alone does not establish Codex authorship or model settings.
 
 | Date | Commit | Author | Subject |
 | --- | --- | --- | --- |
+| 2027-01-02 | [25f2237827db](https://github.com/HJXCODE-810/Project_Phoneify/commit/25f2237827dbdc39123e7480138c2ca06081980c) | dependabot[bot] | Bump nodemailer from 10.6.3 to 11.4.1 in /email-service |
+| 2026-12-29 | [a14d643e5ff7](https://github.com/HJXCODE-810/Project_Phoneify/commit/a14d643e5ff79829bffa38b9cffd2d825c5787ce) | dependabot[bot] | Bump mongodb from 7.9.1 to 8.0.0 |
+| 2026-12-30 | [2db9e75418f3](https://github.com/HJXCODE-810/Project_Phoneify/commit/2db9e75418f34359f6eaba4bc09f98bd2cd53d63) | Hrithik Jerath | Merge pull request #49 from HJXCODE-810/v2.1.4 |
+| 2026-12-30 | [889f14764c6d](https://github.com/HJXCODE-810/Project_Phoneify/commit/889f14764c6dc9ebbe983a7564b7c2559d4c323e) | HJXCODE-810 | ci cd adv v3 |
+| 2026-12-30 | [d0f764dc7a9c](https://github.com/HJXCODE-810/Project_Phoneify/commit/d0f764dc7a9cc9bd24356b8dc41467ee68f588f5) | HJXCODE-810 | ci cd adv vg |
+| 2026-12-30 | [726eacaad558](https://github.com/HJXCODE-810/Project_Phoneify/commit/726eacaad55863ac8888cb77fb2383c2164c1866) | HJXCODE-810 | ci cd adv |
+| 2026-12-30 | [15fc5ee75ff1](https://github.com/HJXCODE-810/Project_Phoneify/commit/15fc5ee75ff15e09f4c5cdaf9ac0758134c8b08b) | HJXCODE-810 | feat: add Redis caching for public catalog endpoints; Modified delivery side and removed excessive limit api checks |
+| 2026-12-29 | [ec500e6424c9](https://github.com/HJXCODE-810/Project_Phoneify/commit/ec500e6424c946359beb9d39f5109516bea4a30e) | Hrithik Jerath | Merge pull request #48 from HJXCODE-810/v2.1.3 |
+| 2026-12-29 | [a4d487cc3823](https://github.com/HJXCODE-810/Project_Phoneify/commit/a4d487cc3823dde9775901a3870f0862fe81e87d) | HJXCODE-810 | Restore Vercel ignored build configuration |
+| 2026-12-29 | [d0789e5e558d](https://github.com/HJXCODE-810/Project_Phoneify/commit/d0789e5e558d705265a71334b6178c552901c5fd) | HJXCODE-810 | Restrict Vercel Git deployments to main |
+| 2026-12-28 | [4ef7ff09d112](https://github.com/HJXCODE-810/Project_Phoneify/commit/4ef7ff09d1128767c8c8476212ea340e774e60c6) | HJXCODE-810 | cicd imp |
+| 2026-12-28 | [b9e1d3a003d1](https://github.com/HJXCODE-810/Project_Phoneify/commit/b9e1d3a003d1242d7304b24321a94437d04d1b58) | HJXCODE-810 | feat: add support chat, dynamic pickup scheduling and security improvements |
 | 2026-12-26 | [b90be374cb24](https://github.com/HJXCODE-810/Project_Phoneify/commit/b90be374cb24a3b3f6102a2fb10ad82b70cac3c9) | dependabot[bot] | Bump nodemailer from 10.6.3 to 11.1.0 in /email-service |
 | 2026-12-23 | [b02a886e4a18](https://github.com/HJXCODE-810/Project_Phoneify/commit/b02a886e4a188615028a156c94b95ccfa0b1c2ea) | Hrithik Jerath | Merge pull request #46 from HJXCODE-810/v2.1.2 |
 | 2026-12-23 | [10802a9d21e0](https://github.com/HJXCODE-810/Project_Phoneify/commit/10802a9d21e071727202f8c332f7fb237cb368ac) | HJXCODE-810 | Preserve login on back navigation, add ID previews, simplify listing details and update the evidence pack |
